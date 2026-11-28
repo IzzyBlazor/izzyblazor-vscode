@@ -1,0 +1,254 @@
+// A local relay between the preview panel and the running app. ASP.NET Core adds X-Frame-Options: SAMEORIGIN
+// to every response that issues an antiforgery token (any page with a Blazor form), and a CSP frame-ancestors
+// rule can do the same; either keeps the page out of the preview's frame. The relay passes everything through
+// unchanged except those headers, and keeps redirects pointing at itself. Only the preview uses it: the app
+// and "Open in Browser" are untouched. No VS Code types, so it can be tested on its own.
+import * as http from 'node:http';
+import * as https from 'node:https';
+import * as net from 'node:net';
+import * as tls from 'node:tls';
+
+export interface Relay { url: string; close(): void; }
+
+/** Served by the relay itself (same origin as the page, so an app's own CSP still allows it) and added to each
+ *  HTML page. It lets the preview reload the page in place when dotnet watch applies a change (keeping the
+ *  scroll position), and tells the preview which page is showing as you click around. */
+export const PAGE_SCRIPT_PATH = '/__izzy/preview.js';
+export const PAGE_SCRIPT = `(() => {
+  if (window.__izzyPreview || window.parent === window) return;
+  window.__izzyPreview = true;
+  const key = 'izzy-preview-scroll';
+  const here = () => location.pathname + location.search;
+  // WebAssembly components get their changes from dotnet watch's own socket; reloading would load the old code.
+  const wasm = () => performance.getEntriesByType('resource').some((e) => /\\/_framework\\/dotnet(\\.[\\w-]+)?\\.js/.test(e.name));
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || !e.data || e.data.izzy !== 'reload') return;
+    window.parent.postMessage({ izzy: 'reloading', skipped: wasm() }, '*');
+    if (wasm()) return;
+    try { sessionStorage.setItem(key, JSON.stringify({ at: here(), y: scrollY })); } catch {}
+    location.reload();
+  });
+  const restore = () => {
+    try {
+      const s = JSON.parse(sessionStorage.getItem(key) || 'null');
+      sessionStorage.removeItem(key);
+      if (s && s.at === here()) scrollTo(0, s.y);
+    } catch {}
+  };
+  // Theme edits from the Theme page, shown before App.razor is saved: data-ib-* attributes and --ib-* variables
+  // on <html> (an attribute beats the IzzyTheme tag). Whatever was there before is put back on the next change.
+  const el = document.documentElement;
+  let undo = [];
+  const applyTheme = (t) => {
+    for (const u of undo.reverse()) u();
+    undo = [];
+    if (!t) return;
+    for (const [k, v] of Object.entries(t.attrs || {})) {
+      const had = el.getAttribute(k);
+      el.setAttribute(k, v);
+      undo.push(() => had === null ? el.removeAttribute(k) : el.setAttribute(k, had));
+    }
+    for (const [k, v] of Object.entries(t.vars || {})) {
+      const had = el.style.getPropertyValue(k);
+      el.style.setProperty(k, v);
+      undo.push(() => had ? el.style.setProperty(k, had) : el.style.removeProperty(k));
+    }
+    // Font stylesheets to show picked web fonts (the sample only). Kept once loaded, so fonts don't flicker.
+    for (const href of t.links || []) {
+      if ([...document.querySelectorAll('link[data-izzy-font]')].some((l) => l.getAttribute('href') === href)) continue;
+      const l = document.createElement('link');
+      l.rel = 'stylesheet'; l.href = href; l.setAttribute('data-izzy-font', '');
+      (document.head || el).appendChild(l);
+    }
+  };
+  // A view on the Theme page names its frame "izzy-theme:<json>" with the scheme and theme it shows. The name
+  // survives reloads, so they're applied here, before the page draws (no flash of the app's own scheme), and
+  // kept if the app's own script sets them back.
+  let forced = null;
+  try { if (window.name.startsWith('izzy-theme:')) forced = JSON.parse(window.name.slice(11)); } catch {}
+  if (forced) applyTheme(forced);
+  new MutationObserver(() => {
+    for (const [k, v] of Object.entries((forced && forced.attrs) || {})) if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+  }).observe(el, { attributes: true });
+  // The colors the page really uses, read back in sRGB: a canvas resolves light-dark(), oklch() and the rest.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const cx = canvas.getContext('2d', { willReadFrequently: true });
+  const rgb = (...layers) => {
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, 1, 1);
+    for (const c of layers) { cx.fillStyle = '#fff'; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); }
+    const d = cx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2]];
+  };
+  const measure = (pairs, probes) => {
+    const box = document.createElement('div');
+    box.setAttribute('aria-hidden', 'true');
+    box.style.cssText = 'position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden';
+    (document.body || el).appendChild(box);
+    const NONE = 'rgb(1, 2, 3)';
+    const read = (token, host) => {
+      const d = document.createElement('div');
+      d.style.color = 'var(' + token + ', ' + NONE + ')';
+      (host || box).appendChild(d);
+      const c = getComputedStyle(d).color;
+      d.remove();
+      return c === NONE ? null : c;
+    };
+    const out = { pairs: [], probes: [] };
+    for (const p of pairs || []) {
+      const fg = read(p.fg), bg = read(p.bg);
+      if (!fg || !bg) continue;
+      const back = rgb(bg);
+      out.pairs.push({ id: p.id, fg: rgb(bg, fg), bg: back });
+    }
+    for (const p of probes || []) {
+      const host = document.createElement('div');
+      host.setAttribute(p.attr, p.value);
+      box.appendChild(host);
+      const c = read(p.token, host);
+      out.probes.push({ attr: p.attr, value: p.value, color: c ? rgb(c) : null });
+      host.remove();
+    }
+    box.remove();
+    return out;
+  };
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || !e.data) return;
+    if (e.data.izzy === 'theme') {
+      if (e.data.keep) {
+        // A Theme page view: remember the theme in window.name, which outlives the reloads hot reload causes.
+        forced = e.data.theme || { attrs: {}, vars: {} };
+        try { window.name = 'izzy-theme:' + JSON.stringify(forced); } catch {}
+      }
+      applyTheme(e.data.theme);
+      if (!e.data.measure) return;
+      // getComputedStyle brings the styles up to date. (Not requestAnimationFrame: it doesn't run in a frame
+      // that's scrolled out of view.)
+      setTimeout(() => {
+        try { window.parent.postMessage({ izzy: 'measured', scheme: e.data.scheme, ...measure(e.data.measure.pairs, e.data.measure.probes) }, '*'); }
+        catch (err) { window.parent.postMessage({ izzy: 'measured', scheme: e.data.scheme, error: String(err) }, '*'); }
+      }, 0);
+    }
+  });
+  let last = '';
+  const report = () => { const at = here(); if (at !== last) { last = at; window.parent.postMessage({ izzy: 'location', path: at }, '*'); } };
+  addEventListener('load', () => { restore(); report(); });
+  // Blazor's enhanced navigation changes pages without a load event.
+  setInterval(report, 500);
+  report();
+})();`;
+
+export function startRelay(target: string, log: (line: string) => void = () => undefined): Promise<Relay> {
+  const to = new URL(target);
+  const secure = to.protocol === 'https:';
+  const port = Number(to.port) || (secure ? 443 : 80);
+  let self = '';
+  let told = false;
+
+  const server = http.createServer((req, res) => {
+    if (req.url === PAGE_SCRIPT_PATH) {
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(PAGE_SCRIPT);
+      return;
+    }
+    const headers = { ...req.headers, host: to.host };
+    // Uncompressed responses, so the page script can be added to HTML. Local traffic: no cost worth noting.
+    delete headers['accept-encoding'];
+    for (const h of ['origin', 'referer'] as const) {
+      if (typeof headers[h] === 'string') { headers[h] = (headers[h] as string).replace(self, to.origin); }
+    }
+    const upstream = (secure ? https : http).request(
+      { host: to.hostname, port, method: req.method, path: req.url, headers, rejectUnauthorized: false },
+      (up) => {
+        const out: http.OutgoingHttpHeaders = { ...up.headers };
+        if (out['x-frame-options']) {
+          delete out['x-frame-options'];
+          if (!told) { told = true; log('Preview: removed X-Frame-Options (added by antiforgery) so pages show in the panel.'); }
+        }
+        const csp = out['content-security-policy'];
+        if (typeof csp === 'string' && /frame-ancestors/i.test(csp)) {
+          out['content-security-policy'] = csp.split(';').filter((d) => !/^\s*frame-ancestors/i.test(d)).join(';');
+        }
+        if (typeof out.location === 'string') { out.location = out.location.replace(to.origin, self); }
+        // The panel frames the app from another site, so the browser withholds SameSite=Strict and Lax cookies:
+        // the antiforgery cookie on a form post, the sign-in cookie on every page. Make them framable cookies
+        // (SameSite=None, Secure, and Partitioned so they stay apart from the person's own browsing).
+        const cookies = out['set-cookie'];
+        if (cookies) { out['set-cookie'] = (Array.isArray(cookies) ? cookies : [String(cookies)]).map(framableCookie); }
+        const html = /^text\/html/i.test(String(out['content-type'] ?? '')) && !out['content-encoding'] && req.method === 'GET';
+        if (!html) {
+          res.writeHead(up.statusCode ?? 502, up.statusMessage, out);
+          up.pipe(res);
+          return;
+        }
+        const chunks: Buffer[] = [];
+        up.on('data', (c: Buffer) => chunks.push(c));
+        up.on('end', () => {
+          const body = addPageScript(Buffer.concat(chunks).toString('utf8'));
+          delete out['content-length'];
+          delete out['transfer-encoding'];
+          out['content-length'] = String(Buffer.byteLength(body));
+          res.writeHead(up.statusCode ?? 502, up.statusMessage, out);
+          res.end(body);
+        });
+        up.on('error', () => res.destroy());
+      },
+    );
+    upstream.on('error', (e) => {
+      if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain' }); }
+      res.end(`The preview couldn't reach the app at ${to.origin}: ${e.message}`);
+    });
+    req.pipe(upstream);
+  });
+
+  // WebSockets (Blazor Server's circuit): pass the upgrade and both directions through as they are.
+  server.on('upgrade', (req, socket, head) => {
+    const up = secure
+      ? tls.connect({ host: to.hostname, port, rejectUnauthorized: false, servername: to.hostname })
+      : net.connect({ host: to.hostname, port });
+    up.on('connect', () => undefined);
+    const ready = secure ? 'secureConnect' : 'connect';
+    up.once(ready, () => {
+      const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        const name = req.rawHeaders[i];
+        let value = req.rawHeaders[i + 1];
+        if (/^host$/i.test(name)) { value = to.host; }
+        if (/^origin$/i.test(name)) { value = value.replace(self, to.origin); }
+        lines.push(`${name}: ${value}`);
+      }
+      up.write(lines.join('\r\n') + '\r\n\r\n');
+      if (head?.length) { up.write(head); }
+      up.pipe(socket);
+      socket.pipe(up);
+    });
+    const end = () => { socket.destroy(); up.destroy(); };
+    up.on('error', end);
+    socket.on('error', end);
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const a = server.address() as net.AddressInfo;
+      self = `http://127.0.0.1:${a.port}`;
+      resolve({ url: self, close: () => server.close() });
+    });
+  });
+}
+
+/** The page script goes first in <head>, or at the start when there's no head. */
+export function addPageScript(html: string): string {
+  const tag = `<script src="${PAGE_SCRIPT_PATH}"></script>`;
+  if (html.includes(tag)) { return html; }
+  const head = /<head(\s[^>]*)?>/i.exec(html);
+  return head ? html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length) : tag + html;
+}
+
+/** A Set-Cookie value that a framed page can send back: SameSite=None; Secure; Partitioned, and no Domain. */
+export function framableCookie(cookie: string): string {
+  const parts = cookie.split(';').map((p) => p.trim()).filter(Boolean);
+  const [pair, ...attrs] = parts;
+  const kept = attrs.filter((a) => !/^(samesite|secure|partitioned|domain)\b/i.test(a));
+  return [pair, ...kept, 'SameSite=None', 'Secure', 'Partitioned'].join('; ');
+}

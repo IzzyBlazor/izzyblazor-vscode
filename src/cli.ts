@@ -1,0 +1,628 @@
+// The only place the extension talks to izzy. Every feature calls the CLI and reads its JSON;
+// the extension never predicts edits itself (plan: "the CLI is the only source of changes").
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+
+// ---- The contract as built (0.1.0-alpha.26) ----
+
+export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
+export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
+
+/** Light and dark versions of a picture, as full izzyblazor.com addresses. */
+export interface Picture { light: string; dark: string; }
+
+export interface ListItem {
+  id: string;
+  name: string;
+  kind: Kind;
+  category: string;
+  tier: Tier;
+  summary: string;
+  /** The item's page on the docs site, or null. */
+  docs?: string | null;
+  /** Its card picture, or null. */
+  picture?: Picture | null;
+  /** Setting name → the choices of that setting that need Pro. */
+  proChoices?: Record<string, string[]>;
+  /** Other words people search for it by (alpha.31). */
+  keywords?: string[];
+}
+
+export interface SettingSchema {
+  type: 'string' | 'boolean' | 'integer' | 'number';
+  /** The label people read. Every setting has one since alpha.25. */
+  title?: string;
+  enum?: string[];
+  default?: string | boolean | number;
+  description?: string;
+  pattern?: string;
+  'x-option'?: string;
+  'x-priority'?: 'important';
+  'x-hidden'?: boolean;
+  // Components only:
+  /** What kind of field it takes. `other` can't be set from a form. */
+  'x-kind'?: 'bool' | 'enum' | 'string' | 'number' | 'other';
+  /** The C# type. */
+  'x-type'?: string;
+  /** How an enum value is written in markup. */
+  'x-write'?: string;
+  /** The shared base an option comes from (Layout, Styling, ...). */
+  'x-group'?: string;
+  /** The default where it isn't a plain value. */
+  'x-default'?: string;
+}
+
+export interface Screen {
+  caption: string;
+  alt: string;
+  phone: boolean;
+  light: string;
+  dark: string;
+  thumbnail: string;
+  thumbnailDark: string;
+}
+
+export interface ItemDescription extends ListItem {
+  components?: string[];
+  modes?: Record<string, string>;
+  /** A note on its render modes (alpha.31), or null. */
+  modesNote?: string | null;
+  accessibility?: string[];
+  /** A starter's or kit's screens, in order; empty for a block. */
+  screens?: Screen[];
+  parameters: { type: 'object'; properties: Record<string, SettingSchema>; required?: string[] };
+  // Components only:
+  bindable?: unknown[];
+  slots?: unknown[];
+  events?: unknown[];
+  parts?: unknown[];
+  examples?: { name: string; title?: string }[];
+}
+
+/** `izzy describe component --all --json`: every component and part, for the app's version. */
+export interface ComponentCatalog {
+  version: string;
+  /** "package": the app's own IzzyBlazor.Core; "tool": this izzy's copy. */
+  source: 'package' | 'tool';
+  projectVersion?: string | null;
+  components: ItemDescription[];
+}
+
+/** `izzy inspect <file>:<line>:<col> --json`. Offsets are character positions in the page's text. */
+export interface Inspection {
+  component: string;
+  docs?: string | null;
+  path: string;
+  start: number;
+  end: number;
+  selfClosing: boolean;
+  originalHash: string;
+  attributes: {
+    name: string;
+    /** The component option it sets, or null when it isn't one. */
+    parameter: string | null;
+    bound: boolean;
+    written: string;
+    /** What a form holds; null for an expression. */
+    value: string | null;
+    expression: string | null;
+    start: number;
+    end: number;
+    valueStart: number;
+    valueLength: number;
+  }[];
+}
+
+export interface ChangeSet {
+  written: boolean;
+  creates: { path: string; text?: string; base64?: string }[];
+  inserts: { path: string; offset: number; length: number; text: string; originalHash: string }[];
+  packages: { id: string; version: string }[];
+  conflicts: string[];
+  warnings: string[];
+  settings: Record<string, unknown>;
+  /** Contract 2: SHA-256 of what it writes; pass back as --expect when applying. */
+  hash?: string;
+  /** Contract 2: settings izzy picked itself (a new app's ports); pass back as --<name> <value> when applying. */
+  generated?: Record<string, string>;
+}
+
+/**
+ * A changeset with every list present. izzy leaves out the ones that don't apply (a new app has no `inserts`),
+ * and the extension reads them all.
+ */
+export function changeset(raw: Partial<ChangeSet> | null | undefined): ChangeSet {
+  const r = raw ?? {};
+  return {
+    written: !!r.written,
+    creates: r.creates ?? [],
+    inserts: r.inserts ?? [],
+    packages: r.packages ?? [],
+    conflicts: r.conflicts ?? [],
+    warnings: r.warnings ?? [],
+    settings: r.settings ?? {},
+    hash: r.hash,
+    generated: r.generated ?? {},
+  };
+}
+
+/** The command that writes what a preview showed: without --dry-run, with izzy's own picks and the preview's hash. */
+export function applyArgs(previewArgs: string[], cs: ChangeSet): string[] {
+  const args = previewArgs.filter((a) => a !== '--dry-run' && a !== '--json');
+  for (const [k, v] of Object.entries(cs.generated ?? {})) { args.push(`--${k}`, String(v)); }
+  if (cs.hash) { args.push('--expect', cs.hash); }
+  return args;
+}
+
+export const EXIT_STALE = 6;
+
+/** The command a person would type for an item, for Copy Command. */
+export function itemCommand(item: Pick<ListItem, 'id' | 'kind'>): string[] {
+  if (item.kind === 'starter' || item.kind === 'kit') { return ['new', item.kind, item.id]; }
+  if (item.kind === 'component') { return ['add', 'component', item.id, '--tag', '--at', '<file>:<line>:<col>']; }
+  if (item.id === 'crud') { return ['add', 'crud', '<Model>']; }
+  if (item.id === 'razor' || item.id === 'page') { return ['add', item.id, '--name', '<Name>']; }
+  return ['add', ...itemWords(item)];
+}
+
+/** The installed izzy's version, set when the extension checks it. */
+let installed: string | undefined;
+export function setInstalledVersion(v: string | undefined) { installed = v; }
+/** Kind words in describe/add and component commands arrived in alpha.26; before that, the id alone. */
+export function hasKindWords(): boolean { return !!installed && !isOlder(installed, KIND_WORDS_SINCE); }
+export const KIND_WORDS_SINCE = '0.1.0-alpha.26';
+
+/** Items izzy names on their own (`izzy describe page`, not `izzy describe page page`). */
+const ALONE = new Set(['crud', 'init', 'page', 'razor']);
+
+/** The command words for an item: `block hero`, `starter docs`; `crud`, `init`, `page` and `razor` are named alone. */
+export function itemWords(item: Pick<ListItem, 'id' | 'kind'>): string[] {
+  if (ALONE.has(item.id)) { return [item.id]; }
+  if (!hasKindWords() && item.kind !== 'component') { return [item.id]; }
+  return [item.kind === 'section' ? 'block' : item.kind, item.id];
+}
+
+export const enum Exit { Ok = 0, Error = 1, NeedsPro = 3, NeedsAccount = 4 }
+
+export class CliError extends Error {
+  constructor(public readonly code: number, message: string, public readonly stderr: string) {
+    super(message);
+  }
+  get needsPro() { return this.code === Exit.NeedsPro; }
+  get needsAccount() { return this.code === Exit.NeedsAccount; }
+}
+
+/** The oldest izzy this extension works with. */
+export const MIN_CLI = '0.1.0-alpha.24';
+
+// ---- Running it ----
+
+/**
+ * The environment izzy runs in. VS Code started from the Dock (or Start menu) doesn't get the PATH a
+ * shell profile sets, so izzy can't find `dotnet` for its restore and build steps. Use the login
+ * shell's PATH, plus the usual .NET locations.
+ */
+let resolvedEnv: NodeJS.ProcessEnv | undefined;
+export async function resolveEnv(): Promise<NodeJS.ProcessEnv> {
+  if (resolvedEnv) { return resolvedEnv; }
+  const sep = process.platform === 'win32' ? ';' : ':';
+  const parts = (process.env.PATH ?? '').split(sep).filter(Boolean);
+  if (process.platform !== 'win32') {
+    const shell = process.env.SHELL || '/bin/zsh';
+    const loginPath = await new Promise<string>((resolve) => {
+      execFile(shell, ['-ilc', 'printf "__IZZY_PATH__%s" "$PATH"'], { timeout: 5000 }, (_e, out) =>
+        resolve(String(out ?? '').split('__IZZY_PATH__').pop() ?? ''));
+    });
+    parts.push(...loginPath.split(':').filter(Boolean));
+  }
+  const home = os.homedir();
+  const dotnetRoot = process.env.DOTNET_ROOT;
+  const extra = process.platform === 'win32'
+    ? [path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'dotnet'), path.join(home, '.dotnet', 'tools')]
+    : ['/usr/local/share/dotnet', '/opt/homebrew/bin', '/usr/local/bin', '/usr/share/dotnet', '/usr/lib/dotnet', path.join(home, '.dotnet'), path.join(home, '.dotnet', 'tools')];
+  const all = [...(dotnetRoot ? [dotnetRoot] : []), ...parts, ...extra.filter((d) => existsSync(d))];
+  resolvedEnv = { ...process.env, PATH: [...new Set(all)].join(sep) };
+  return resolvedEnv;
+}
+
+export interface Captured { code: number; stdout: string; stderr: string; cancelled: boolean; }
+
+/** The installed izzy's version, or undefined before the extension has checked it. */
+export function installedVersion(): string | undefined { return installed; }
+
+export interface RunOptions {
+  cwd?: string;
+  token?: vscode.CancellationToken;
+  /** Written to izzy's standard input (with --stdin). */
+  input?: string;
+  /** Don't log the command (inspect runs on every click). */
+  quiet?: boolean;
+  /** A probe that may fail on older izzy versions: log neither the command nor its error output. */
+  probe?: boolean;
+}
+
+/** How to start izzy in a folder: the app's local tool (`dotnet izzy`) when its manifest pins one, else the global tool. */
+export interface Invocation { command: string; prefix: string[]; local: boolean; manifestDir?: string; }
+
+/** The nearest .config/dotnet-tools.json (or dotnet-tools.json) at or above `dir` that lists IzzyBlazor.Cli. */
+export function findToolManifest(dir: string | undefined): string | undefined {
+  for (let d = dir; d; ) {
+    for (const f of [path.join(d, '.config', 'dotnet-tools.json'), path.join(d, 'dotnet-tools.json')]) {
+      try {
+        const tools = JSON.parse(readFileSync(f, 'utf8')).tools ?? {};
+        if (Object.keys(tools).some((k) => k.toLowerCase() === 'izzyblazor.cli')) { return d; }
+      } catch { /* none here */ }
+    }
+    const parent = path.dirname(d);
+    if (parent === d) { break; }
+    d = parent;
+  }
+  return undefined;
+}
+
+export class Izzy {
+  constructor(readonly log: vscode.LogOutputChannel) {}
+
+  /** The folder to start izzy from when a call names none: the first workspace folder. */
+  defaultCwd(): string | undefined {
+    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  }
+
+  /**
+   * The app's own izzy when it has a tool manifest (no PATH needed, and the version matches the app);
+   * otherwise the global tool. The izzyblazor.cliPath setting, when set, always wins.
+   */
+  invocation(cwd?: string): Invocation {
+    const configured = vscode.workspace.getConfiguration('izzyblazor').get<string>('cliPath');
+    if (configured && configured !== 'izzy') { return { command: configured, prefix: [], local: false }; }
+    const manifestDir = findToolManifest(cwd ?? this.defaultCwd());
+    if (manifestDir) { return { command: 'dotnet', prefix: ['izzy'], local: true, manifestDir }; }
+    return { command: this.path, prefix: [], local: false };
+  }
+
+  /**
+   * The izzy to run. A setting wins; otherwise the .NET global tools folder, which `dotnet tool install -g`
+   * uses but doesn't add to PATH (and VS Code started from the Dock or Start menu may not see a PATH
+   * the shell profile sets); otherwise plain `izzy` on PATH.
+   */
+  get path(): string {
+    const configured = vscode.workspace.getConfiguration('izzyblazor').get<string>('cliPath');
+    if (configured && configured !== 'izzy') { return configured; }
+    const toolsDir = path.join(process.env.DOTNET_CLI_HOME || os.homedir(), '.dotnet', 'tools');
+    const candidate = path.join(toolsDir, process.platform === 'win32' ? 'izzy.exe' : 'izzy');
+    return existsSync(candidate) ? candidate : 'izzy';
+  }
+
+  /** Runs izzy and returns stdout. Rejects with CliError on a non-zero exit. */
+  async run(args: string[], opts: RunOptions = {}): Promise<string> {
+    const cwd = opts.cwd ?? this.defaultCwd();
+    const inv = this.invocation(cwd);
+    if (!opts.quiet && !opts.probe) { this.log.info(`${inv.local ? 'dotnet izzy' : 'izzy'} ${args.join(' ')}${opts.input !== undefined ? ' < (the open file)' : ''}`); }
+    try {
+      return await this.exec(inv, args, { ...opts, cwd });
+    } catch (e) {
+      // A local tool that hasn't been restored yet: restore it once, then try again.
+      if (inv.local && e instanceof CliError && /dotnet tool restore|could not be found|is not installed/i.test(e.stderr + e.message)) {
+        this.log.info(`dotnet tool restore (in ${inv.manifestDir})`);
+        await this.exec({ command: 'dotnet', prefix: ['tool'], local: true }, ['restore'], { cwd: inv.manifestDir });
+        return this.exec(inv, args, { ...opts, cwd });
+      }
+      throw e;
+    }
+  }
+
+  private async exec(inv: Invocation, args: string[], opts: RunOptions): Promise<string> {
+    const env = await resolveEnv();
+    return new Promise((resolve, reject) => {
+      const child = execFile(inv.command, [...inv.prefix, ...args], { cwd: opts.cwd, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (stderr && !opts.probe) { this.log.warn(stderr.trim()); }
+        if (!err) { return resolve(stdout); }
+        const code = typeof (err as NodeJS.ErrnoException).code === 'number' ? Number((err as any).code) : -1;
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+          return reject(new CliError(-1, inv.local ? 'dotnet isn\u2019t installed or isn\u2019t on your PATH.' : 'izzy isn\u2019t installed or isn\u2019t on your PATH.', ''));
+        }
+        // Errors are plain sentences on stderr today (see Gaps: structured errors).
+        const message = stderr.trim().split('\n').filter(Boolean).pop() ?? `izzy exited with code ${code}.`;
+        reject(new CliError(code, message, stderr));
+      });
+      if (opts.input !== undefined) { child.stdin?.end(opts.input); }
+      opts.token?.onCancellationRequested(() => child.kill());
+    });
+  }
+
+  async json<T>(args: string[], opts: RunOptions = {}): Promise<T> {
+    const out = await this.run([...args, '--json'], opts);
+    // Windows consoles can start the output with a byte order mark, and a tool can print a notice around the
+    // JSON: parse the JSON itself, and log anything else.
+    const clean = out.replace(/^\uFEFF/, '');
+    try { return JSON.parse(clean) as T; } catch { /* look for the JSON inside */ }
+    const found = jsonIn(clean);
+    if (found) {
+      const extra = (clean.slice(0, found.start) + clean.slice(found.end)).trim();
+      if (extra) { this.log.info(`izzy ${args[0]} ${args[1] ?? ''} printed more than JSON; ignored: ${extra.slice(0, 300)}`); }
+      return found.value as T;
+    }
+    {
+      // Say what came back, so an answer the extension can't read is visible in the log, not swallowed.
+      const shown = out.trim() ? out.trim().slice(0, 400) : '(nothing)';
+      this.log.warn(`izzy ${args[0]} ${args[1] ?? ''} answered with something that isn't JSON: ${shown}`);
+      throw new Error(out.trim() ? `izzy answered with something the extension couldn't read: ${shown.slice(0, 160)}` : 'izzy finished without answering.');
+    }
+  }
+
+  /** Everything in the catalog, components included. */
+  list() {
+    return this.json<ListItem[]>(['list']);
+  }
+
+  describe(item: Pick<ListItem, 'id' | 'kind'>, cwd?: string) {
+    return this.json<ItemDescription>(['describe', ...itemWords(item)], { cwd });
+  }
+
+  /** Every component and part, read from the app's own IzzyBlazor.Core when cwd is inside a restored app. */
+  components(cwd?: string) {
+    return this.json<ComponentCatalog>(['describe', 'component', '--all'], { cwd });
+  }
+
+  /** The component at a position in a .razor page; `text` is the editor's buffer, saved or not. */
+  async inspect(file: string, line: number, col: number, text: string, cwd: string, token?: vscode.CancellationToken) {
+    const r = await this.json<Inspection>(['inspect', `${file}:${line}:${col}`, '--stdin'], { cwd, input: text, token, quiet: true });
+    // izzy gives a true/false option's value as a JSON boolean (and a number as a number): the extension
+    // works with text, as the form controls do.
+    for (const a of r.attributes ?? []) {
+      const v = a.value as unknown;
+      if (typeof v === 'boolean' || typeof v === 'number') { a.value = String(v); }
+    }
+    return r;
+  }
+
+  /** One option changed (or `--unset`), as a changeset against `text`. */
+  async set(file: string, line: number, col: number, flags: string[], text: string, cwd: string) {
+    return changeset(await this.json<ChangeSet>(['set', `${file}:${line}:${col}`, ...flags, '--stdin', '--dry-run'], { cwd, input: text }));
+  }
+
+  /** A component's tag at a position, as a changeset against `text`. */
+  async addComponent(name: string, file: string, line: number, col: number, text: string, cwd: string, example?: boolean, exampleName?: string) {
+    const at = example ? `${file}:${line}` : `${file}:${line}:${col}`;
+    const what = example ? (exampleName ? ['--example', exampleName] : []) : ['--tag'];
+    return changeset(await this.json<ChangeSet>(['add', 'component', name, ...what, '--at', at, '--stdin', '--dry-run'], { cwd, input: text }));
+  }
+
+  /** A dry run of add / add crud / new / init: the changes as data, nothing written. */
+  async dryRun(args: string[], cwd?: string, token?: vscode.CancellationToken) {
+    return changeset(await this.json<ChangeSet>([...args, '--dry-run'], { cwd, token }));
+  }
+
+  async version(): Promise<string | undefined> {
+    try { return parseVersion(await this.run(['--version'])); } catch { return undefined; }
+  }
+
+  /** Long-running or interactive commands (login, new with a build) go to a terminal the person can see. */
+  inTerminal(name: string, args: string[], cwd?: string): vscode.Terminal {
+    const inv = this.invocation(cwd);
+    const terminal = vscode.window.createTerminal({ name, cwd, shellPath: inv.command, shellArgs: [...inv.prefix, ...args] });
+    terminal.show();
+    return terminal;
+  }
+
+  /**
+   * Runs izzy, passing each progress line (stderr) to `onLine` as it arrives, and returns the exit code
+   * with all of stdout. For long runs that end in JSON (audit). Cancelling sends Ctrl+C first, so izzy
+   * can stop the app it started.
+   */
+  async capture(args: string[], opts: { cwd?: string; token?: vscode.CancellationToken; onLine?: (line: string) => void } = {}): Promise<Captured> {
+    const cwd = opts.cwd ?? this.defaultCwd();
+    const inv = this.invocation(cwd);
+    this.log.info(`${inv.local ? 'dotnet izzy' : 'izzy'} ${args.join(' ')}`);
+    let result = await this.captureOnce(inv, args, cwd, opts);
+    if (inv.local && result.code !== 0 && !result.cancelled && /dotnet tool restore|could not be found|is not installed/i.test(result.stderr)) {
+      this.log.info(`dotnet tool restore (in ${inv.manifestDir})`);
+      await this.exec({ command: 'dotnet', prefix: ['tool'], local: true }, ['restore'], { cwd: inv.manifestDir });
+      result = await this.captureOnce(inv, args, cwd, opts);
+    }
+    return result;
+  }
+
+  private async captureOnce(inv: Invocation, args: string[], cwd: string | undefined, opts: { token?: vscode.CancellationToken; onLine?: (line: string) => void }): Promise<Captured> {
+    const env = await resolveEnv();
+    return new Promise((resolve) => {
+      let stdout = '', stderr = '', partial = '', cancelled = false;
+      const child = spawn(inv.command, [...inv.prefix, ...args], { cwd, env });
+      child.stdout.on('data', (d) => { stdout += String(d); });
+      child.stderr.on('data', (d) => {
+        const text = partial + String(d);
+        stderr += String(d);
+        const lines = text.split(/\r?\n/);
+        partial = lines.pop() ?? '';
+        for (const line of lines.map((l) => l.trim()).filter(Boolean)) { this.log.info(line); opts.onLine?.(line); }
+      });
+      child.on('close', (code) => {
+        if (partial.trim()) { this.log.info(partial.trim()); opts.onLine?.(partial.trim()); }
+        resolve({ code: code ?? -1, stdout, stderr, cancelled });
+      });
+      child.on('error', (e: NodeJS.ErrnoException) => {
+        resolve({ code: -1, stdout, stderr: e.code === 'ENOENT' ? (inv.local ? 'dotnet isn’t installed or isn’t on your PATH.' : 'izzy isn’t installed or isn’t on your PATH.') : String(e), cancelled });
+      });
+      opts.token?.onCancellationRequested(() => {
+        cancelled = true;
+        child.kill('SIGINT');
+        setTimeout(() => { if (child.exitCode === null) { child.kill(); } }, 5000);
+      });
+    });
+  }
+
+  /** Runs and streams output to the log, for commands whose result is files on disk (new, init, agent). */
+  async stream(args: string[], cwd: string | undefined, token?: vscode.CancellationToken): Promise<number> {
+    const inv = this.invocation(cwd);
+    this.log.info(`${inv.local ? 'dotnet izzy' : 'izzy'} ${args.join(' ')}`);
+    const env = await resolveEnv();
+    return new Promise((resolve) => {
+      const child = spawn(inv.command, [...inv.prefix, ...args], { cwd, env });
+      child.stdout.on('data', (d) => this.log.info(String(d).trimEnd()));
+      child.stderr.on('data', (d) => this.log.warn(String(d).trimEnd()));
+      child.on('close', (code) => resolve(code ?? -1));
+      child.on('error', () => resolve(-1));
+      token?.onCancellationRequested(() => child.kill());
+    });
+  }
+}
+
+// ---- Settings: labels and flags ----
+
+/** Words spelled a fixed way, whatever their case in the setting's name. */
+const WORDS: Record<string, string> = {
+  mcp: 'MCP', https: 'HTTPS', http: 'HTTP', tld: 'TLD', url: 'URL', urls: 'URLs', api: 'API', id: 'ID', ids: 'IDs',
+  db: 'DB', localdb: 'LocalDB', sql: 'SQL', ef: 'EF', css: 'CSS', js: 'JS', html: 'HTML', ui: 'UI', ssr: 'SSR',
+  pwa: 'PWA', ai: 'AI', json: 'JSON', csv: 'CSV', rtl: 'RTL', aspnet: 'ASP.NET', net: '.NET', 'net10.0': '.NET 10',
+};
+/** Whole names that read better rewritten than split. */
+const LABELS: Record<string, string> = {
+  UseProgramMain: 'Use Program.Main',
+  LocalhostTld: 'Use a .dev.localhost address',
+  UseLocalDB: 'Use SQL Server LocalDB',
+  Mcp: 'Connect AI assistants (MCP)',
+  NoRestore: 'Skip package restore',
+  NoHttps: 'Turn off HTTPS',
+  AllInteractive: 'Make every page interactive',
+  Auth: 'Authentication',
+  Framework: 'Target framework',
+};
+
+/** The label for a setting: its schema title, else its name in sentence case ("ExcludeLaunchSettings" → "Exclude launch settings"). */
+export function settingLabel(name: string, schema?: SettingSchema): string {
+  if (schema?.title) { return schema.title; }
+  if (LABELS[name]) { return LABELS[name]; }
+  const words = name
+    .replace(/LocalDB/g, ' LocalDB ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[\s_-]+/).filter(Boolean);
+  return words
+    .map((w, i) => WORDS[w.toLowerCase()] ?? (i === 0 ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase()))
+    .join(' ');
+}
+
+// ---- Settings → flags ----
+
+export function kebab(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2').toLowerCase();
+}
+
+export function settingFlags(desc: ItemDescription, values: Record<string, unknown>): string[] {
+  const args: string[] = [];
+  for (const [name, schema] of Object.entries(desc.parameters.properties)) {
+    if (!(name in values)) { continue; }
+    const value = values[name];
+    if (value === schema.default) { continue; } // keep the command short; the CLI fills defaults
+    args.push(`--${schema['x-option'] ?? kebab(name)}`, String(value));
+  }
+  return args;
+}
+
+/** The command a front end would run, shown in forms so people can copy it into a terminal or a script. */
+/**
+ * A C# parameter type as a Razor author thinks of it: `Expression<Func<TItem, object?>>` and
+ * `Func<TItem, object?>` read `item => value`, `Func<TItem, string>` reads `item => string`. Other types stay
+ * as they are; the full type goes in a tooltip.
+ */
+export function friendlyType(type: string): string {
+  let t = type.trim().replace(/\bSystem\.Linq\.Expressions\./g, '').replace(/\bSystem\./g, '');
+  const unwrap = (s: string, name: string) => (s.startsWith(`${name}<`) && s.endsWith('>') ? s.slice(name.length + 1, -1) : undefined);
+  t = unwrap(t, 'Expression') ?? t;
+  const inner = unwrap(t, 'Func');
+  if (inner === undefined) { return type.trim(); }
+  // The type arguments, split at top-level commas: the parameters, then the result.
+  const args: string[] = [];
+  let depth = 0, cur = '';
+  for (const c of inner) {
+    if (c === '<' || c === '(') { depth++; } else if (c === '>' || c === ')') { depth--; }
+    if (c === ',' && depth === 0) { args.push(cur.trim()); cur = ''; } else { cur += c; }
+  }
+  args.push(cur.trim());
+  const result = args.pop()!;
+  const params = args.map((a) => (/^T[A-Z]\w*$/.test(a) ? a[1].toLowerCase() + a.slice(2) : a));
+  const out = /^object\??$/.test(result) ? 'value' : result;
+  return `${params.length === 1 ? params[0] : `(${params.join(', ')})`} => ${out}`;
+}
+
+/** The shell a copied command will be pasted into: VS Code's default terminal shell. */
+export type Shell = 'posix' | 'powershell' | 'cmd';
+export function currentShell(): Shell {
+  const shell = (vscode.env.shell || '').toLowerCase();
+  const base = shell.split(/[\\/]/).pop() ?? '';
+  if (/^(pwsh|powershell)(\.exe)?$/.test(base)) { return 'powershell'; }
+  if (/^cmd(\.exe)?$/.test(base)) { return 'cmd'; }
+  if (!base) { return process.platform === 'win32' ? 'powershell' : 'posix'; }
+  return 'posix';
+}
+
+/** One argument, quoted for the shell when it needs quoting: 'single' in bash, zsh and PowerShell, "double" in cmd. */
+export function shellQuote(a: string, shell: Shell = currentShell()): string {
+  if (a !== '' && /^[\w@%+=:,./\\<>-]+$/.test(a)) { return a; }
+  if (shell === 'cmd') { return `"${a.replace(/"/g, '""')}"`; }
+  if (shell === 'powershell') { return `'${a.replace(/'/g, "''")}'`; }
+  return `'${a.replace(/'/g, `'\\''`)}'`;
+}
+
+/** What ends a line that continues on the next: \ in bash and zsh, ` in PowerShell, ^ in cmd. */
+export function lineContinuation(shell: Shell = currentShell()): string {
+  return shell === 'powershell' ? '`' : shell === 'cmd' ? '^' : '\\';
+}
+
+/** How izzy is started in a folder: `izzy`, or `dotnet izzy` where the app pins its own (a local tool). */
+let prefixFor: (cwd?: string) => string[] = () => ['izzy'];
+export function setCommandPrefix(fn: (cwd?: string) => string[]) { prefixFor = fn; }
+export function izzyWords(cwd?: string): string[] { return prefixFor(cwd); }
+
+/** The command on one line, ready to paste into the person's terminal. */
+export function commandLine(args: string[], cwd?: string): string {
+  const shell = currentShell();
+  return [...izzyWords(cwd), ...args.map((a) => shellQuote(a, shell))].join(' ');
+}
+
+/** Compares izzy versions such as 0.1.0-alpha.24. Enough for "is it older than MIN_CLI". */
+/** The version number in whatever `izzy --version` prints ("izzy 0.1.0-alpha.25+3f2a", "0.1.0-alpha.26"). */
+export function parseVersion(text: string): string | undefined {
+  return text.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?/)?.[0];
+}
+
+export function isOlder(version: string, than: string): boolean {
+  const parse = (v: string) => {
+    const [core, pre = ''] = (parseVersion(v) ?? '0.0.0').split('-');
+    const nums = core.split('.').map(Number);
+    const preNum = Number(pre.split('.').pop()) || (pre ? 0 : Infinity);
+    return [...nums, preNum];
+  };
+  const a = parse(version), b = parse(than);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) { return (a[i] ?? 0) < (b[i] ?? 0); }
+  }
+  return false;
+}
+
+/** The first complete JSON object or array in some text, with where it starts and ends. */
+export function jsonIn(text: string): { value: unknown; start: number; end: number } | undefined {
+  for (let start = 0; start < text.length; start++) {
+    if (text[start] !== '{' && text[start] !== '[') { continue; }
+    let depth = 0, inString = false, escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (inString) {
+        if (escaped) { escaped = false; } else if (c === '\\') { escaped = true; } else if (c === '"') { inString = false; }
+        continue;
+      }
+      if (c === '"') { inString = true; }
+      else if (c === '{' || c === '[') { depth++; }
+      else if (c === '}' || c === ']') {
+        depth--;
+        if (depth === 0) {
+          try { return { value: JSON.parse(text.slice(start, i + 1)), start, end: i + 1 }; } catch { break; }
+        }
+      }
+    }
+  }
+  return undefined;
+}

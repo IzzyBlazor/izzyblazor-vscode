@@ -1,0 +1,104 @@
+# Hand-off to the CLI agent: open items from the VS Code extension
+
+Updated Nov 27, after the CLI's answers ([izzy CLI: answers to the requested changes](https://claude.ai/artifact/RmYLwoqQV9YNkjfWXoWoKN)). The contract itself is in [IzzyBlazor for VS Code: plan and CLI contract](https://claude.ai/artifact/QnREWfibGeyorzULENiD1X). Items 9 to 16 come from [IzzyBlazor IDE: Theme, Versions and Upgrades Plan](https://claude.ai/artifact/WULS4WYPrtWi68DqDHTSxr).
+
+## Done in alpha.30, and the extension now matches (0.11.1)
+
+`add page`, `add razor`, `wrap` (with `--suggest`), `unwrap`, `extract`, `doctor --json`, `audit --out` with `written`, `incomplete[].nodes`, and `inspect`'s `expression`. The extension passes `--out`, reads `"new": true` on nodes, lists the elements to check, gives free accounts verdicts, tasks.md and the comparison, drops New Page's Start from, and sends Page for a Model's `--render`. Wrap, Unwrap and Extract are in the light bulb and right-click menu (0.11.0). Check Setup adds the `doctor --json` checks it doesn't make itself, with `command` as Run in Terminal and `url` as Open.
+
+**Withdrawn:** the report that `inspect` and `set` land one line too high after a multi-line `@* *@` comment. It was the extension's: after a formatter rewrote the block above a tag, the Properties view guessed the tag's new start. Fixed in extension 0.10.0. The CLI's new test for it is still worth keeping.
+
+**Found and fixed in the extension (0.10.7):** `inspect` gives a true/false option's `value` as a JSON boolean (`"value": false` for `Gutters="false"`, `true` for a bare `Wrap`). The extension expected text and failed to draw the tag. It now accepts both. Worth stating in the contract that `value` is a string, a boolean or a number.
+
+**Also seen on Windows (handled in the extension, 0.11.17 and 0.11.19):** stdout can start with a byte order mark, and a changeset can leave out lists that don't apply (a new app has no `inserts`). The extension now copes with both. Worth stating in the contract that every list in a changeset is present, empty when it doesn't apply.
+
+## Open
+
+1. **Auditing pages behind sign-in.** The Izzy CRM sends signed-out visitors to its sign-in page, so `izzy audit / --run` checked **Log in** and reported "no problems found" for `/` (results show it as landed at the sign-in page). Every page of an app with sign-in audits as the sign-in page. Proposal:
+   - A way to sign in before checking: for an app made from an izzy starter or kit with Individual accounts, izzy knows the sample user (the CRM's Jamie Davis) and could sign in as them with `--sign-in sample`. For any app, `--sign-in <email>` with the password from an environment variable (`IZZY_AUDIT_PASSWORD`), filling ASP.NET Core Identity's sign-in form.
+   - When a page lands on a sign-in page and no sign-in was asked for, say so in the results (`landed` is there; a `signInRequired: true`, or a warning, would let the extension say "This page needs sign-in" rather than "no problems").
+   - The extension would offer **Sign in as the sample user** on such results, and a setting for the email.
+2. **report.html beside `--json`.** The extension runs `izzy audit … --run --json --out <folder> --format md,json,tasks,html` (signed in), because it reads the findings from stdout. The contract says the element pictures come "only with `--format html`, and not with `--json`". Questions:
+   - With `--json --out`, does `--format …,html` write `report.html`, and with the pictures? If yes, nothing else is needed.
+   - If not, please allow it when `--out` is given: `--json` then only decides what goes to stdout, and the files are whatever `--format` names. Without that, the extension would have to run the whole audit a second time for the HTML report.
+   - If izzy refuses `html` here, the extension runs again without it (the retry looks for "html" in stderr). Please make that refusal one sentence that names `html`.
+3. **Pages for a Model and related records.** Updated Nov 27. `add crud Activity` in the Izzy CRM, for a Pro-preview account, says: "Activity.Contact: a related Contact (related records are a Pro option): left out." It says the same for Deal, AssignedTo and CreatedBy. (On Nov 26 `add crud Note` said the same for Note's Contact, Deal, Company, Activity and Author.)
+   - **Why it's confusing.** The person has Pro preview, and the note calls related records an option, yet nothing turns them on. `describe crud --json` has no related-records setting, so the form can't offer one. The Pro architecture doc explains the note: the free engine in the CLI skips relationships "with a note saying Pro handles them", and relationships (foreign keys as searchable pickers, related lists as tabs) belong to the Pro generator. So the note doesn't look at the plan, and nothing routes a Pro account to Pro generation.
+   - **Questions:**
+     - Are relationship pickers built yet, in the Pro generator or anywhere?
+     - If they are, how does a Pro or Pro-preview account get them from `izzy add crud`: automatically, or with a setting? If a setting, please list it in `describe crud --json`, with its Pro choice in `proChoices`. The extension's form then shows it, and the note links to it ("Change Related records").
+   - **Until they exist, plan-aware wording.** One note per run, not one per property, and say what the properties are rather than call them an option:
+     - Free account: "Contact, Deal, AssignedTo and CreatedBy link to other records, so the pages leave them out. Pro adds pickers for them."
+     - Pro or Pro preview: "Contact, Deal, AssignedTo and CreatedBy link to other records, so the pages leave them out. Pickers for linked records aren't available yet."
+     - Keep the computed-property note as it is ("End: worked out from other properties, not stored: left out.").
+   - The extension groups izzy's notes into one line per reason under a **Left out** heading (0.14.10), so the per-property format still works. One sentence that names them all would read better everywhere else, though: the CLI's own output, agents and logs.
+4. **Setting descriptions on the IzzyBlazor App starter.** They show under each field of New App, and two read awkwardly:
+   - Render mode: "Which interactive render mode interactive components use. None makes every page static." Suggested: "How interactive components run: on the server, in the browser (WebAssembly) or both (Auto). None makes every page static."
+   - Sign-in: "The authentication: None, or Individual (accounts stored in the app's database, with ASP.NET Core Identity's pages drawn in IzzyBlazor)." Suggested: "None, or Individual: accounts kept in the app's database, with ASP.NET Core Identity's pages in IzzyBlazor's style."
+   - Worth a pass over every starter's and kit's descriptions with the same eye: each is shown as help text under its field, so it should read as a sentence about that field.
+5. **The account line after "templates aren't published".** For a signed-in Pro user, `izzy new starter docs` printed "The account's templates for izzy 0.1.0-alpha.30 aren't published yet. Update izzy, or try again later." and then "Docs site (docs) comes with a free IzzyBlazor account." The second line reads as if the person isn't signed in. Leave it out when the reason is unpublished templates.
+6. **Publish alpha.30's account templates.** On Nov 26 the starters that need an account failed with alpha.30 because its templates weren't published.
+7. **`x-priority: important` on large components.** Waiting on the list of options for DataGrid, the forms and the charts (Israel). Until then Properties shows each group's first six.
+8. **Changes the extension applies aren't recorded in `.izzy/items.json`.** Decision pending (Israel): keep the extension's review-then-apply and accept the missing record, or have izzy write the files.
+
+## Requested for the theme, versions and upgrade work (Nov 27)
+
+The extension has a stopgap for each. In the order the extension will need them: 16 and 9 first (the Theme page, shipped in extension 0.13), then 10 to 15.
+
+9. **Hex brand and gray in CSS alone.** Please confirm that `data-ib-brand` and `data-ib-gray` set to a hex on `<html>` derive the full palette in CSS, without the `IzzyTheme` component. If yes, the preview can apply theme changes instantly; if not, it reloads on each change.
+10. **`izzy describe tokens --json`.** The public `--ib-*` variables and theme parameters, each with name, group, type (color, length, font, number), light and dark defaults, description, public or internal, and any old name it replaced. The extension uses it for completion, hover, warnings and the theme page's Variables list, so they come from the library and don't drift. Stopgap: the token table from the styling docs, shipped with the extension.
+11. **`izzy add token <name> --light <color> --dark <color> [--on <light>,<dark>] [--types accent,color] --json`.** Writes what the [Tokens docs](https://izzyblazor.com/docs/theming/tokens) describe:
+    - the `--ib-color-<name>` and `--ib-color-on-<name>` pairs as `light-dark()` in the app's `theme.css`, creating and linking that file if needed;
+    - the `Accent` and `Color` extension members in one file (such as `Theme/AppTokens.cs`), one class per type, adding to existing classes.
+    With no `--dark` or `--on`, derive them as `BrandPalette` does, with contrast checked. A changeset like the other `add` commands. Rename and remove too, updating uses. Stopgap: the extension writes the files itself.
+12. **Custom tokens in `inspect`.** List an app's own `Accent` and `Color` members (from its extension classes) as options for those parameters, so Properties shows them. And say which other types take `Token(...)` (lengths?), so custom tokens can cover them. Stopgap: the extension reads `AppTokens.cs`.
+13. **`izzy capabilities --json`.** The commands and options this izzy supports, a contract version, and the plan each feature needs (free, account, Pro). The extension reads it once per izzy version to turn features on and off, instead of comparing version numbers. Stopgap: today's checks, with the minimum raised to alpha.30.
+14. **`izzy check --json` with renames.** Uses of renamed APIs in `.razor`, `.cs` and CSS (including renamed `--ib-*` variables), each with its location and replacement, from the renames index. The extension shows them as warnings with a quick fix. Most useful before 1.0, while renames are frequent.
+15. **`izzy upgrade --plan --json`** (toward 1.0). For updating an app:
+    - every IzzyBlazor package across the solution's projects (or `Directory.Packages.props`), and the izzy tool;
+    - what the new version requires (target framework, minimum Microsoft packages), each with its reason;
+    - "needs you" findings caused by those changes: `global.json`, Dockerfile base images, CI .NET versions, packages that don't support the new framework (from a trial restore);
+    - what it couldn't check (hosting runtime, unreachable feeds).
+    Then the codemods and the three-way merge of generated items (Pro). Library side: publish each version's requirements in the package, so izzy reads them rather than guessing. Stopgap: today's single-package update.
+16. **A theme sample page: `izzy theme sample`.** The Theme page (extension 0.13) shows the person's running app in light and dark. That needs a build and a running app, and many apps open on a sign-in page that shows little of the theme. Instead, the Theme page's default view would be a page made to show off a theme, rendered by izzy with no app running.
+    - **Command:** `izzy theme sample --html [--project <csproj>] [--preset …] [--brand …] [--gray …] [--radius …] [--density …] [--color-scheme light|dark] [--body-font …] [--heading-font …] [--mono-font …] [--heading-weight …] [--out <file>]`. The options mirror `IzzyTheme`'s parameters and take the same values.
+    - **Output:** one self-contained HTML document (stdout, or `--out`):
+      - the IzzyBlazor CSS for the **app's** package version, like `describe` uses the app's version, falling back to izzy's own copy;
+      - the theme's generated styles for the given settings, including palettes derived from a hex brand or gray with `BrandPalette` and `GrayPalette`;
+      - the sample markup, rendered with `HtmlRenderer` as static SSR, with no script needed;
+      - Inter, which IzzyBlazor serves by default, inlined or noted as missing. Other fonts load from the person's machine if installed; otherwise the page says so.
+    - **Speed:** the page re-renders on each change, so it should take well under a second once warm. If a full render is slow, add `izzy theme vars --json` with the same options, returning the CSS custom properties the settings produce, for light and dark. The extension then swaps them into a sample it already has.
+    - **What the page shows**, each section with a small heading and an `id` (or `data-izzy-section`), so the Theme page can scroll to what a setting affects. It's designed to read well at about 1024 px wide, in both schemes:
+      1. **Shell:** an app header with brand, nav links (one current), a search field, a primary button and an avatar; a short sidebar strip with a selected item.
+      2. **Type:** headings h1 to h4 in the heading font and weight, a paragraph with a link, muted and subtle text, inline code and a `Kbd` in the mono font.
+      3. **Color:** brand fill, soft and text; the status colors (success, warning, danger, info) with their soft and text forms; the surface ladder (background, surface, sunken, overlay, the three fills), each labeled with its token.
+      4. **Actions:** buttons in each `Accent` (Primary, Neutral, Danger) × `Variant` (solid, soft, outline, ghost, link), sizes, an icon button, a disabled one; a segmented control; badges and tags.
+      5. **Forms:** a text field (empty, filled, with an error, disabled), a select, checkbox, radio and switch (on and off), and one field shown with its focus ring.
+      6. **Data:** a card with stats and a trend, a table with a header, a selected row and pagination, progress, and an avatar group.
+      7. **Navigation:** tabs, breadcrumbs and a stepper.
+      8. **Feedback and overlays,** drawn in place: alerts in each status, a toast, a menu and a small dialog panel (as surfaces, not opened).
+    - The same page would suit the docs site's theming article and brand kits later.
+
+## Item pages (Nov 27)
+
+17. **Pictures for components and their examples.** Block, page, starter and kit pages show pictures from izzyblazor.com (`picture`, `screens`). Component pages show none: `describe component calendar --json` has no `picture`, so the page is text only.
+    - **The component's picture:** a `picture` `{ light, dark }` on each component in `describe component --json` and in the component list, the same shape blocks use. It should be a picture of its first (default) example, the docs site's hero example. The extension already shows `picture` on any item page, so this needs no extension change.
+    - **Each example's picture:** `picture` `{ light, dark }` on each entry of `examples`. Extension 0.14.4 shows it under the example's name and summary, beside its Insert button, when present.
+    - **Where they come from:** the docs site build already renders every example in each mode for its Playwright smoke tests. A screenshot of each example in light and dark at a fixed width, cropped to the example, published with the other item pictures, would cover both. Sizes like the block card pictures: about 720 px wide, 2× for sharpness.
+18. **Code in option descriptions.** Descriptions come from the XML docs, where code is in `<c>`: `such as Refresh="TimeSpan.FromSeconds(30)"`, `such as f => f.From`. In `describe --json` it arrives as plain text, so item pages and Properties show it as prose.
+    - Please keep `<c>` as Markdown backticks in `description` (and in events', slots' and parts' summaries): ``such as `Refresh="TimeSpan.FromSeconds(30)"` ``.
+    - The extension will show backticked spans in the editor font, the way the rest of the page shows code. Until then it shows descriptions as they come.
+    - `<see cref="X"/>` could likewise come through as `` `X` ``, and `<paramref>` as the parameter's name in backticks.
+19. **The CRUD pages item.** Its item page in extension 0.14.8 now leads to the same form as Project › Add › Pages for a Model (a model dropdown first), with the command shown as `izzy add crud <Model>`. What's left is izzy's text and data:
+    - **Name:** the catalog calls it "CRUD pages"; the extension calls it "Pages for a Model". Please rename the item to **Pages for a Model**, so it's one name everywhere. Keep "CRUD" in its search keywords.
+    - **Summary:** it ends "…from the model class in your app: izzy add crud Customer." The page now shows the command on its own line, so please end the summary at "…in your app."
+    - **`x-priority: important`** on the settings people choose: the model, the render mode, the store, separate pages or one page, and related records. The page shows the important ones first; without them it shows Name, Singular and Plural, which most people leave alone.
+    - **No flags in descriptions.** Plural's says "Defaults to the plural of --singular, else of --name." Descriptions show as help text under form fields, so name settings by their labels: "the plural of Singular, else of Name". The same goes for every item's settings.
+    - **Name's description:** "the model's plural by default (Customers)" reads as if the default were Customers. Since 0.14.9 the form shows the real defaults as placeholders (Activities, activity, /activities for Activity), so the description can say just "the model's plural by default". Better still, `describe crud --project … --model Activity` could return those defaults, so the extension doesn't work out plurals itself.
+    - **Screens:** like kits, `screens` with the pages it makes (list, details, form, delete dialog), light and dark, so the page shows what you get.
+    - **Render modes:** it reads "partly in WebAssembly and Auto". Please say why where `modes` allows a note: "WebAssembly and Auto need the Web API store (Pro)."
+20. **New Component options, and paths marked as paths.** Extension 0.15.0 makes New Component a form like New Page: Name, and Folder with Browse (New Page has the Folder field too now). The contract has only `izzy add razor --name <Name> [--folder <folder>]`.
+    - **More options for `add razor`,** each optional: `--parameter "Title:string"` (repeatable; a `[Parameter]` property each), `--child-content` (a `ChildContent` `RenderFragment`, rendered in the markup), `--typeparam TItem`, `--code-behind` (a `.razor.cs` partial class instead of an `@code` block) and `--css` (a `.razor.css` file).
+    - **`describe razor --json`** (and `describe page`) listing them, so the form builds itself from izzy's settings as the other forms do. Until then the form has Name and Folder only.
+    - **Summaries:** the Component item's ends "…ready to use on a page: izzy add razor --name OrderSummary." Item pages now show the command on its own line (`dotnet izzy add razor --name <Name>`), so please end summaries before the command, here and on the Page item, as in item 19.
+    - **`x-format` on path settings,** in every `describe`: `"folder"` or `"file"`, plus whether it's relative to the app (`"x-relative": true`) or anywhere (a new app's location). The extension now gives any path setting a Browse button, but it has to guess which settings are paths from their names (Folder, Dir, Path, Location, Output, File). Marking them removes the guess.

@@ -1,0 +1,1211 @@
+{
+  "name": "izzyblazor",
+  "displayName": "IzzyBlazor",
+  "description": "Build Blazor apps with IzzyBlazor: browse the catalog, insert blocks and components at the cursor, edit component properties, and check pages for accessibility problems.",
+  "publisher": "izzyblazor",
+  "version": "0.19.0",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Snippets",
+    "Linters",
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/*.csproj"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Browsing the catalog works in any folder. Commands that run izzy against the project or edit files need a trusted folder."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "izzyblazor",
+          "title": "IzzyBlazor",
+          "icon": "media/activitybar.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "izzyblazor-properties",
+          "title": "Component Properties",
+          "icon": "media/activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "izzyblazor": [
+        {
+          "id": "izzy.getStartedView",
+          "name": "Get Started",
+          "when": "!izzy.getStartedFinished",
+          "icon": "media/activitybar.svg"
+        },
+        {
+          "id": "izzy.app",
+          "name": "Project",
+          "icon": "media/activitybar.svg"
+        },
+        {
+          "id": "izzy.components",
+          "name": "Components",
+          "icon": "media/activitybar.svg"
+        },
+        {
+          "id": "izzy.catalog",
+          "name": "Catalog",
+          "visibility": "collapsed",
+          "icon": "media/activitybar.svg"
+        },
+        {
+          "id": "izzy.accessibility",
+          "name": "Accessibility",
+          "when": "izzy.hasProject && izzy.audit.visible",
+          "icon": "media/activitybar.svg"
+        },
+        {
+          "type": "webview",
+          "id": "izzy.inspectorLeft",
+          "name": "Properties",
+          "when": "izzy.noSecondarySidebar",
+          "icon": "media/activitybar.svg"
+        },
+        {
+          "id": "izzy.help",
+          "name": "Help and Feedback",
+          "visibility": "collapsed",
+          "icon": "media/activitybar.svg"
+        }
+      ],
+      "izzyblazor-properties": [
+        {
+          "type": "webview",
+          "id": "izzy.properties",
+          "name": "Properties",
+          "icon": "media/activitybar.svg",
+          "when": "!izzy.noSecondarySidebar"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "izzy.app",
+        "contents": "IzzyBlazor needs the izzy command-line tool.\n[Install izzy](command:izzy.installCli)\nIt installs as a .NET tool: dotnet tool install -g IzzyBlazor.Cli",
+        "when": "izzy.cli == missing"
+      },
+      {
+        "view": "izzy.app",
+        "contents": "This extension needs a newer izzy.\n[Update izzy](command:izzy.installCli)",
+        "when": "izzy.cli == outdated"
+      },
+      {
+        "view": "izzy.catalog",
+        "contents": "IzzyBlazor needs the izzy command-line tool.\n[Install izzy](command:izzy.installCli)\nIt installs as a .NET tool: dotnet tool install -g IzzyBlazor.Cli",
+        "when": "izzy.cli == missing"
+      },
+      {
+        "view": "izzy.catalog",
+        "contents": "This extension needs a newer izzy.\n[Update izzy](command:izzy.installCli)",
+        "when": "izzy.cli == outdated"
+      },
+      {
+        "view": "izzy.catalog",
+        "contents": "No IzzyBlazor app is open. You can still browse the catalog.\n[New App](command:izzy.newApp)\n[Set Up IzzyBlazor in This App](command:izzy.init)\n[Get Started](command:izzy.getStarted)",
+        "when": "izzy.cli == ok && !izzy.hasProject"
+      },
+      {
+        "view": "izzy.app",
+        "contents": "No IzzyBlazor app in this folder.\n[New App](command:izzy.newApp)\n[Set Up IzzyBlazor in This App](command:izzy.init)",
+        "when": "izzy.cli == ok && !izzy.hasProject"
+      },
+      {
+        "view": "izzy.components",
+        "contents": "Components need izzy 0.1.0-alpha.26 or later.\n[Update izzy](command:izzy.installCli)",
+        "when": "izzy.cli == ok && !izzy.components"
+      }
+    ],
+    "commands": [
+      {
+        "command": "izzy.refresh",
+        "title": "Refresh Catalog",
+        "category": "IzzyBlazor",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "izzy.search",
+        "title": "Search Catalog",
+        "category": "IzzyBlazor",
+        "icon": "$(search)"
+      },
+      {
+        "command": "izzy.openItem",
+        "title": "Open Item",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.addItem",
+        "title": "Add to App…",
+        "category": "IzzyBlazor",
+        "icon": "$(add)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.addAtCursor",
+        "title": "Insert a Component or Block Here…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.newApp",
+        "title": "New App…",
+        "category": "IzzyBlazor",
+        "icon": "$(add)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.addCrud",
+        "title": "Add Pages for a Model…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted",
+        "icon": "$(table)"
+      },
+      {
+        "command": "izzy.init",
+        "title": "Set Up IzzyBlazor in This App…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.agent",
+        "title": "Write Agent Files",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted",
+        "icon": "$(hubot)"
+      },
+      {
+        "command": "izzy.signIn",
+        "title": "Sign In",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.signOut",
+        "title": "Sign Out",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.accountMenu",
+        "title": "Account",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.installCli",
+        "title": "Install or Update izzy",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.copyCommand",
+        "title": "Copy izzy Command",
+        "category": "IzzyBlazor",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "izzy.showOutput",
+        "title": "Show Log",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.insertComponent",
+        "title": "Insert at Cursor",
+        "category": "IzzyBlazor",
+        "icon": "$(add)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.insertExample",
+        "title": "Insert Example…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.inspect",
+        "title": "Show Component Properties",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.getStarted",
+        "title": "Get Started",
+        "category": "IzzyBlazor",
+        "icon": "$(book)"
+      },
+      {
+        "command": "izzy.dismissGetStarted",
+        "title": "Hide Get Started",
+        "category": "IzzyBlazor",
+        "icon": "$(close)"
+      },
+      {
+        "command": "izzy.reportBug",
+        "title": "Report a Bug",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.refreshApp",
+        "title": "Refresh",
+        "category": "IzzyBlazor",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "izzy.audit",
+        "title": "Run an Accessibility Audit…",
+        "category": "IzzyBlazor",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.feedback",
+        "title": "Send Feedback",
+        "category": "IzzyBlazor",
+        "icon": "$(feedback)"
+      },
+      {
+        "command": "izzy.insertBlock",
+        "title": "Insert at Cursor…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted",
+        "icon": "$(add)"
+      },
+      {
+        "command": "izzy.auditPage",
+        "title": "Check Page Accessibility",
+        "category": "IzzyBlazor",
+        "icon": "$(accessibility)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.audit.rerun",
+        "title": "Run the Last Audit Again",
+        "category": "IzzyBlazor",
+        "icon": "$(refresh)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.audit.rerunPage",
+        "title": "Check Again",
+        "icon": "$(refresh)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.audit.clear",
+        "title": "Clear Audit Results",
+        "category": "IzzyBlazor",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "izzy.audit.openReport",
+        "title": "Open Audit Report…",
+        "category": "IzzyBlazor",
+        "icon": "$(output)"
+      },
+      {
+        "command": "izzy.audit.openTasks",
+        "title": "Open tasks.md",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.audit.openPageFile",
+        "title": "Open Page File",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "izzy.audit.copySelector",
+        "title": "Copy Selector"
+      },
+      {
+        "command": "izzy.audit.showFinding",
+        "title": "Show Details"
+      },
+      {
+        "command": "izzy.inspectorSettings",
+        "title": "Properties Settings",
+        "category": "IzzyBlazor",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "izzy.findComponent",
+        "title": "Find a Component",
+        "category": "IzzyBlazor",
+        "icon": "$(search)"
+      },
+      {
+        "command": "izzy.clearRecentComponents",
+        "title": "Clear Recent",
+        "category": "IzzyBlazor",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "izzy.checkSetup",
+        "title": "Check Setup",
+        "category": "IzzyBlazor",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "izzy.doctor.updatePackage",
+        "title": "Update the App's IzzyBlazor Package"
+      },
+      {
+        "command": "izzy.doctor.restoreTool",
+        "title": "Restore the App's izzy"
+      },
+      {
+        "command": "izzy.newPage",
+        "title": "New Page…",
+        "category": "IzzyBlazor",
+        "icon": "$(file-add)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.newComponent",
+        "title": "New Component…",
+        "category": "IzzyBlazor",
+        "icon": "$(symbol-class)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.addBlockAsPage",
+        "title": "Add a Block as a Page…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.editTheme",
+        "title": "Edit Theme",
+        "category": "IzzyBlazor",
+        "icon": "$(symbol-color)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.preview",
+        "title": "Preview with Hot Reload",
+        "category": "IzzyBlazor",
+        "icon": "$(open-preview)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.stopPreview",
+        "title": "Stop the App",
+        "category": "IzzyBlazor",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "izzy.setOption",
+        "title": "Set an Option…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.wrap",
+        "title": "Wrap with…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.unwrap",
+        "title": "Unwrap",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.extract",
+        "title": "Extract to a Component…",
+        "category": "IzzyBlazor",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "izzy.audit.openHtml",
+        "title": "Open the HTML Report",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.audit.openJson",
+        "title": "Open results.json",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.audit.revealFolder",
+        "title": "Reveal the Report Folder",
+        "category": "IzzyBlazor"
+      },
+      {
+        "command": "izzy.keepItemOpen",
+        "title": "Keep Open",
+        "category": "IzzyBlazor",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "izzy.properties.lock",
+        "title": "Lock on This Component",
+        "category": "IzzyBlazor",
+        "icon": "$(unlock)"
+      },
+      {
+        "command": "izzy.properties.unlock",
+        "title": "Unlock: Follow the Cursor",
+        "category": "IzzyBlazor",
+        "icon": "$(lock)"
+      },
+      {
+        "command": "izzy.audit.pastAudits",
+        "title": "Past Audits…",
+        "category": "IzzyBlazor",
+        "icon": "$(history)"
+      },
+      {
+        "command": "izzy.audit.backToLatest",
+        "title": "Back to the Latest Audit",
+        "category": "IzzyBlazor",
+        "icon": "$(arrow-left)"
+      },
+      {
+        "command": "izzy.review.apply",
+        "title": "Apply Changes",
+        "category": "IzzyBlazor",
+        "icon": "$(check)"
+      },
+      {
+        "command": "izzy.review.discard",
+        "title": "Discard Changes",
+        "category": "IzzyBlazor",
+        "icon": "$(close)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "izzy.search",
+          "when": "view == izzy.catalog",
+          "group": "navigation@1"
+        },
+        {
+          "command": "izzy.newApp",
+          "when": "view == izzy.catalog",
+          "group": "navigation@2"
+        },
+        {
+          "command": "izzy.refresh",
+          "when": "view == izzy.catalog",
+          "group": "navigation@3"
+        },
+        {
+          "command": "izzy.getStarted",
+          "when": "view == izzy.catalog",
+          "group": "9_help"
+        },
+        {
+          "command": "izzy.dismissGetStarted",
+          "when": "view == izzy.getStartedView",
+          "group": "navigation"
+        },
+        {
+          "command": "izzy.refreshApp",
+          "when": "view == izzy.app",
+          "group": "navigation@9"
+        },
+        {
+          "command": "izzy.feedback",
+          "when": "view == izzy.app && izzy.hasPro",
+          "group": "navigation@8"
+        },
+        {
+          "command": "izzy.feedback",
+          "when": "view == izzy.catalog && izzy.hasPro",
+          "group": "navigation@8"
+        },
+        {
+          "command": "izzy.feedback",
+          "when": "view == izzy.getStartedView && izzy.hasPro",
+          "group": "navigation@8"
+        },
+        {
+          "command": "izzy.audit",
+          "when": "view == izzy.accessibility",
+          "group": "navigation@1"
+        },
+        {
+          "command": "izzy.audit.rerun",
+          "when": "view == izzy.accessibility && izzy.audit.hasResults",
+          "group": "navigation@2"
+        },
+        {
+          "command": "izzy.audit.openReport",
+          "when": "view == izzy.accessibility && izzy.audit.hasReport",
+          "group": "navigation@3"
+        },
+        {
+          "command": "izzy.audit.clear",
+          "when": "view == izzy.accessibility && izzy.audit.hasResults",
+          "group": "navigation@4"
+        },
+        {
+          "command": "izzy.audit.openTasks",
+          "when": "view == izzy.accessibility && izzy.audit.hasReport",
+          "group": "1_report@2"
+        },
+        {
+          "command": "izzy.inspectorSettings",
+          "when": "view == izzy.properties || view == izzy.inspectorLeft",
+          "group": "navigation@9"
+        },
+        {
+          "command": "izzy.findComponent",
+          "when": "view == izzy.components",
+          "group": "navigation@1"
+        },
+        {
+          "command": "izzy.refresh",
+          "when": "view == izzy.components",
+          "group": "navigation@3"
+        },
+        {
+          "command": "izzy.checkSetup",
+          "when": "view == izzy.catalog",
+          "group": "9_help@2"
+        },
+        {
+          "command": "izzy.audit.openHtml",
+          "when": "view == izzy.accessibility && izzy.audit.hasReport",
+          "group": "1_report@1"
+        },
+        {
+          "command": "izzy.audit.openJson",
+          "when": "view == izzy.accessibility && izzy.audit.hasReport",
+          "group": "1_report@3"
+        },
+        {
+          "command": "izzy.audit.revealFolder",
+          "when": "view == izzy.accessibility && izzy.audit.hasReport",
+          "group": "1_report@4"
+        },
+        {
+          "command": "izzy.properties.lock",
+          "when": "(view == izzy.properties || view == izzy.inspectorLeft) && !izzy.properties.locked",
+          "group": "navigation@1"
+        },
+        {
+          "command": "izzy.properties.unlock",
+          "when": "(view == izzy.properties || view == izzy.inspectorLeft) && izzy.properties.locked",
+          "group": "navigation@1"
+        },
+        {
+          "command": "izzy.audit.backToLatest",
+          "when": "view == izzy.accessibility && izzy.audit.viewingPast",
+          "group": "navigation@0"
+        },
+        {
+          "command": "izzy.audit.pastAudits",
+          "when": "view == izzy.accessibility",
+          "group": "navigation@8"
+        },
+        {
+          "command": "izzy.getStarted",
+          "when": "view == izzy.help",
+          "group": "1_more@1"
+        },
+        {
+          "command": "izzy.checkSetup",
+          "when": "view == izzy.help",
+          "group": "1_more@2"
+        },
+        {
+          "command": "izzy.showOutput",
+          "when": "view == izzy.help",
+          "group": "1_more@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "izzy.insertBlock",
+          "when": "view == izzy.catalog && viewItem =~ /^item:(block|section)/",
+          "group": "inline"
+        },
+        {
+          "command": "izzy.newApp",
+          "when": "view == izzy.catalog && viewItem =~ /^item:(starter|kit)/",
+          "group": "inline"
+        },
+        {
+          "command": "izzy.openItem",
+          "when": "view == izzy.catalog && viewItem =~ /^item:/",
+          "group": "1_open"
+        },
+        {
+          "command": "izzy.copyCommand",
+          "when": "view == izzy.catalog && viewItem =~ /^item:/",
+          "group": "2_copy"
+        },
+        {
+          "command": "izzy.insertComponent",
+          "when": "view == izzy.catalog && viewItem =~ /^item:component/",
+          "group": "inline"
+        },
+        {
+          "command": "izzy.insertComponent",
+          "when": "view == izzy.catalog && viewItem =~ /^item:component/",
+          "group": "0_insert@1"
+        },
+        {
+          "command": "izzy.insertExample",
+          "when": "view == izzy.catalog && viewItem =~ /^item:component/",
+          "group": "0_insert@2"
+        },
+        {
+          "command": "izzy.insertBlock",
+          "when": "view == izzy.catalog && viewItem =~ /^item:(block|section)/",
+          "group": "0_insert@1"
+        },
+        {
+          "command": "izzy.addItem",
+          "when": "view == izzy.catalog && viewItem =~ /^item:(block|section)/",
+          "group": "0_insert@2"
+        },
+        {
+          "command": "izzy.audit.openPageFile",
+          "when": "view == izzy.accessibility && viewItem == auditPage:file",
+          "group": "inline@1"
+        },
+        {
+          "command": "izzy.audit.rerunPage",
+          "when": "view == izzy.accessibility && viewItem =~ /^auditPage/",
+          "group": "inline@2"
+        },
+        {
+          "command": "izzy.audit.openPageFile",
+          "when": "view == izzy.accessibility && viewItem == auditPage:file",
+          "group": "0_page@1"
+        },
+        {
+          "command": "izzy.audit.rerunPage",
+          "when": "view == izzy.accessibility && viewItem =~ /^auditPage/",
+          "group": "0_page@2"
+        },
+        {
+          "command": "izzy.audit.copySelector",
+          "when": "view == izzy.accessibility && viewItem == auditElement",
+          "group": "0_el@1"
+        },
+        {
+          "command": "izzy.openItem",
+          "when": "view == izzy.components && viewItem =~ /^item:/",
+          "group": "1_open"
+        },
+        {
+          "command": "izzy.copyCommand",
+          "when": "view == izzy.components && viewItem =~ /^item:/",
+          "group": "2_copy"
+        },
+        {
+          "command": "izzy.insertComponent",
+          "when": "view == izzy.components && viewItem =~ /^item:component/",
+          "group": "inline"
+        },
+        {
+          "command": "izzy.insertComponent",
+          "when": "view == izzy.components && viewItem =~ /^item:component/",
+          "group": "0_insert@1"
+        },
+        {
+          "command": "izzy.insertExample",
+          "when": "view == izzy.components && viewItem =~ /^item:component/",
+          "group": "0_insert@2"
+        },
+        {
+          "command": "izzy.clearRecentComponents",
+          "when": "view == izzy.components && viewItem == recent",
+          "group": "inline"
+        },
+        {
+          "command": "izzy.stopPreview",
+          "when": "view == izzy.app && viewItem == previewRunning",
+          "group": "inline"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "izzy.editorMenu",
+          "when": "resourceExtname == .razor && izzy.hasProject",
+          "group": "izzy@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "izzy.explorerMenu",
+          "when": "izzy.hasProject && (explorerResourceIsFolder || resourceExtname == .razor || resourceExtname == .cs)",
+          "group": "2_workspace@9"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "izzy.openItem",
+          "when": "false"
+        },
+        {
+          "command": "izzy.copyCommand",
+          "when": "false"
+        },
+        {
+          "command": "izzy.addAtCursor",
+          "when": "editorLangId == razor || resourceExtname == .razor"
+        },
+        {
+          "command": "izzy.signOut",
+          "when": "izzy.signedIn"
+        },
+        {
+          "command": "izzy.insertComponent",
+          "when": "false"
+        },
+        {
+          "command": "izzy.insertExample",
+          "when": "false"
+        },
+        {
+          "command": "izzy.inspect",
+          "when": "resourceExtname == .razor"
+        },
+        {
+          "command": "izzy.insertBlock",
+          "when": "false"
+        },
+        {
+          "command": "izzy.auditPage",
+          "when": "resourcePath in izzy.routableFiles"
+        },
+        {
+          "command": "izzy.audit.rerunPage",
+          "when": "false"
+        },
+        {
+          "command": "izzy.audit.openPageFile",
+          "when": "false"
+        },
+        {
+          "command": "izzy.audit.copySelector",
+          "when": "false"
+        },
+        {
+          "command": "izzy.audit.showFinding",
+          "when": "false"
+        },
+        {
+          "command": "izzy.audit.rerun",
+          "when": "izzy.audit.hasResults"
+        },
+        {
+          "command": "izzy.audit.clear",
+          "when": "izzy.audit.hasResults"
+        },
+        {
+          "command": "izzy.audit.openReport",
+          "when": "izzy.audit.hasReport"
+        },
+        {
+          "command": "izzy.audit.openTasks",
+          "when": "izzy.audit.hasReport"
+        },
+        {
+          "command": "izzy.clearRecentComponents",
+          "when": "false"
+        },
+        {
+          "command": "izzy.doctor.updatePackage",
+          "when": "false"
+        },
+        {
+          "command": "izzy.doctor.restoreTool",
+          "when": "false"
+        },
+        {
+          "command": "izzy.addBlockAsPage",
+          "when": "izzy.hasProject"
+        },
+        {
+          "command": "izzy.setOption",
+          "when": "resourceExtname == .razor && izzy.hasProject"
+        },
+        {
+          "command": "izzy.wrap",
+          "when": "resourceExtname == .razor && izzy.hasProject"
+        },
+        {
+          "command": "izzy.unwrap",
+          "when": "resourceExtname == .razor && izzy.hasProject"
+        },
+        {
+          "command": "izzy.extract",
+          "when": "resourceExtname == .razor && izzy.hasProject"
+        },
+        {
+          "command": "izzy.audit.openHtml",
+          "when": "izzy.audit.hasReport"
+        },
+        {
+          "command": "izzy.audit.openJson",
+          "when": "izzy.audit.hasReport"
+        },
+        {
+          "command": "izzy.audit.revealFolder",
+          "when": "izzy.audit.hasReport"
+        },
+        {
+          "command": "izzy.keepItemOpen",
+          "when": "izzy.itemPreviewActive"
+        },
+        {
+          "command": "izzy.properties.lock",
+          "when": "!izzy.properties.locked"
+        },
+        {
+          "command": "izzy.properties.unlock",
+          "when": "izzy.properties.locked"
+        },
+        {
+          "command": "izzy.audit.pastAudits",
+          "when": "izzy.hasProject"
+        },
+        {
+          "command": "izzy.audit.backToLatest",
+          "when": "izzy.audit.viewingPast"
+        },
+        {
+          "command": "izzy.review.apply",
+          "when": "izzy.reviewing"
+        },
+        {
+          "command": "izzy.review.discard",
+          "when": "izzy.reviewing"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "izzy.preview",
+          "when": "resourcePath in izzy.routableFiles",
+          "group": "navigation@89"
+        },
+        {
+          "command": "izzy.auditPage",
+          "when": "resourcePath in izzy.routableFiles",
+          "group": "navigation@90"
+        },
+        {
+          "command": "izzy.keepItemOpen",
+          "when": "activeWebviewPanelId == 'izzy.item' && izzy.itemPreviewActive",
+          "group": "navigation@1"
+        },
+        {
+          "command": "izzy.review.apply",
+          "when": "izzy.reviewing && isInDiffEditor",
+          "group": "navigation@1"
+        },
+        {
+          "command": "izzy.review.discard",
+          "when": "izzy.reviewing && isInDiffEditor",
+          "group": "navigation@2"
+        }
+      ],
+      "izzy.explorerMenu": [
+        {
+          "command": "izzy.newPage",
+          "when": "explorerResourceIsFolder",
+          "group": "1_new@1"
+        },
+        {
+          "command": "izzy.newComponent",
+          "when": "explorerResourceIsFolder",
+          "group": "1_new@2"
+        },
+        {
+          "command": "izzy.addCrud",
+          "when": "resourceExtname == .cs",
+          "group": "1_new@3"
+        },
+        {
+          "command": "izzy.auditPage",
+          "when": "resourcePath in izzy.routableFiles",
+          "group": "2_check@1"
+        },
+        {
+          "command": "izzy.preview",
+          "when": "resourcePath in izzy.routableFiles",
+          "group": "0_run@1"
+        }
+      ],
+      "izzy.editorMenu": [
+        {
+          "command": "izzy.addAtCursor",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "izzy.setOption",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "izzy.inspect",
+          "group": "1_edit@3"
+        },
+        {
+          "command": "izzy.wrap",
+          "group": "1b_refactor@1"
+        },
+        {
+          "command": "izzy.unwrap",
+          "group": "1b_refactor@2"
+        },
+        {
+          "command": "izzy.extract",
+          "group": "1b_refactor@3"
+        },
+        {
+          "command": "izzy.preview",
+          "when": "resourcePath in izzy.routableFiles",
+          "group": "2_run@1"
+        },
+        {
+          "command": "izzy.editTheme",
+          "group": "2_run@2"
+        },
+        {
+          "command": "izzy.newPage",
+          "group": "3_new@1"
+        },
+        {
+          "command": "izzy.newComponent",
+          "group": "3_new@2"
+        },
+        {
+          "command": "izzy.auditPage",
+          "when": "resourcePath in izzy.routableFiles",
+          "group": "4_check@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "izzy.addAtCursor",
+        "key": "ctrl+alt+i",
+        "mac": "cmd+alt+i",
+        "when": "editorTextFocus && resourceExtname == .razor"
+      },
+      {
+        "command": "izzy.inspect",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p",
+        "when": "editorTextFocus && resourceExtname == .razor"
+      },
+      {
+        "command": "izzy.setOption",
+        "key": "ctrl+alt+o",
+        "mac": "cmd+alt+o",
+        "when": "editorTextFocus && resourceExtname == .razor"
+      }
+    ],
+    "configuration": {
+      "title": "IzzyBlazor",
+      "properties": {
+        "izzyblazor.cliPath": {
+          "type": "string",
+          "default": "izzy",
+          "markdownDescription": "Path to the `izzy` command. Leave as `izzy` to use the .NET tool on your PATH.",
+          "scope": "machine-overridable"
+        },
+        "izzyblazor.formStyle": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "quickPick",
+            "panel"
+          ],
+          "enumDescriptions": [
+            "Quick Pick steps for short forms, a panel for items with more than four settings.",
+            "Always use Quick Pick steps.",
+            "Always use a form panel."
+          ],
+          "default": "auto",
+          "description": "How the extension asks for an item's settings."
+        },
+        "izzyblazor.buildAfterApply": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "always",
+            "never"
+          ],
+          "default": "ask",
+          "description": "Whether to build the app after applying changes."
+        },
+        "izzyblazor.inspector.open": {
+          "type": "string",
+          "enum": [
+            "doubleClick",
+            "click",
+            "manual"
+          ],
+          "default": "doubleClick",
+          "enumDescriptions": [
+            "Open the Properties view when you double-click a component's name (the default).",
+            "Open it when you click anywhere in a component's tag.",
+            "Open it only with Show Component Properties (Ctrl+Alt+P, the right-click menu or Ctrl+.)."
+          ],
+          "markdownDescription": "When the **Properties** view opens by itself. Once it's open it shows the component at the cursor as you click around, unless you lock it with the lock in its title bar."
+        },
+        "izzyblazor.theme.startApp": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "On the **Theme** page's **Your app** view, show your app: one that's already running (F5 or a terminal, found at its `launchSettings.json` address) as it is, or else start it in the background with hot reload."
+        },
+        "izzyblazor.theme.saveAfterChange": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Save App.razor after each change made on the **Theme** page, so the running app (hot reload) picks it up. The preview shows a change before it's saved either way."
+        },
+        "izzyblazor.inspector.saveAfterChange": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Save the page after each change made in the **Properties** view, so the preview (hot reload) shows it right away."
+        },
+        "izzyblazor.itemPages.reuseTab": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show catalog and component pages in one tab that the next click reuses, like a preview tab. Double-click an item, or use **Keep Open**, to keep its page. Turn this off to give every page its own tab. Works whatever `#workbench.editor.enablePreview#` is set to."
+        }
+      }
+    },
+    "walkthroughs": [
+      {
+        "id": "izzy.start",
+        "title": "Get started with IzzyBlazor",
+        "description": "Install izzy, create or set up an app, and add your first block.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install izzy",
+            "description": "The extension runs the izzy command-line tool for everything it does.\n[Install izzy](command:izzy.installCli)",
+            "media": {
+              "markdown": "media/walkthrough/install.md"
+            },
+            "completionEvents": [
+              "onContext:izzy.cli == ok"
+            ]
+          },
+          {
+            "id": "app",
+            "title": "Create an app or set one up",
+            "description": "Start from the blazor starter, or add IzzyBlazor to the app you have.\n[New App](command:izzy.newApp)\n[Set Up IzzyBlazor](command:izzy.init)",
+            "media": {
+              "markdown": "media/walkthrough/app.md"
+            },
+            "completionEvents": [
+              "onContext:izzy.hasProject"
+            ]
+          },
+          {
+            "id": "signin",
+            "title": "Sign in (optional)",
+            "description": "A free account adds six shell starters, 15 blocks and the Izzy CRM kit.\n[Sign In](command:izzy.signIn)",
+            "media": {
+              "markdown": "media/walkthrough/signin.md"
+            },
+            "completionEvents": [
+              "onContext:izzy.signedIn"
+            ]
+          },
+          {
+            "id": "block",
+            "title": "Add a block",
+            "description": "Pick a block, fill in its settings, review the changes, then apply them.\n[Search the Catalog](command:izzy.search)",
+            "media": {
+              "markdown": "media/walkthrough/block.md"
+            },
+            "completionEvents": [
+              "onCommand:izzy.addItem",
+              "onCommand:izzy.addAtCursor"
+            ]
+          },
+          {
+            "id": "agent",
+            "title": "Let your coding agent use izzy",
+            "description": "Write the IzzyBlazor skill and MCP settings your agent reads.\n[Write Agent Files](command:izzy.agent)",
+            "media": {
+              "markdown": "media/walkthrough/agent.md"
+            },
+            "completionEvents": [
+              "onCommand:izzy.agent"
+            ]
+          }
+        ]
+      }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "izzy.mcp",
+        "label": "IzzyBlazor (izzy mcp)"
+      }
+    ],
+    "icons": {
+      "izzy-logo": {
+        "description": "IzzyBlazor monogram",
+        "default": {
+          "fontPath": "media/izzy-icons.woff",
+          "fontCharacter": "\\F101"
+        }
+      }
+    },
+    "submenus": [
+      {
+        "id": "izzy.explorerMenu",
+        "label": "IzzyBlazor"
+      },
+      {
+        "id": "izzy.editorMenu",
+        "label": "IzzyBlazor"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -w -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/vscode": "1.101.0",
+    "typescript": "^5"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#14161A",
+    "theme": "dark"
+  },
+  "keywords": [
+    "blazor",
+    "razor",
+    ".net",
+    "dotnet",
+    "components",
+    "ui",
+    "templates",
+    "accessibility",
+    "a11y",
+    "izzyblazor"
+  ],
+  "dependencies": {
+    "@vscode-elements/elements": "^2.5.1",
+    "@vscode/codicons": "^0.0.45"
+  }
+}

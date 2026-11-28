@@ -1,25 +1,245 @@
 # IzzyBlazor for VS Code
 
-The IzzyBlazor extension puts the catalog, the component reference, a properties panel, a live preview and the accessibility audit in VS Code. It runs the [`izzy`](https://github.com/IzzyBlazor/izzyblazor) command for everything it does, so the editor writes the same files a terminal would.
+Build Blazor apps with [IzzyBlazor](https://izzyblazor.com) without leaving the editor.
 
-The extension isn't released yet. Its code comes to this repository before the first release on the Visual Studio Marketplace and Open VSX.
+- **Browse** every component, block, page and starter, with screenshots and the full API.
+- **Create** an app, a page or a component, and **insert** blocks and components at the cursor.
+- **Change** a component's options in a Properties panel beside your code.
+- **Reshape** markup: wrap, unwrap, or extract to a new component.
+- **Preview** the page you're editing at phone, tablet and desktop sizes, reloading as you save.
+- **Check** pages for accessibility problems.
 
-## What it needs
+Every change is shown before it's made, and can be undone.
 
-- VS Code 1.101 or later
-- The .NET 10 SDK or later
-- The `izzy` tool. The extension offers to install it when it's missing or too old.
-- Chrome or Edge, for the accessibility audit only
+---
 
-## Report a problem
+## Requirements
 
-- **The extension** (a view, a command or a form): run **IzzyBlazor: Report a Bug** in VS Code, or [open an issue here](https://github.com/IzzyBlazor/izzyblazor-vscode/issues/new/choose).
-- **A component, izzy or a template**: [open an issue in the IzzyBlazor repository](https://github.com/IzzyBlazor/izzyblazor/issues/new/choose).
-- **Questions**: ask in [IzzyBlazor's discussions](https://github.com/IzzyBlazor/izzyblazor/discussions/categories/question-answer).
-- **Private help with Pro**: write to support@izzyblazor.com.
+- **.NET 10 SDK** or later.
+- **The `izzy` tool.** If it's missing, the extension offers to install it. To install it yourself:
 
-## License
+  ```
+  dotnet tool install -g IzzyBlazor.Cli --prerelease
+  ```
 
-The extension is under the [MIT License](LICENSE). The MIT License doesn't cover the IzzyBlazor name or logo. A fork may not be published under the IzzyBlazor name or logo.
+  When an app pins its own izzy in `.config/dotnet-tools.json`, the extension uses that one, so its version matches the app.
+- **Chrome or Edge**, for the accessibility audit.
+- **A trusted folder** for commands that run izzy against your app or change its files. Browsing works anywhere.
 
-The extension is free to install. Some of the work it does through `izzy` needs a free IzzyBlazor account or IzzyBlazor Pro: see [Pricing](https://izzyblazor.com/pricing).
+---
+
+## Get started
+
+Open the IzzyBlazor icon in the Activity Bar.
+
+- **Get Started** walks you through five steps: install izzy, create an app or set one up, sign in (free), add a block or component, and let your coding agent use izzy.
+- **Project** and **Components** start open; **Catalog** and **Help and Feedback** start closed. VS Code remembers what you open or close.
+- **IzzyBlazor: Get Started** in the Command Palette opens the full walkthrough.
+
+---
+
+## Browse the catalog
+
+The **Components** view lists every component by category, with the ones you used lately under **Recent**. The **Catalog** has the rest. With an app open it leads with what goes into it (pages, blocks and recipes), and keeps starters and app kits under **New apps** at the bottom; with no app open, starters and app kits come first.
+
+- **Item pages.** Click an item to open its page: screenshots at desktop and phone sizes, render modes and settings for blocks, pages and kits, and the full API for components (options, defaults, events, slots, parts, examples).
+- **One tab.** A single click opens the page in a preview tab that the next click reuses, like a file in the Explorer. Double-click the item, or use **Keep Open** in the tab's title bar, to keep it. The `izzyblazor.itemPages.reuseTab` setting turns this off.
+- **Search.** Type in the Components view to filter it, or use **Search Catalog** for any item.
+- **Labels.** Items that need a free account or Pro say so.
+
+---
+
+## Create an app
+
+**New App…** starts from a starter or an app kit, on one page:
+
+- **Name and location** first, then the starter's settings.
+- **The files it will create**, listed by folder, update as you fill it in.
+- **Command line**, closed at the bottom, has the matching izzy command with a button to copy it.
+
+**Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
+
+---
+
+## Add to your app
+
+Insert components and blocks into the `.razor` page you're editing, at the cursor:
+
+- **The + button** on an item's page. The page says which file and line it will go into.
+- **Drag** an item from the Components view or the Catalog into the page. Hold **Shift** as you drop; without it, VS Code opens the item instead. After dropping a component, **Drop with…** switches between its tag and its usage example.
+- **Ctrl+Alt+I** (Cmd+Alt+I on Mac) searches every component and block at the cursor, recent components first.
+- **Insert Example…** inserts one of a component's usage examples.
+
+If the cursor is inside another tag's attributes, the new tag goes just after that tag.
+
+Make new files from **Project › Add**, or right-click a folder › **IzzyBlazor**:
+
+- **New Page…** makes a page with a route, render mode, layout and a link in the navigation, in the folder you choose. WebAssembly and Auto pages go in the app's .Client project.
+- **New Component…** makes a component with no route, in the folder you choose.
+- **Pages for a Model…** makes pages that list and edit a model's records, on the server, in WebAssembly or Auto. A model is a C# class or record with an `Id` property; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.
+
+Folders and files in these forms have a **Browse…** button, so you never have to type a path.
+
+Each form lists the files it will create and change as you fill it in. When it only creates files, **Create** makes them and opens the new one, with **Undo** in the notification. When it changes files you already have, **Review Changes** opens VS Code's Refactor Preview with the first change shown as a diff, so you can check each one before applying it.
+- **Add to App…** and **Block as a Page…** add a block or page as its own file.
+
+When an item has settings, a form asks for them first: Quick Pick steps for a few, a settings page for more (the `izzyblazor.formStyle` setting picks). After a change, the extension can build the app so problems show right away.
+
+*Free blocks need a free account; Pro blocks, kits, and Pages for a Model's separate list, detail and form pages and Web API store need Pro.*
+
+---
+
+## Change a component's options
+
+Double-click a component's name to open the **Properties** view beside your code. Once it's open, it shows whichever component you click on.
+
+- **Groups.** Options stay in their groups (Layout, Field, Styling). Long groups show the options in use and the most important first; **Show more** shows the rest.
+- **What's set.** A bar in the margin marks the options the tag sets. The toggle at the end of the filter box shows only those.
+- **Values.** Checkboxes show the value in effect; lists start with **Default**, which means the tag doesn't set it. Values written as C# expressions are shown as written.
+- **Reset.** Choose **Default**, clear the field, or use **Reset** beside the option's name or in the description at the bottom.
+- **Descriptions.** Point to an option to see its description, type and default.
+- **Breadcrumbs** show where the component sits (Container › Column › DataGrid). Click one to show its options.
+- **Lock** in the title bar keeps the view on one component while you look at other markup.
+
+Each change is written into the open editor, so Undo works.
+
+Without the panel:
+
+- **Set an Option…** (Ctrl+Alt+O, or Ctrl+. on a tag) lists every option, set ones first; pick one, then its value.
+- **Ctrl+Alt+P** (Cmd+Alt+P on Mac) opens Properties for the component at the cursor.
+- **Hovering** a component's name shows what it is, with links to its options.
+
+*Needs a free account.*
+
+---
+
+## Reshape markup
+
+Put the cursor on an element, or select several, then press **Ctrl+.** (Cmd+. on Mac) or right-click › **IzzyBlazor**:
+
+- **Wrap with…** puts a component around it. Suggestions that fit the spot come first, such as a Grid item inside a Grid or a Stack around several elements.
+- **Unwrap** removes an element and keeps what was inside it.
+- **Extract to a Component…** moves the markup into a new `.razor` file beside the page and puts its tag in its place. Values it used from the page's `@code` become parameters.
+
+Each change is made in the editor, so Undo works.
+
+*Needs a free account and izzy 0.1.0-alpha.30 or later.*
+
+---
+
+## Preview with Hot Reload
+
+**Preview with Hot Reload** (Project › Run, the editor's title bar, or right-click › IzzyBlazor) runs your app with `dotnet watch` and shows the page you're editing beside your code.
+
+- **Sizes.** Phone (390 × 844), Tablet (768 × 1024) and Desktop, with **Rotate** for landscape. The page renders at the device's real size, so your breakpoints apply.
+- **Reloads.** When you save, the page reloads as soon as the change is applied, keeping its scroll position. After a restart, it reloads once the app is back.
+- **Follow editor** keeps the preview on the page you're editing. The address follows links you click in it.
+- **Forms and sign-in work.** The preview shows the app inside VS Code, which browsers treat like an embedded site, so it adjusts the app's cookies (antiforgery, sign-in) to be sent from there. They're kept apart from your browser's own; the app itself is unchanged.
+- **Open in Browser** opens the page in your browser; **Stop** ends the app.
+
+Changes reach the app when the file is saved. Turn on `izzyblazor.inspector.saveAfterChange` to see changes made in Properties right away.
+
+---
+
+## Edit the theme
+
+**Edit Theme** (in the Project view, or right-click › IzzyBlazor) opens your app's look on one page. It edits the `<IzzyTheme>` tag in `App.razor`'s `<head>`, and adds the tag if the app has none.
+
+- **Settings.** Preset, brand color (the built-in colors, or any color from the picker or as hex), grays, color scheme, radius, density, the body, heading and mono fonts, and heading weight. **Reset** removes a setting, so the preset's default applies.
+- **Fonts.** Pick a font, or type one, and a fallback style (**Sans**, **Serif** or **Mono**); the extension writes the full font list. The suggestions are shown in their own fonts, with the fonts your app already loads first. If you pick a web font your app doesn't load, the page says so and **Add it to App.razor** adds its Google Fonts link; the sample loads it meanwhile so you can see it. **Edit as text** takes any font list, and a list in some other shape opens as text, unchanged.
+- **A sample.** The page opens on a sample made to show a theme off (an app bar, type, buttons, a form, a table, tabs, alerts and the main colors), large, in light or dark (**Light**, **Dark**, or **Both** side by side), with no build and nothing running. Contrast is checked in both schemes whichever one shows. It uses your IzzyBlazor version's own colors, fonts and radius, from the restored package. A custom hex color is approximated there; **Your app** shows it as the library works it out.
+- **Your app.** Switch to **Your app** to see your own pages. If the app is already running (F5 or a terminal) it's shown as it is; otherwise it starts in the background (`izzyblazor.theme.startApp` turns that off). A color shows there, and in the Preview, while you pick it, before it's written.
+- **Contrast.** The colors the app really uses are measured in both schemes: text on brand buttons, brand text, body, muted and subtle text, and the focus ring, against WCAG AA. When text on a custom brand color falls short, the page offers the nearest brand color that passes.
+
+Each change is written into `App.razor`, so Undo works, and saved so hot reload picks it up (turn off `izzyblazor.theme.saveAfterChange` to save yourself).
+
+*Needs a free account.*
+
+---
+
+## Check accessibility
+
+Right-click a page and choose **Check Page Accessibility**, or use the icon in the editor's title bar or **Project › Check Accessibility…**. izzy builds and starts your app, checks the page with axe-core at desktop and phone widths in light and dark, then stops the app.
+
+- **Accessibility view.** Results by page, then problem, then element, most serious first.
+- **Problems panel.** A warning on the page's `@page` line for each problem, linked to how to fix it.
+- **Details page.** The elements involved, their markup and the suggested fix.
+- **Needs a person to check.** What axe couldn't decide, such as contrast over an image, with the elements to look at.
+- **Past Audits…** (in the view's title bar, or Project › Check) lists earlier checks of the app, newest first, with their pages and counts. Show one in the view (Back to the Latest Audit returns), open its reports, or delete it.
+- **Report files.** Use **Open Audit Report…** to open the HTML report (a picture of each element, in your browser), the Markdown report, `results.json`, or `tasks.md`, a list of fixes for a person or an agent.
+
+*One page at a time needs no account. A free account adds a verdict on each finding, a comparison with your last check and the report files. Pro checks the whole app in one run.*
+
+---
+
+## Your project
+
+The **Project** view shows the IzzyBlazor version your app uses, and warns when it doesn't match izzy. Under it:
+
+- **Preview with Hot Reload**, which says when the app is running and has a stop button beside it.
+- **Edit Theme.**
+- **Add:** new page, new component, page for a model, block as a page.
+- **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
+- **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, agent files for coding agents, Check Setup, and what izzy generated in the app. Closed, it says **Update available** when something is behind.
+
+The views below are **Components** and **Catalog**, then **Accessibility** (it appears after a check) and **Help and Feedback**. **Get Started** shows until izzy is installed and an app is open; **IzzyBlazor: Get Started** brings it back.
+
+**Write Agent Files** also registers izzy's MCP server with VS Code, so agent mode can use IzzyBlazor's catalog and commands.
+
+Right-click menus keep IzzyBlazor's items in one **IzzyBlazor** submenu. The status bar shows your plan; click it to sign in, sign out or manage your account.
+
+---
+
+## Plans
+
+| | No account | Free account | Pro |
+| --- | --- | --- | --- |
+| Browse the catalog, insert components | ✓ | ✓ | ✓ |
+| New app from the basic starter, new pages and components | ✓ | ✓ | ✓ |
+| Live preview | ✓ | ✓ | ✓ |
+| Accessibility check, one page at a time | ✓ | ✓ | ✓ |
+| Account starters, free blocks and the CRM kit | | ✓ | ✓ |
+| View and change component options | | ✓ | ✓ |
+| Audit verdicts, comparison and report files | | ✓ | ✓ |
+| Wrap, Unwrap and Extract | | ✓ | ✓ |
+| Edit the theme | | ✓ | ✓ |
+| Accessibility check of the whole app | | | ✓ |
+| Pro blocks, kits and pages | | | ✓ |
+
+Reserving the founding price gives you Pro free while Pro is in preview. See [izzyblazor.com/pricing](https://izzyblazor.com/pricing).
+
+---
+
+## Settings
+
+| Setting | What it does |
+| --- | --- |
+| `izzyblazor.inspector.open` | When Properties opens by itself: on a `doubleClick` (default), any `click`, or `manual`. |
+| `izzyblazor.theme.startApp` | On the Theme page's **Your app** view, start the app if it isn't running. On by default. |
+| `izzyblazor.theme.saveAfterChange` | Save `App.razor` after each change on the Theme page, so the running app picks it up. On by default. |
+| `izzyblazor.inspector.saveAfterChange` | Save the page after each change in Properties, so the preview shows it right away. Off by default. |
+| `izzyblazor.itemPages.reuseTab` | Show catalog and component pages in one reused tab. On by default. |
+| `izzyblazor.formStyle` | How settings are asked for: `auto`, `quickPick` or `panel`. |
+| `izzyblazor.buildAfterApply` | Build the app after applying changes: `ask`, `always` or `never`. |
+| `izzyblazor.cliPath` | Path to the `izzy` command. Leave it as `izzy` to use the app's own or the global tool. |
+
+## Keyboard shortcuts
+
+| Shortcut | Command |
+| --- | --- |
+| Ctrl+Alt+I (Cmd+Alt+I) | Insert a Component or Block Here… |
+| Ctrl+Alt+P (Cmd+Alt+P) | Show Component Properties |
+| Ctrl+Alt+O (Cmd+Alt+O) | Set an Option… |
+| Ctrl+. (Cmd+.) on an element | Set an option, show Properties, wrap, unwrap or extract |
+
+---
+
+## Help and feedback
+
+If something doesn't work, run **Check Setup** (Project › Check, or Help and Feedback). It checks .NET, izzy, your app's versions, your account, the audit's browser and folder trust, and offers a fix for anything that's off. **Report a Bug** includes the result.
+
+- [Documentation](https://izzyblazor.com/docs)
+- [Release notes](https://github.com/IzzyBlazor/izzyblazor/releases)
+- [Report a bug](https://github.com/IzzyBlazor/izzyblazor/issues)
+- [Discussions](https://github.com/IzzyBlazor/izzyblazor/discussions)
+- [Suggest a feature](https://github.com/IzzyBlazor/izzyblazor/discussions/new?category=ideas)
