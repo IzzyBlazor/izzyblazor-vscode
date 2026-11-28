@@ -1,0 +1,53 @@
+name: The extension doesn't work
+description: A bug in a view, a command or a form of IzzyBlazor for VS Code.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **IzzyBlazor: Report a Bug** in VS Code fills in this form for you. For a problem with a component, izzy or a template, [open an issue in the IzzyBlazor repository](https://github.com/IzzyBlazor/izzyblazor/issues/new/choose). Never paste your key or anything from `izzy account`.
+  - type: input
+    id: where
+    attributes:
+      label: Command or view
+      placeholder: Properties
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead, with any error message.
+    validations:
+      required: true
+  - type: input
+    id: extension
+    attributes:
+      label: Extension version
+    validations:
+      required: true
+  - type: input
+    id: izzy
+    attributes:
+      label: izzy version
+      description: What `izzy --version` prints.
+  - type: input
+    id: vscode
+    attributes:
+      label: VS Code version
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Check Setup
+      description: "What IzzyBlazor: Check Setup shows."
+      render: text
