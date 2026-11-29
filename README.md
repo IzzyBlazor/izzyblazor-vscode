@@ -98,6 +98,7 @@ Double-click a component's name to open the **Properties** view beside your code
 - **Groups.** Options stay in their groups (Layout, Field, Styling). Long groups show the options in use and the most important first; **Show more** shows the rest.
 - **What's set.** A bar in the margin marks the options the tag sets. The toggle at the end of the filter box shows only those.
 - **Values.** Checkboxes show the value in effect; lists start with **Default**, which means the tag doesn't set it. Values written as C# expressions are shown as written.
+- **Colors.** Options that take a color (a button's **Accent**, a text's **Color**) list IzzyBlazor's colors, then your app's own under **Your app**, such as one added with `izzy add token`. With one of your own picked, the icon beside the option's name opens where it's defined.
 - **Reset.** Choose **Default**, clear the field, or use **Reset** beside the option's name or in the description at the bottom.
 - **Descriptions.** Point to an option to see its description, type and default.
 - **Breadcrumbs** show where the component sits (Container › Column › DataGrid). Click one to show its options.

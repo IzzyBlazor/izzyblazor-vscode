@@ -4,7 +4,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { F, has } from '../../capabilities';
-import { extension, file, reset, wait } from './helpers';
+import { choiceEntries, ChoiceEntry } from '../../inspector';
+import { APP, extension, file, reset, wait } from './helpers';
 
 const CSS = 'wwwroot/tokens-test.css';
 const THEME = 'wwwroot/tokens-own.css';
@@ -85,5 +86,46 @@ suite('CSS variables', () => {
     assert.strictEqual(typeof item.label !== 'string' && item.label.description, 'Brand');
 
     await doc.save();
+  });
+});
+
+// The app's own colors in the Properties view (hand-off item 12): inspect's `choices`, as the view lists them.
+suite('Your app’s colors in Properties', () => {
+  suiteSetup(async function () { this.timeout(300_000); await extension(); });
+  setup(() => reset());
+  teardown(() => reset());
+
+  test('the library’s values, then the app’s own, with the tag’s value picked', async function () {
+    if (!has(F.choices)) { this.skip(); }
+    const { izzy } = await extension();
+    fs.mkdirSync(file('Theme'), { recursive: true });
+    fs.writeFileSync(file('Theme/AppTokens.cs'), [
+      'using IzzyBlazor;', '', 'namespace SuperCRM;', '',
+      'public static class AccentExtensions', '{', '    extension(Accent)', '    {',
+      '        public static Accent Promo => Accent.Token("promo");', '    }', '}', '',
+      'public static class ColorExtensions', '{', '    extension(Color)', '    {',
+      '        public static Color Promo => Color.Token("promo");', '    }', '}', '',
+    ].join('\n'));
+    const page = 'Components/Pages/ChoicesTest.razor';
+    const text = '@page "/choices-test"\n<Button Accent="Accent.Promo">Go</Button>\n<TextBlock Color="Color.Muted">Hi</TextBlock>\n<Button Accent="Accent.Danger">Delete</Button>\n';
+    fs.writeFileSync(file(page), text);
+
+    const button = await izzy.inspect(page, 2, 3, text, APP);
+    const accent = button.choices?.Accent ?? [];
+    const promo = accent.find((c) => c.own);
+    assert.ok(promo, JSON.stringify(button.choices));
+    assert.deepStrictEqual([promo.name, promo.write, promo.path?.split('\\').join('/'), promo.line], ['Promo', 'Accent.Promo', 'Theme/AppTokens.cs', 9]);
+    assert.ok(accent.indexOf(promo) > accent.findIndex((c) => c.name === 'Danger'), 'The app’s own come after the library’s.');
+    const list = (entries: ChoiceEntry[]) => entries.map((e) => (e.heading ? `# ${e.label}` : `${e.label}${e.selected ? ' *' : ''}`));
+    assert.deepStrictEqual(list(choiceEntries(accent, 'Accent', 'Accent.Promo', 'Accent.Primary')), ['Primary (default)', '# IzzyBlazor', 'Primary', 'Neutral', 'Danger', '# Your app', 'Promo *']);
+
+    // A library value is C# to izzy (value null): the list still shows it picked.
+    const danger = await izzy.inspect(page, 4, 3, text, APP);
+    const a = danger.attributes.find((x) => x.parameter === 'Accent')!;
+    assert.strictEqual(a.expression ?? a.value, 'Accent.Danger');
+    assert.ok(list(choiceEntries(danger.choices!.Accent, 'Accent', a.expression ?? '', 'Accent.Primary')).includes('Danger *'));
+
+    const textBlock = await izzy.inspect(page, 3, 3, text, APP);
+    assert.ok(textBlock.choices?.Color?.some((c) => c.own && c.write === 'Color.Promo'), JSON.stringify(Object.keys(textBlock.choices ?? {})));
   });
 });

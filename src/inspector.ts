@@ -3,7 +3,8 @@
 // the editor's buffer with --stdin, and changes are applied through the editor so undo works.
 import * as vscode from 'vscode';
 import { Account, isSignedIn } from './account';
-import { CliError, cliReady, ComponentCatalog, friendlyType, Inspection, isOlder, ItemDescription, Izzy, kebab, MIN_CLI, SettingSchema, settingLabel } from './cli';
+import * as path from 'node:path';
+import { CliError, cliReady, ComponentCatalog, friendlyType, Inspection, isOlder, ItemDescription, Izzy, kebab, MIN_CLI, SettingSchema, settingLabel, TokenChoice } from './cli';
 import { applyToBuffer, ComponentData, where } from './components';
 import { ancestors, findTag } from './markup';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
@@ -30,6 +31,40 @@ function writtenValue(a: { name?: string; written: string; expression: string | 
   if (quoted) { raw = quoted[2]; }
   raw = raw.replace(/^@\(([\s\S]*)\)$/, '$1').replace(/^@/, '').trim();
   return raw || a.expression || a.written;
+}
+
+/** One entry in an Accent or Color option's list. A heading is a dimmed entry that can't be picked. */
+export interface ChoiceEntry { value: string; label: string; description?: string; selected?: boolean; heading?: boolean; }
+
+/** Whether the tag's value is this choice: `Accent.Promo`, `Accent.Token("promo")`, or the bare name. */
+function isChoice(c: TokenChoice, value: string, type: string): boolean {
+  const v = value.replace(/\s+/g, '');
+  if (v === c.write || v === c.name) { return true; }
+  return !!c.token && (v === `${type}.Token("${c.token}")` || v === `${type}.Token('${c.token}')`);
+}
+
+/**
+ * The list for an option with izzy's choices (inspect's `choices`, keyed by the option's type): Default, the library's
+ * values, then the app's own under "Your app". A value the list doesn't have (`Accent.Of("#0d9488")`) is kept as written.
+ */
+export function choiceEntries(choices: TokenChoice[], type: string, value: string, fallback: string): ChoiceEntry[] {
+  const word = (v: string) => (v.startsWith(`${type}.`) ? v.slice(type.length + 1) : v);
+  const hit = value ? choices.find((c) => isChoice(c, value, type)) : undefined;
+  const entry = (c: TokenChoice): ChoiceEntry => ({ value: c.write, label: c.name, description: c.summary ?? (c.own ? `Your app’s own, defined in ${c.path}` : undefined), selected: c === hit });
+  const lib = choices.filter((c) => !c.own), own = choices.filter((c) => c.own);
+  const out: ChoiceEntry[] = [{ value: '', label: fallback ? `${word(fallback)} (default)` : 'Default', selected: !value }];
+  if (own.length) { out.push({ value: '', label: 'IzzyBlazor', heading: true }); }
+  out.push(...lib.map(entry));
+  if (own.length) { out.push({ value: '', label: 'Your app', heading: true }, ...own.map(entry)); }
+  if (value && !hit) { out.push({ value, label: value, selected: true }); }
+  return out;
+}
+
+/** The choices izzy gave for an option's type (`Accent?` uses Accent's). */
+function choicesFor(inspection: Inspection, p: SettingSchema): { type: string; list: TokenChoice[] } | undefined {
+  const type = p['x-type']?.replace(/\?$/, '');
+  const list = type ? inspection.choices?.[type] : undefined;
+  return type && list?.length ? { type, list } : undefined;
 }
 
 /** Shared bases as words: FieldBase → Field, LayoutItemBase → Layout. */
@@ -239,7 +274,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
     }
   }
 
-  private async onMessage(m: { type: string; option?: string; value?: string | boolean | number; unset?: boolean; at?: number }) {
+  private async onMessage(m: { type: string; option?: string; value?: string | boolean | number; unset?: boolean; at?: number; line?: number }) {
     if (m.type === 'ready') {
       // The page is listening: bring it up to date (the state may have changed while it loaded).
       const was = this.page;
@@ -252,6 +287,13 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
     if (m.type === 'pro') { void vscode.commands.executeCommand('izzy.showGate', 'pro', 'Changing options from the Properties view'); return; }
     if (m.type === 'docs' && this.state.kind === 'component' && this.state.inspection.docs) {
       void vscode.env.openExternal(vscode.Uri.parse(this.state.inspection.docs));
+      return;
+    }
+    if (m.type === 'open' && this.state.kind === 'component' && typeof m.value === 'string') {
+      // Where the app defines its own color, beside the page (the page keeps its column).
+      const uri = vscode.Uri.file(path.isAbsolute(m.value) ? m.value : path.join(this.state.project.root.fsPath, m.value));
+      const at = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
+      await vscode.window.showTextDocument(uri, { selection: new vscode.Range(at, at), preview: true, viewColumn: vscode.ViewColumn.Beside });
       return;
     }
     if (m.type === 'crumb' && this.state.kind === 'component' && typeof m.value === 'number') {
@@ -399,6 +441,7 @@ ${elementsHead(this.view.webview, nonce)}
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-msg]'); if (b) { e.preventDefault(); vscode.postMessage({ type: b.dataset.msg }); return; }
     const c = e.target.closest('[data-crumb]'); if (c) { vscode.postMessage({ type: 'crumb', value: Number(c.dataset.crumb) }); return; }
+    const o = e.target.closest('[data-open]'); if (o) { vscode.postMessage({ type: 'open', value: o.dataset.open, line: Number(o.dataset.line) }); return; }
     const r = e.target.closest('[data-unset]'); if (r) { vscode.postMessage({ type: 'set', at: at(), option: r.dataset.unset, unset: true }); return; }
     const m = e.target.closest('[data-more]');
     if (m) { const d = m.closest('vscode-collapsible'); d.classList.toggle('all'); moreText(d); }
@@ -565,7 +608,14 @@ ${elementsHead(this.view.webview, nonce)}
     const name = inspection.component;
     const byParam = new Map(inspection.attributes.filter((a) => a.parameter).map((a) => [a.parameter!, a]));
     const props = Object.entries(desc?.parameters.properties ?? {}).filter(([, p]) => !p['x-hidden']);
-    const settable = (p: SettingSchema) => ['bool', 'enum', 'string', 'number'].includes(p['x-kind'] ?? '');
+    const settable = (p: SettingSchema) => ['bool', 'enum', 'string', 'number'].includes(p['x-kind'] ?? '') || !!choicesFor(inspection, p);
+    // An Accent or Color option set to one of its choices: izzy reads `Accent.Danger` as C#, but the list can show it.
+    const listed = (n: string, p: SettingSchema): string | undefined => {
+      const a = byParam.get(n), c = choicesFor(inspection, p);
+      if (!a || a.bound || !c) { return undefined; }
+      const v = a.value ?? a.expression ?? writtenValue(a);
+      return a.value !== null || c.list.some((x) => isChoice(x, v, c.type)) ? v : undefined;
+    };
     const search = (n: string, p?: SettingSchema) => esc(`${n} ${p ? settingLabel(n, p) : ''}`.toLowerCase());
 
     const valueCell = (n: string, p: SettingSchema) => {
@@ -573,8 +623,8 @@ ${elementsHead(this.view.webview, nonce)}
       // x-default "computed": the component works it out (from the layout, the parent...).
       let fallback = p['x-default'] === 'computed' ? 'Automatic' : p['x-default'] ?? (p.default !== undefined ? String(p.default) : '');
       if (attr?.bound) { return `<span class="val bound" title="Bound: ${esc(attr.written)}">${esc(writtenValue(attr))}</span>`; }
-      if (attr && attr.value === null) { return `<span class="val"><code class="expr" title="Set in C#: ${esc(writtenValue(attr))}">${esc(writtenValue(attr))}</code></span>`; }
-      const value = String(attr?.value ?? '');
+      if (attr && attr.value === null && listed(n, p) === undefined) { return `<span class="val"><code class="expr" title="Set in C#: ${esc(writtenValue(attr))}">${esc(writtenValue(attr))}</code></span>`; }
+      const value = String(listed(n, p) ?? attr?.value ?? '');
       if (!pro) {
         // Read-only on a free account: values as text, defaults dimmed.
         const word = (v: string) => (p['x-kind'] === 'bool' ? (v.toLowerCase() === 'true' ? 'On' : 'Off') : v);
@@ -582,6 +632,13 @@ ${elementsHead(this.view.webview, nonce)}
       }
       const id = `o-${esc(n)}`;
       const label = esc(settingLabel(n, p));
+      const choices = choicesFor(inspection, p);
+      if (choices) {
+        return `<vscode-single-select id="${id}" data-option="${esc(n)}" aria-label="${label}">${choiceEntries(choices.list, choices.type, value, fallback)
+          .map((c) => (c.heading
+            ? `<vscode-option value="" disabled data-heading="1">${esc(c.label)}</vscode-option>`
+            : `<vscode-option value="${esc(c.value)}"${c.description ? ` description="${esc(c.description)}"` : ''} ${c.selected ? 'selected' : ''}>${esc(c.label)}</vscode-option>`)).join('')}</vscode-single-select>`;
+      }
       switch (p['x-kind']) {
         case 'bool': {
           // Shows the value in effect: the tag's, else the default (a bool with none is off). The bar in the
@@ -607,9 +664,14 @@ ${elementsHead(this.view.webview, nonce)}
     const row = ([n, p]: [string, SettingSchema], hiddenByDefault: boolean) => {
       const attr = byParam.get(n);
       const label = esc(settingLabel(n, p));
-      const canReset = pro && attr && !attr.bound && attr.value !== null;
+      const canReset = pro && attr && !attr.bound && (attr.value !== null || listed(n, p) !== undefined);
       const reset = canReset ? `<vscode-icon name="discard" action-icon data-unset="${esc(n)}" label="Reset ${label} to its default" title="Reset to default"></vscode-icon>` : '';
-      return `<div class="row ${attr ? 'set' : ''}${hiddenByDefault ? ' extra' : ''}" data-search="${search(n, p)}" ${info(n, p, canReset ? ' data-resettable' : '')}><div class="lab"><label for="o-${esc(n)}">${label}</label>${reset}</div>${valueCell(n, p)}</div>`;
+      // The app's own color: where its C# defines it.
+      const c = choicesFor(inspection, p);
+      const v = listed(n, p);
+      const mine = c && v ? c.list.find((x) => x.own && x.path && isChoice(x, v, c.type)) : undefined;
+      const open = mine ? `<vscode-icon name="go-to-file" action-icon data-open="${esc(mine.path)}" data-line="${mine.line ?? 1}" label="Open where ${esc(mine.name)} is defined" title="Open where ${esc(mine.name)} is defined"></vscode-icon>` : '';
+      return `<div class="row ${attr ? 'set' : ''}${hiddenByDefault ? ' extra' : ''}" data-search="${search(n, p)}" ${info(n, p, canReset ? ' data-resettable' : '')}><div class="lab"><label for="o-${esc(n)}">${label}</label>${open}${reset}</div>${valueCell(n, p)}</div>`;
     };
     const codeRow = ([n, p]: [string, SettingSchema], hiddenByDefault: boolean) =>
       `<div class="row code-row${hiddenByDefault ? ' extra' : ''}" data-search="${search(n, p)}" ${info(n, p, ' data-code="1"')}><span class="name">${esc(settingLabel(n, p))}</span><span class="val" title="${esc(p['x-type'] ?? '')}">${esc(p['x-type'] ? friendlyType(p['x-type']) : 'C#')}</span></div>`;

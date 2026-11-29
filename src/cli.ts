@@ -129,6 +129,23 @@ export interface Inspection {
     valueStart: number;
     valueLength: number;
   }[];
+  /** For each token type the tag's options use (`Accent`, `Color`): the library's values, then the app's own. */
+  choices?: Record<string, TokenChoice[]>;
+}
+
+/** A value an Accent or Color option can take (`inspect --json`'s `choices`, hand-off item 12). */
+export interface TokenChoice {
+  name: string;
+  /** What goes in the attribute: `Accent.Promo`. */
+  write: string;
+  summary: string | null;
+  /** The app's own, defined in its C#. */
+  own: boolean;
+  /** The app's token, when written as `Accent.Token("promo")`. */
+  token: string | null;
+  /** Where the app defines it, relative to the app folder; line is 1-based. */
+  path: string | null;
+  line: number | null;
 }
 
 export interface ChangeSet {
