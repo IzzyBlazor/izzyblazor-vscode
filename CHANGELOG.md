@@ -15,7 +15,7 @@ The first public version of IzzyBlazor for VS Code.
 ### Create and add
 
 - **New App…** from a starter or app kit, in a form that lists the files it will create as you fill it in.
-- **New Page…** makes a page with a route, render mode, layout and a link in the navigation. The link is on by default when the app has a navigation menu (an app shell or NavMenu), off when it hasn't. **New Component…** makes a component with no route. Both are under **Project › Add**, or right-click a folder.
+- **New Page…** makes a page with a route, render mode, layout and a link in the navigation. The link is on by default when the app has a navigation menu (an app shell or NavMenu), off when it hasn't. **New Component…** makes a component with no route, with its parameters (a name for each, and a type chosen from a list that includes your type parameters and your app's models, or typed in), content between its tags, a type parameter, its C# in a code-behind file, and its own CSS file. Both are under **Project › Add**, or right-click a folder.
 - **Pages for a Model…** generates pages that list and edit a model's records, run on the server, in WebAssembly or Auto.
 - **Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
 - Insert a component or block at the cursor three ways: the **+** button, dragging it into the page (hold Shift as you drop), or **Ctrl+Alt+I** (Cmd+Alt+I on Mac).
@@ -53,7 +53,7 @@ The first public version of IzzyBlazor for VS Code.
 ### Theme
 
 - **Edit Theme** (in the Project view) edits the app's `<IzzyTheme>`: preset, brand color, grays, color scheme, radius, density and fonts, with swatches and a color picker. It adds the tag when the app has none.
-- A sample page made to show the theme off opens at once, large, in light, dark or both side by side; **Your app** shows the running app instead. A color shows while you pick it.
+- A sample page made to show the theme off opens at once, large, in light, dark or both side by side (both by default when the app follows the device and there's room): IzzyBlazor's own components in a small project tracker, drawn by your app's IzzyBlazor version with your theme exactly as your app will show it, custom hex colors included, at the size a browser shows it whatever VS Code's zoom. **Your app** shows the running app instead. A color shows while you pick it.
 - Fonts are picked as a font and a fallback style, from suggestions shown in their own fonts (the app's own fonts first), with a warning and **Add it to App.razor** when the app doesn't load a web font. **Edit as text** takes any font list. Heading weight is a list of weights.
 - Contrast is measured from the colors the app really uses, in both schemes, against WCAG AA, with the nearest passing brand color offered when text on a custom one falls short.
 

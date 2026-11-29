@@ -53,6 +53,17 @@ export const PAGE_SCRIPT = `(() => {
       el.style.setProperty(k, v);
       undo.push(() => had ? el.style.setProperty(k, had) : el.style.removeProperty(k));
     }
+    // What IzzyTheme writes into <head> (izzy theme vars: the ib-* meta tags and the theme's style block), in
+    // place of the page's own. The stylesheet matches the meta tags, so this restyles the page without a reload.
+    if (typeof t.head === 'string' && document.head) {
+      const old = [...document.head.querySelectorAll('meta[name^="ib-"], style[data-ib-theme-style]')];
+      const tpl = document.createElement('template');
+      tpl.innerHTML = t.head;
+      const added = [...tpl.content.children];
+      for (const n of added) document.head.insertBefore(n, old[0] || null);
+      for (const o of old) o.remove();
+      undo.push(() => { for (const n of added) n.remove(); for (const o of old) document.head.appendChild(o); });
+    }
     // Font stylesheets to show picked web fonts (the sample only). Kept once loaded, so fonts don't flicker.
     for (const href of t.links || []) {
       if ([...document.querySelectorAll('link[data-izzy-font]')].some((l) => l.getAttribute('href') === href)) continue;

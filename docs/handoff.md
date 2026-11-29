@@ -170,3 +170,47 @@ The extension has a stopgap for each. In the order the extension will need them:
       - izzy knows where the link goes (it writes it), so it's the right one to decide. Ideally it also names the file in the description ("Adds a link to Components/Layout/MainLayout.razor").
     - **Why:** New Page is the most common thing people add, and the default should be right for the app: a link when there's a menu, none when there isn't.
     - **Stopgap:** the extension looks for `AppShell`, `NavMenu` or `NavItem` in the app's layouts and `NavMenu.razor` (`project.ts`, `hasNavigation`), and sets the default from that. Other menus, like the account pages' `ManageNavMenu`, don't count.
+27. **Component parameters as a name and a type.** `describe razor --json` gives `Parameters` as `"type": "array", "items": { "type": "string" }`, with entries like `Title:string`. The extension's form asks for each parameter's name and type in two fields: the name as text, the type as a list to choose from or type into. Nothing in the schema says this list is parameters, so the extension has to recognise `x-option: parameter`.
+    - **Asked:** mark the entries' format, and suggest types:
+      ```json
+      "Parameters": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-format": "parameter",
+          "x-suggestions": ["string", "int", "bool", "decimal", "double", "DateTime", "DateOnly", "Guid", "List<string>", "EventCallback", "RenderFragment"]
+        },
+        "x-option": "parameter", ...
+      }
+      ```
+      - `x-format: parameter`: each entry is `Name` or `Name:Type`, as `--parameter` takes it.
+      - `x-suggestions`: the types offered, in the order shown. izzy knows which types its generated code handles well, so it should own the list. The extension adds the type parameters you type in (`TItem`, `List<TItem>`, `IEnumerable<TItem>`, `EventCallback<TItem>`) and the app's model classes.
+      - The same marks fit any later setting that takes parameters (a block or page with `[Parameter]`s, say).
+    - **Why:** typing `Name:type` by hand means knowing the format and the C# type names, and a typo like `Title;string` only shows up in the result. Two fields with a list of types make the common cases one pick.
+    - **Stopgap:** `markParameterLists` in `form.ts` adds these marks to an array setting with `x-option: parameter`, with the extension's own type list (`PARAMETER_TYPES`), and replaces its description with "A [Parameter] property for each. Its type is string unless you choose another." When izzy sends `x-format`, its description and suggestions are kept and only the app's models are added.
+28. **A new component's starter markup and usage line.** `add razor` makes a component that renders nothing unless it has `--css` (an empty `<div class="…">`) or `--child-content` (`@ChildContent`). Put on a page, `<RuleItem />` shows nothing, so there's no sign it worked. Seen with alpha.31:
+    ```razor
+    @* Rule item: use it on a page as <RuleItem />. *@
+
+    @code {
+        [Parameter] public string? Name { get; set; }
+        [Parameter] public int Age { get; set; }
+        [Parameter] public string? Occupation { get; set; }
+    }
+    ```
+    - **Asked:**
+      - **A root element always:** `<div class="rule-item">`, as `--css` makes today. Scoped CSS reaches only the component's own plain elements, not a child component's root, so a `div` (not `Stack` or another library component) keeps `--css`, now or added later, working.
+      - **Each parameter shown once inside it**, as a starting point to rewrite: a value as `<p>@Name</p>`; a `RenderFragment` rendered in place (`@Header`); a list as `@foreach (var item in Items) { <p>@item</p> }`; an `EventCallback` left out. `@ChildContent` stays where it is now, inside the root.
+      - **The usage comment names the parameters**, with a sample value each: `<RuleItem Name="…" Age="0" Occupation="…" />`. With child content: `<RuleItem Name="…">…</RuleItem>`.
+      - **Bug:** with `--parameter "Items:List<TItem>" --typeparam TItem --child-content` the comment reads `use it on a page as <RuleThing>.</RuleThing>.`: the content between the tags is missing (`…`?) and so is `Items`. Expected: `<RuleThing Items="…">…</RuleThing>`, with `TItem` left out because Blazor infers it from `Items`. Today `TItem="string"` is written only when no parameter uses it, which is right.
+      - **A type parameter no parameter uses:** a `warnings` entry ("TItem isn't used by any parameter, so every use has to name it: TItem=\"string\".") so the form can show it before the file is made.
+    - **A question, not asked yet:** for a generic component with a list of `TItem` and child content, would `ChildContent` be better as `RenderFragment<TItem>` (an item template), with the starter looping `@foreach (var item in Items) { @ChildContent?.Invoke(item) }`? That's the usual shape of a generic list component in Blazor, but it changes the component's API, so it may want its own option (`--item-template`?) rather than being the default. Your call.
+    - **Why:** a new component should show something the moment it's placed, and the review should show what it renders. Deleting placeholder lines is quicker than writing them, and the usage line is what people copy.
+    - **Stopgap:** none: the extension doesn't change what izzy makes. The form now puts Type parameter right before Parameters (at the top, not under More settings), so `TItem` is declared before a parameter uses it and shows up in the types offered.
+29. **`--json` on a console that isn't UTF-8, and the sample's font preload.** Two small things found while moving the Theme page to `izzy theme sample` (alpha.31):
+    - **`--json` output in the console's code page.** Run from a terminal whose code page is 437 (Windows' default in cmd and Git Bash), izzy writes its JSON in that code page, not UTF-8, and characters the code page lacks become look-alikes: the sample's curly quotes come out as `"` *unescaped inside a JSON string*, so `izzy theme sample --json` can't be parsed at all, and `·` comes out as byte `0xFA`. Started with no console (as VS Code's extension host starts it), izzy writes UTF-8 and the extension is fine, so this only hits scripts and people in a terminal.
+      - **Asked:** set `Console.OutputEncoding = new UTF8Encoding(false)` at startup (at least with `--json`), so the output is UTF-8 whatever the console. Or escape non-ASCII in `--json` (System.Text.Json's default encoder does), which keeps the output ASCII.
+      - **Stopgap:** none needed in the extension.
+    - **The font preload in the sample's `<head>`.** IzzyTheme's `<link rel="preload" href="_content/IzzyBlazor.Core/fonts/inter-latin-standard-normal.woff2">` resolves against the sample's `<base>` (the `assets` folder), which has `fonts/` at its top, not `_content/IzzyBlazor.Core/fonts/`, so the preload is a 404. The stylesheet's own `@font-face` loads the font, so it's only a wasted request and a console error.
+      - **Asked:** in the sample, write the preload relative to `assets` (`fonts/inter-latin-standard-normal.woff2`), or leave it out.
+      - **Stopgap:** the extension's sample server maps `assets/_content/<package>/…` onto `assets/…` (`themeSample.ts`).

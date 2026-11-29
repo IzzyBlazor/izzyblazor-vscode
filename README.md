@@ -74,8 +74,10 @@ If the cursor is inside another tag's attributes, the new tag goes just after th
 
 Make new files from **Project › Add**, or right-click a folder › **IzzyBlazor**:
 
-- **New Page…** makes a page with a route, render mode, layout and a link in the navigation, in the folder you choose. WebAssembly and Auto pages go in the app's .Client project.
-- **New Component…** makes a component with no route, in the folder you choose.
+- **New Page…** makes a page with a route, render mode, layout and a link in the navigation. Leave the route empty for one made from the name. WebAssembly and Auto pages go in the app's .Client project.
+- **New Component…** makes a component with no route: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
+
+Right-click a folder in the Explorer to put the new page or component there.
 - **Pages for a Model…** makes pages that list and edit a model's records, on the server, in WebAssembly or Auto. A model is a C# class or record with an `Id` property; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.
 
 Folders and files in these forms have a **Browse…** button, so you never have to type a path.
@@ -147,7 +149,7 @@ Changes reach the app when the file is saved. Turn on `izzyblazor.inspector.save
 
 - **Settings.** Preset, brand color (the built-in colors, or any color from the picker or as hex), grays, color scheme, radius, density, the body, heading and mono fonts, and heading weight. **Reset** removes a setting, so the preset's default applies.
 - **Fonts.** Pick a font, or type one, and a fallback style (**Sans**, **Serif** or **Mono**); the extension writes the full font list. The suggestions are shown in their own fonts, with the fonts your app already loads first. If you pick a web font your app doesn't load, the page says so and **Add it to App.razor** adds its Google Fonts link; the sample loads it meanwhile so you can see it. **Edit as text** takes any font list, and a list in some other shape opens as text, unchanged.
-- **A sample.** The page opens on a sample made to show a theme off (an app bar, type, buttons, a form, a table, tabs, alerts and the main colors), large, in light or dark (**Light**, **Dark**, or **Both** side by side), with no build and nothing running. Contrast is checked in both schemes whichever one shows. It uses your IzzyBlazor version's own colors, fonts and radius, from the restored package. A custom hex color is approximated there; **Your app** shows it as the library works it out.
+- **A sample.** The page opens on a sample made to show a theme off: IzzyBlazor's own components in a small project tracker (an app bar, type, colors, buttons, a form, data and charts, navigation, alerts and dialogs), large, in light or dark (**Light**, **Dark**, or **Both** side by side; Both by default when your app follows the device's scheme and there's room for both at full size), with no build and nothing running. It's drawn by your app's IzzyBlazor version, with your theme exactly as your app will show it, custom hex colors included. Contrast is checked in both schemes whichever one shows.
 - **Your app.** Switch to **Your app** to see your own pages. If the app is already running (F5 or a terminal) it's shown as it is; otherwise it starts in the background (`izzyblazor.theme.startApp` turns that off). A color shows there, and in the Preview, while you pick it, before it's written.
 - **Contrast.** The colors the app really uses are measured in both schemes: text on brand buttons, brand text, body, muted and subtle text, and the focus ring, against WCAG AA. When text on a custom brand color falls short, the page offers the nearest brand color that passes.
 

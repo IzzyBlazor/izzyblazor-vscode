@@ -6,7 +6,7 @@ import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
 import { applyArgs, ChangeSet, CliError, cliReady, commandLine, EXIT_STALE, findToolManifest, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
-import { choiceStep, collectWithQuickPick, Step, textStep, useQuickPick, Values } from './form';
+import { choiceStep, collectWithQuickPick, markParameterLists, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, insertComponent, noteMoved, pickExample, razorEditor, safeLine, trackRazorEditors } from './components';
 import { setExtensionUri } from './icons';
@@ -537,8 +537,11 @@ async function newApp(item?: ListItem) {
     item = pick?.i;
   }
   if (!item || !(await reaches(item))) { return; }
-  const desc = await izzy.describe(item).catch((e) => { void handleCliError(account, e, item); return undefined; });
-  if (!desc) { return; }
+  const full = await izzy.describe(item).catch((e) => { void handleCliError(account, e, item); return undefined; });
+  if (!full) { return; }
+  // The form asks for the app's name and the folder it goes in itself (-n, -o): izzy's own two are left out.
+  const desc = { ...full, parameters: { ...full.parameters, properties: Object.fromEntries(Object.entries(full.parameters.properties)
+    .filter(([, s]) => s['x-option'] !== 'name' && s['x-option'] !== 'output')) } } as ItemDescription;
 
   // The settings page asks for the name and location itself, so they can be fixed before creating.
   if (!useQuickPick(desc)) { return newAppPanel(item, desc); }
@@ -563,7 +566,7 @@ async function newAppPanel(item: ListItem, desc: ItemDescription) {
   const defaultParent = lastParent ?? (vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : os.homedir());
   const own: Record<string, SettingSchema> = {
     Name: { type: 'string', title: 'Name', description: 'The app\u2019s name. It becomes the project and folder name.', pattern: '[A-Za-z_][A-Za-z0-9_.]*', 'x-priority': 'important', 'x-required': true } as SettingSchema,
-    Location: { type: 'string', title: 'Location', description: 'The app\u2019s folder is made inside this one.', default: defaultParent, 'x-priority': 'important', 'x-required': true, 'x-format': 'folder' } as SettingSchema,
+    Location: { type: 'string', title: 'Location', description: 'The app\u2019s folder is made inside this one.', default: defaultParent, 'x-priority': 'important', 'x-required': true, 'x-format': 'folder', 'x-relative': false } as SettingSchema,
   };
   const withOwn = { ...desc, parameters: { ...desc.parameters, properties: { ...own, ...desc.parameters.properties } } } as ItemDescription;
   const buildArgs = (v: Values) => {
@@ -720,24 +723,20 @@ async function addCrud(uri?: vscode.Uri) {
 
 // ---------------------------------------------------------------- New Page, New Component
 
-/** The folder a new file goes in: the folder right-clicked in the Explorer, else the app's usual one. */
-async function targetFolder(project: ProjectInfo, arg: unknown, kind: 'page' | 'component'): Promise<string> {
-  const rel = (u: vscode.Uri) => path.relative(project.root.fsPath, u.fsPath).split(path.sep).join('/');
-  if (arg instanceof vscode.Uri && arg.fsPath.startsWith(project.root.fsPath)) {
-    try {
-      const st = await vscode.workspace.fs.stat(arg);
-      return rel(st.type & vscode.FileType.Directory ? arg : vscode.Uri.file(path.dirname(arg.fsPath)));
-    } catch { /* fall through */ }
-  }
-  const candidates = kind === 'page' ? ['Components/Pages', 'Pages'] : ['Components', 'Shared', 'Components/Shared'];
-  for (const c of candidates) {
-    try { await vscode.workspace.fs.stat(vscode.Uri.joinPath(project.root, c)); return c; } catch { /* next */ }
-  }
-  return candidates[0];
+/** The folder right-clicked in the Explorer, relative to the app; undefined for izzy's usual one. */
+async function chosenFolder(project: ProjectInfo, arg: unknown): Promise<string | undefined> {
+  if (!(arg instanceof vscode.Uri) || !arg.fsPath.startsWith(project.root.fsPath)) { return undefined; }
+  try {
+    const st = await vscode.workspace.fs.stat(arg);
+    const dir = st.type & vscode.FileType.Directory ? arg.fsPath : path.dirname(arg.fsPath);
+    return path.relative(project.root.fsPath, dir).split(path.sep).join('/') || undefined;
+  } catch { return undefined; }
 }
 
-const PASCAL = (v: string) => (/^[A-Z][A-Za-z0-9_]*$/.test(v) ? undefined : 'Use a name like OrderList: letters and digits, starting with a capital letter.');
-const kebabRoute = (name: string) => '/' + name.replace(/Page$/, '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+const PASCAL_PATTERN = '[A-Z][A-Za-z0-9_]*';
+const PASCAL = (v: string) => (new RegExp(`^${PASCAL_PATTERN}$`).test(v) ? undefined : 'Use a name like OrderList: letters and digits, starting with a capital letter.');
+/** The route izzy makes from a page's name: OrderList → order-list. */
+const kebabRoute = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
 
 async function projectFrom(arg: unknown): Promise<ProjectInfo | undefined> {
   const p = (arg as { project?: ProjectInfo } | undefined)?.project;
@@ -745,152 +744,119 @@ async function projectFrom(arg: unknown): Promise<ProjectInfo | undefined> {
   return pickProject({ requireIzzy: true, uri: arg instanceof vscode.Uri ? arg : vscode.window.activeTextEditor?.document.uri });
 }
 
+/** A folder the person typed, checked before asking izzy: inside the app, with forward slashes. */
+function folderError(project: ProjectInfo, value: unknown): string | undefined {
+  const v = String(value ?? '').trim().replace(/\\/g, '/');
+  if (!v) { return undefined; } // izzy's usual folder
+  const rel = path.isAbsolute(v) ? path.relative(project.root.fsPath, v).split(path.sep).join('/') : v;
+  return rel.startsWith('..') || path.isAbsolute(rel) ? 'Choose a folder inside the app.' : undefined;
+}
+
+/**
+ * New Page and New Component: izzy's own settings (`describe page`, `describe razor`), a name required before
+ * asking izzy, a sentence saying what it makes, then the review. `shown` changes only what the form shows; the
+ * flags come from izzy's schema, so a default the form changed (Navigation on) is still sent.
+ */
+async function newFile(project: ProjectInfo, id: 'page' | 'razor', title: string, opts: {
+  shown?: (props: Record<string, SettingSchema>) => void;
+  initial?: Values;
+  /** Values as izzy takes them (the form's "app's default" layout is no --layout). */
+  toIzzy?: (v: Values) => Values;
+  intent: (v: Values) => string;
+  placeholders?: (v: Values) => Record<string, string>;
+  what: string;
+}) {
+  const desc = await izzy.describe({ id, kind: 'page' }, project.root.fsPath).catch((e) => { void handleCliError(account, e); return undefined; });
+  if (!desc) { return; }
+  const props: Record<string, SettingSchema> = JSON.parse(JSON.stringify(desc.parameters.properties));
+  if (props.Name) { Object.assign(props.Name, { pattern: PASCAL_PATTERN, 'x-required': true, 'x-priority': 'important' }); }
+  opts.shown?.(props);
+  const shown = { ...desc, parameters: { ...desc.parameters, properties: props } } as ItemDescription;
+  const args = (v: Values) => ['add', id, ...settingFlags(desc, (opts.toIzzy ?? ((x) => x))(v)), '--project', project.csproj.fsPath];
+  const values = useQuickPick(shown)
+    ? await collectWithQuickPick(shown, { title, plan: account.state.plan, initial: opts.initial })
+    : await collectWithPanel(shown, {
+      title, plan: account.state.plan, submitLabel: 'Review Changes', initial: opts.initial, cwd: project.root.fsPath,
+      args,
+      dryRun: (a, token) => izzy.dryRun(a, project.root.fsPath, token),
+      ready: (v) => (!v.Name ? `Give the ${opts.what} a name to see what it will create.` : PASCAL(String(v.Name)) ?? folderError(project, v.Folder)),
+      intent: opts.intent,
+      placeholders: opts.placeholders,
+    });
+  if (!values) { return; }
+  await dryRunAndReview(args(values), project, `${values.Name} ${opts.what}`);
+}
+
+const DEFAULT_LAYOUT = 'The app’s default';
+
 async function newPage(arg?: unknown) {
   const project = await projectFrom(arg);
   if (!project) { return; }
-  const folder = await targetFolder(project, arg, 'page');
-  // A folder the person chose is always sent. The default one isn't, for a WebAssembly or Auto page: izzy puts
-  // those in the .Client project, and refuses Components/Pages of the server project.
-  const chosen = arg instanceof vscode.Uri;
-  const folderArgs = (mode: string) => (chosen || !/WebAssembly|Auto/.test(mode) ? ['--folder', folder] : []);
+  // izzy puts a page in Components/Pages, or in the .Client project for WebAssembly and Auto; a folder
+  // right-clicked in the Explorer is sent as chosen.
+  const folder = await chosenFolder(project, arg);
   const layouts = (await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50))
     .map((u) => path.basename(u.fsPath, '.razor')).sort();
   // A link in the navigation by default when the app has a menu (an app shell's starter); not when it hasn't.
   const nav = await hasNavigation(project);
-  const plan = account.state.plan;
-  if (vscode.workspace.getConfiguration('izzyblazor').get<string>('formStyle', 'auto') !== 'quickPick') {
-    return newPagePanel(project, folder, layouts, folderArgs, nav);
-  }
-  const routeStep: Step = (ctx) => textStep('Route', 'The page\u2019s address. It must start with /.',
-    (v) => (v.startsWith('/') ? undefined : 'Start the route with /.'), kebabRoute(String(ctx.values.Name ?? '')))(ctx);
-  const values = await collectWithQuickPick(
-    { id: 'page', name: 'New page', kind: 'page', category: '', tier: 'free', summary: '', proChoices: {}, components: [], modes: {}, accessibility: [], parameters: { type: 'object', properties: {} } },
-    {
-      title: `New page in ${folder}`,
-      plan,
-      before: [
-        textStep('Name', 'The page\u2019s name, such as Orders. It becomes the file name.', PASCAL),
-        routeStep,
-        choiceStep('Mode', 'How it renders', [
-          { label: 'The app\u2019s default', id: '', detail: 'No @rendermode: the page renders as the app does.' },
-          { label: 'Static', id: 'Static', detail: 'Rendered on the server, no circuit. Works with JavaScript off.' },
-          { label: 'Interactive Server', id: 'InteractiveServer', detail: 'Live over a SignalR circuit.' },
-          { label: 'Interactive WebAssembly', id: 'InteractiveWebAssembly', detail: 'Runs in the browser.' },
-          { label: 'Interactive Auto', id: 'InteractiveAuto', detail: 'Server first, then WebAssembly once it has loaded.' },
-        ]),
-        ...(layouts.length > 1 ? [choiceStep('Layout', 'Which layout', [
-          { label: 'The app\u2019s default', id: '', detail: 'No @layout.' },
-          ...layouts.map((l) => ({ label: l, id: l })),
-        ])] : []),
-        choiceStep('Nav', 'Add it to the app\u2019s navigation?', [
-          { label: 'Yes', id: 'yes', detail: 'Adds a link to the app\u2019s nav (AppShell or NavMenu).' },
-          { label: 'No', id: '' },
-        ][nav ? 'slice' : 'reverse']()),
-      ],
+  const linked = (v: Values) => v.Nav === true || (v.Nav === undefined && nav);
+  await newFile(project, 'page', 'New Page', {
+    what: 'page',
+    initial: folder ? { Folder: folder } : undefined,
+    shown: (p) => {
+      for (const k of ['Name', 'Route', 'Mode', 'Nav']) { if (p[k]) { p[k]['x-priority'] = 'important'; } }
+      if (p.Nav) {
+        p.Nav.default = nav;
+        if (!nav) { p.Nav.description = `${p.Nav.description ?? ''} This app has no navigation menu (AppShell or NavMenu) for the link to go in.`.trim(); }
+      }
+      // The app's own layouts to choose from, when it has more than one.
+      if (p.Layout && layouts.length > 1) { Object.assign(p.Layout, { enum: [DEFAULT_LAYOUT, ...layouts], default: DEFAULT_LAYOUT }); }
     },
-  );
-  if (!values) { return; }
-  const args = ['add', 'page', '--name', String(values.Name), '--route', String(values.Route), ...folderArgs(String(values.Mode ?? '')), '--project', project.csproj.fsPath,
-    ...(values.Mode ? ['--mode', String(values.Mode)] : []),
-    ...(values.Layout ? ['--layout', String(values.Layout)] : []),
-    ...(values.Nav ? ['--nav'] : [])];
-  await dryRunAndReview(args, project, `${values.Name} page`);
-}
-
-const MODES: [string, string][] = [['The app\u2019s default', ''], ['Static', 'Static'], ['Interactive Server', 'InteractiveServer'],
-  ['Interactive WebAssembly', 'InteractiveWebAssembly'], ['Interactive Auto', 'InteractiveAuto']];
-const DEFAULT_LAYOUT = 'The app\u2019s default';
-
-/**
- * New Page as one settings page, with a sentence saying what it will make and the files izzy would create
- * and change, updated as you type. Its questions don't depend on each other, so one page beats steps.
- */
-/** A folder in the app: typed relative to it, or chosen with Browse. */
-function folderSetting(folder: string, what: string): SettingSchema {
-  return { type: 'string', title: 'Folder', default: folder, description: `Where the ${what} goes, relative to the app, such as ${folder}. Browse to choose another.`,
-    'x-format': 'folder', 'x-relative': true, 'x-priority': 'important', 'x-required': true } as unknown as SettingSchema;
-}
-
-/** The folder as izzy wants it: relative to the app, with forward slashes; an error when it's outside. */
-function appFolder(project: ProjectInfo, value: unknown): { folder?: string; error?: string } {
-  const v = String(value ?? '').trim().replace(/\\/g, '/');
-  if (!v) { return { error: 'Choose a folder for it.' }; }
-  const rel = path.isAbsolute(v) ? path.relative(project.root.fsPath, v).split(path.sep).join('/') : v.replace(/^\.\//, '').replace(/\/+$/, '');
-  if (rel.startsWith('..')) { return { error: 'Choose a folder inside the app.' }; }
-  return { folder: rel || '.' };
-}
-
-async function newPagePanel(project: ProjectInfo, folder: string, layouts: string[], folderArgs: (mode: string) => string[], nav: boolean) {
-  const plan = account.state.plan;
-  const props: Record<string, SettingSchema> = {
-    Name: { type: 'string', title: 'Name', description: 'Becomes the file name, such as Orders.razor.', pattern: '[A-Z][A-Za-z0-9_]*', 'x-priority': 'important', 'x-required': true } as SettingSchema,
-    Folder: folderSetting(folder, 'page'),
-    Route: { type: 'string', title: 'Route', description: 'The page\u2019s address. Leave it empty to use one made from the name.', pattern: '/.*', 'x-priority': 'important' } as SettingSchema,
-    Mode: { type: 'string', title: 'Render mode', enum: MODES.map(([l]) => l), default: MODES[0][0], description: 'How the page renders. The app\u2019s default adds no @rendermode.', 'x-priority': 'important' },
-    ...(layouts.length > 1 ? { Layout: { type: 'string', title: 'Layout', enum: [DEFAULT_LAYOUT, ...layouts], default: DEFAULT_LAYOUT, 'x-priority': 'important' } as SettingSchema } : {}),
-    Nav: { type: 'boolean', title: 'Add a link to the app\u2019s navigation', default: nav, 'x-priority': 'important',
-      ...(nav ? {} : { description: 'This app has no navigation menu (AppShell or NavMenu) for the link to go in.' }) } as SettingSchema,
-  };
-  const desc = { id: 'page', name: 'New page', kind: 'page', category: '', tier: 'free', summary: `A new .razor page with a page title and a Container, ready for components. For a page that lists, shows and edits a model's records, use Pages for a Model.`, proChoices: {}, components: [], modes: {}, accessibility: [], parameters: { type: 'object', properties: props } } as unknown as ItemDescription;
-  const route = (v: Values) => String(v.Route || (v.Name ? kebabRoute(String(v.Name)) : ''));
-  const id = (pairs: [string, string][], label: unknown) => pairs.find(([l]) => l === label)?.[1] ?? '';
-  // A folder other than the usual one is always sent; the usual one as before (not for WebAssembly or Auto).
-  const pageFolder = (v: Values) => {
-    const f = appFolder(project, v.Folder ?? folder).folder ?? folder;
-    return f !== folder ? ['--folder', f] : folderArgs(id(MODES, v.Mode));
-  };
-  const args = (v: Values) => ['add', 'page', '--name', String(v.Name ?? ''), '--route', route(v), ...pageFolder(v), '--project', project.csproj.fsPath,
-    ...(id(MODES, v.Mode) ? ['--mode', id(MODES, v.Mode)] : []),
-    ...(v.Layout && v.Layout !== DEFAULT_LAYOUT ? ['--layout', String(v.Layout)] : []),
-    ...(v.Nav === true || (v.Nav === undefined && nav) ? ['--nav'] : [])];
-  const values = await collectWithPanel(desc, {
-    title: 'New Page', plan, submitLabel: 'Review Changes', initial: { Nav: nav, Folder: folder }, cwd: project.root.fsPath,
-    args,
-    dryRun: (a, token) => izzy.dryRun(a, project.root.fsPath, token),
-    ready: (v) => (!v.Name ? 'Give the page a name to see what it will create.' : PASCAL(String(v.Name)) ?? appFolder(project, v.Folder ?? folder).error),
+    // Navigation as the form shows it, on by default here though izzy's default is off.
+    toIzzy: (v) => { const { Layout, ...rest } = v; return { ...rest, Nav: linked(v), ...(Layout && Layout !== DEFAULT_LAYOUT ? { Layout } : {}) }; },
+    placeholders: (v) => ({ Route: v.Name ? kebabRoute(String(v.Name)) : '' }),
     intent: (v) => {
       if (!v.Name) { return ''; }
-      const mode = v.Mode && v.Mode !== MODES[0][0] ? String(v.Mode).toLowerCase() : '';
-      const link = v.Nav === true || (v.Nav === undefined && nav) ? ', with a link in the navigation' : '';
-      return `${appFolder(project, v.Folder ?? folder).folder ?? folder}/${v.Name}.razor: a ${mode ? `${mode} ` : ''}page at ${route(v)}${link}.`;
+      const route = String(v.Route || kebabRoute(String(v.Name))).replace(/^\/?/, '/');
+      const mode = v.Mode && v.Mode !== 'Static' ? `, in ${v.Mode} mode` : '';
+      return `A page at ${route}${mode}${linked(v) ? ', with a link in the navigation' : ''}.`;
     },
   });
-  if (!values) { return; }
-  await dryRunAndReview(args(values), project, `${values.Name} page`);
+}
+
+/**
+ * Type parameter right before the parameters, with them at the top of the form: a parameter of type List<TItem>
+ * needs TItem declared, and once it is, the types offered include it. izzy puts it under More settings.
+ */
+function typeParamsFirst(props: Record<string, SettingSchema>) {
+  const tp = Object.entries(props).find(([, s]) => s['x-option'] === 'typeparam');
+  const params = Object.keys(props).find((k) => props[k].items?.['x-format'] === 'parameter');
+  if (!tp || !params) { return; }
+  tp[1]['x-priority'] = 'important';
+  // The order of the form is the order of the keys: put it back in with the type parameter before the parameters.
+  const entries = Object.entries(props).filter(([k]) => k !== tp[0]);
+  for (const k of Object.keys(props)) { delete props[k]; }
+  for (const [k, s] of entries) { if (k === params) { props[tp[0]] = tp[1]; } props[k] = s; }
 }
 
 async function newComponent(arg?: unknown) {
   const project = await projectFrom(arg);
   if (!project) { return; }
-  const folder = await targetFolder(project, arg, 'component');
-  if (vscode.workspace.getConfiguration('izzyblazor').get<string>('formStyle', 'auto') === 'quickPick') {
-    const name = await vscode.window.showInputBox({
-      title: `New component in ${folder}`,
-      prompt: 'The component\u2019s name, such as OrderCard. It becomes the file name and the tag.',
-      validateInput: PASCAL,
-    });
-    if (!name) { return; }
-    const args = ['add', 'razor', '--name', name, '--folder', folder, '--project', project.csproj.fsPath];
-    await dryRunAndReview(args, project, `${name} component`);
-    return;
-  }
-  // The form: a name and a folder. izzy's add razor takes those two today; more options (parameters, child
-  // content, a type parameter, code-behind, scoped CSS) join the form once izzy describes them.
-  const props: Record<string, SettingSchema> = {
-    Name: { type: 'string', title: 'Name', description: 'Becomes the file name and the tag, such as OrderCard.razor and <OrderCard />.', pattern: '[A-Z][A-Za-z0-9_]*', 'x-priority': 'important', 'x-required': true } as SettingSchema,
-    Folder: folderSetting(folder, 'component'),
-  };
-  const desc = { id: 'razor', name: 'New component', kind: 'page', category: '', tier: 'free', summary: 'A .razor component without a route, to use as a tag in your pages.', proChoices: {}, components: [], modes: {}, accessibility: [], parameters: { type: 'object', properties: props } } as unknown as ItemDescription;
-  const args = (v: Values) => ['add', 'razor', '--name', String(v.Name ?? ''), '--folder', appFolder(project, v.Folder ?? folder).folder ?? folder, '--project', project.csproj.fsPath];
-  const values = await collectWithPanel(desc, {
-    title: 'New Component', plan: account.state.plan, submitLabel: 'Review Changes', initial: { Folder: folder }, cwd: project.root.fsPath,
-    args,
-    dryRun: (a, token) => izzy.dryRun(a, project.root.fsPath, token),
-    ready: (v) => (!v.Name ? 'Give the component a name to see what it will create.' : PASCAL(String(v.Name)) ?? appFolder(project, v.Folder ?? folder).error),
-    intent: (v) => (v.Name ? `${appFolder(project, v.Folder ?? folder).folder ?? folder}/${v.Name}.razor, used as <${v.Name} />.` : ''),
+  const folder = await chosenFolder(project, arg);
+  // The app's model classes are offered as parameter types, after the usual ones.
+  const models = (await findModelClasses(project).catch(() => [])).map((m) => m.name);
+  await newFile(project, 'razor', 'New Component', {
+    what: 'component',
+    initial: folder ? { Folder: folder } : undefined,
+    shown: (p) => { markParameterLists(p, models); typeParamsFirst(p); },
+    intent: (v) => {
+      if (!v.Name) { return ''; }
+      const generic = v.TypeParam ? ` ${String(v.TypeParam).split(',').map((t) => `${t.trim()}="…"`).join(' ')}` : '';
+      const n = Array.isArray(v.Parameters) ? v.Parameters.length : 0;
+      const tag = v.ChildContent ? `<${v.Name}${generic}>…</${v.Name}>` : `<${v.Name}${generic} />`;
+      return `${v.Name}, used as ${tag}${n ? `, with ${n} ${n === 1 ? 'parameter' : 'parameters'}` : ''}.`;
+    },
   });
-  if (!values) { return; }
-  await dryRunAndReview(args(values), project, `${values.Name} component`);
 }
 
 /** A block from the catalog as its own page: pick one, then the block's own form and review. */

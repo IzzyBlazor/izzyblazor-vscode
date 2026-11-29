@@ -32,11 +32,26 @@ export interface ListItem {
 }
 
 export interface SettingSchema {
-  type: 'string' | 'boolean' | 'integer' | 'number';
+  /** `array`: a list of text entries (`items.type` is `string`), passed as the option once per entry. */
+  type: 'string' | 'boolean' | 'integer' | 'number' | 'array';
+  /**
+   * A list's entries. `x-format: parameter`: each is a component parameter, `Name` or `Name:Type`, and the form asks
+   * for the name and the type apart, offering `x-suggestions` as types (hand-off item 27; the extension adds both
+   * until izzy does, `markParameterLists` in form.ts).
+   */
+  items?: { type: 'string'; 'x-format'?: 'parameter'; 'x-suggestions'?: string[];
+    /** The extension's own, not izzy's: the app's model classes, offered after the suggestions under their own heading. */
+    'x-app-types'?: string[] };
   /** The label people read. Every setting has one since alpha.25. */
   title?: string;
   enum?: string[];
   default?: string | boolean | number;
+  /** A path on disk: the form gives it Browse. Only settings marked so are paths. */
+  'x-format'?: 'folder' | 'file';
+  /** A path from the app's project folder (izzy refuses `..` and absolute ones); `false`: anywhere. */
+  'x-relative'?: boolean;
+  /** The extension's own fields only: the form won't submit without a value. */
+  'x-required'?: boolean;
   description?: string;
   pattern?: string;
   'x-option'?: string;
@@ -526,8 +541,11 @@ export function settingFlags(desc: ItemDescription, values: Record<string, unkno
   for (const [name, schema] of Object.entries(desc.parameters.properties)) {
     if (!(name in values)) { continue; }
     const value = values[name];
+    const flag = `--${schema['x-option'] ?? kebab(name)}`;
+    // A list: the option once per entry (`--parameter Title:string --parameter Count:int`).
+    if (Array.isArray(value)) { for (const v of value) { if (String(v).trim()) { args.push(flag, String(v).trim()); } } continue; }
     if (value === schema.default) { continue; } // keep the command short; the CLI fills defaults
-    args.push(`--${schema['x-option'] ?? kebab(name)}`, String(value));
+    args.push(flag, String(value));
   }
   return args;
 }

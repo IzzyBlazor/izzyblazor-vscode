@@ -3,20 +3,22 @@
 // by side, and checks the contrast of the colors the app really ends up with, in both schemes.
 //
 // Edits go straight into App.razor (undoable, saved by default so hot reload picks them up). While a color
-// is being picked, the change is shown on the page first, through data-ib-* attributes the preview relay's
-// page script puts on <html>.
+// is being picked, the change is shown on the page first: in the sample, the <head> `izzy theme vars` gives
+// (exactly what IzzyTheme will write); in the app, data-ib-* attributes the preview relay's page script puts
+// on <html>.
+import { execFile } from 'node:child_process';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, isSignedIn } from './account';
-import { SettingSchema } from './cli';
+import { Izzy, SettingSchema } from './cli';
 import { ComponentData } from './components';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { tabIcon } from './icons';
 import { LiveTheme, Preview } from './preview';
 import { pickProject, ProjectInfo } from './project';
-import { findLibraryCss, SampleServer, startSampleServer } from './themeSample';
+import { SampleServer, startSampleServer } from './themeSample';
 import { ALL_SUGGESTIONS, AppFonts, FONT_FIELDS, FONT_JS, FontField, findAppFonts, fontStatus, googleHref, parseStack, splitStack, suggestionsFor } from './themeFonts';
 import { addTagEdit, findThemeTag, setAttrEdit, TextEdit, ThemeTag, unsetAttrEdit } from './themeTag';
 
@@ -150,24 +152,38 @@ function answers(url: string): Promise<boolean> {
 }
 
 /**
- * In the extension's sample, a custom (hex) brand or gray can't be derived as the library does (that's C#, until
- * izzy renders the sample): set the main colors from it directly, with the text on the brand picked for contrast.
+ * `izzy theme vars` options for the tag's values: each setting as --kebab-name, an enum's value in kebab case
+ * (OkabeIto: okabe-ito), a heading weight as a number. Razor expressions (@...) and settings izzy's IzzyTheme
+ * doesn't have are left out.
  */
-export function sampleApprox(values: Record<string, string>): Record<string, string> {
-  const vars: Record<string, string> = {};
-  const hex = (v: string | undefined) => (v && /^#[0-9a-f]{6}$/i.test(v) ? v : undefined);
-  const brand = hex(values.Brand);
-  if (brand) {
-    const rgb = [1, 3, 5].map((i) => parseInt(brand.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-    vars['--ib-color-primary'] = brand;
-    vars['--ib-color-on-primary'] = (1.05) / (lum + 0.05) >= (lum + 0.05) / 0.05 ? '#ffffff' : '#000000';
-    vars['--ib-color-primary-text'] = `light-dark(color-mix(in oklab, ${brand} 80%, black), color-mix(in oklab, ${brand} 70%, white))`;
-    vars['--ib-color-primary-soft'] = `color-mix(in oklab, ${brand} 16%, transparent)`;
+export function themeVarsArgs(values: Record<string, string>, schemas: Record<string, SettingSchema>, known: Set<string>): string[] {
+  const kebab = (x: string) => x.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+  const args: string[] = [];
+  for (const [name, raw] of Object.entries(values)) {
+    if (!known.has(name) || !raw || raw.trim().startsWith('@')) { continue; }
+    let v = shownValue(raw, schemas[name]).trim();
+    if (!v) { continue; }
+    if (name === 'HeadingWeight' && !/^\d+$/.test(v)) { const n = WEIGHTS[v.toLowerCase().replace(/[^a-z]/g, '')]; if (!n) { continue; } v = n; }
+    else if (schemas[name]?.['x-kind'] === 'enum') { v = kebab(v); }
+    args.push(`--${kebab(name)}`, v);
   }
-  const gray = hex(values.Gray);
-  if (gray) { vars['--ib-color-background'] = `light-dark(${gray}, color-mix(in oklab, ${gray} 8%, #0b0b0c))`; }
-  return vars;
+  return args;
+}
+
+/**
+ * Windows' display scaling (AppliedDPI / 96), so the page can tell it from VS Code's zoom: both raise a webview's
+ * devicePixelRatio, and only the zoom is undone (a browser shows the app at the display scaling too). Elsewhere
+ * undefined: the page then takes the zoom from the window.zoomLevel setting.
+ */
+let scale: Promise<number | undefined> | undefined;
+function displayScale(): Promise<number | undefined> {
+  scale ??= process.platform !== 'win32' ? Promise.resolve(undefined) : new Promise((resolve) => {
+    execFile('reg', ['query', 'HKCU\\Control Panel\\Desktop\\WindowMetrics', '/v', 'AppliedDPI'], { timeout: 3000, windowsHide: true }, (err, out) => {
+      const m = /AppliedDPI\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(out ?? '');
+      resolve(!err && m ? parseInt(m[1], 16) / 96 : undefined);
+    });
+  });
+  return scale;
 }
 
 /** The page with the app's <head>: App.razor normally; else the first .razor page with a <head>. */
@@ -194,12 +210,25 @@ export class ThemeEditor implements vscode.Disposable {
   private refreshTimer: NodeJS.Timeout | undefined;
   private saveTimer: NodeJS.Timeout | undefined;
   private lastSrc: string | undefined;
-  /** What the views show: the extension's sample (default, when the library's stylesheet is found) or the app. */
+  /** What the views show: izzy's sample (default) or the app. */
   private view: 'sample' | 'app' = 'sample';
-  private sample: { dir: string; server: SampleServer; url: string } | undefined;
+  /**
+   * izzy's sample, served at 127.0.0.1; `key` is the app and library version it was made for, `page` its address
+   * (a new one for each page izzy makes, so the frames load it). No `page` yet: izzy is still making it.
+   */
+  private sample: { server: SampleServer; url: string; key?: string; page?: string } | undefined;
+  private pages = 0;
   private sampleMissing = false;
+  /** IzzyTheme's settings as izzy's component list names them: the ones `theme vars` takes. */
+  private known = new Set<string>([...PARAMS.map((p) => p.name), 'ChartPalette', 'Scrollbars']);
+  /** The theme's <head> for the sample: the latest values asked for, and whether izzy is working on some now. */
+  private headNext: Record<string, string> | undefined;
+  private headBusy = false;
+  private headKey: string | undefined;
+  /** The theme's <head> being worked out for the values last shown. */
+  private headDone: Promise<void> = Promise.resolve();
 
-  constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: { log: vscode.LogOutputChannel }, private readonly account: Account,
+  constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: Pick<Izzy, 'log' | 'json'>, private readonly account: Account,
     private readonly data: ComponentData, private readonly preview: Preview) {
     this.subs.push(
       vscode.workspace.onDidChangeTextDocument((e) => {
@@ -233,6 +262,7 @@ export class ThemeEditor implements vscode.Disposable {
     try {
       const catalog = await this.data.get(project);
       const desc = catalog.components.find((c) => c.name === 'IzzyTheme' || c.id === 'izzy-theme' || c.id === 'IzzyTheme');
+      if (desc) { this.known = new Set(Object.keys(desc.parameters.properties)); }
       for (const { name } of PARAMS) {
         const s = desc?.parameters.properties[name];
         if (s) { this.schemas[name] = { ...FALLBACK[name], ...s }; }
@@ -256,27 +286,72 @@ export class ThemeEditor implements vscode.Disposable {
       this.panel.webview.html = this.html(this.panel.webview);
     }
     this.panel.title = `Theme: ${project.name}`;
+    // The page shows "Preparing the sample" until izzy has made it (about a second), then the sample.
+    void this.sendSrc(true);
     await this.prepareSample();
     await this.refresh();
-    await this.sendSrc();
+    // The theme's own <head> first, so the sample opens in the app's theme rather than the default one.
+    await this.headDone;
+    await this.sendSrc(true);
   }
 
-  /** The sample, served from the library's stylesheet in the app's restored package. */
+  /**
+   * izzy's sample (`izzy theme sample`), made once for the app and its library version: its markup doesn't change
+   * with the theme, only the <head> does (updateHead).
+   */
   private async prepareSample() {
     if (!this.project) { return; }
-    const css = await findLibraryCss(this.project);
-    this.sampleMissing = !css;
-    if (!css) {
-      this.izzy.log.info(`Theme: IzzyBlazor ${this.project.izzyVersion}'s stylesheet isn't in the NuGet cache (restore the app); showing the app instead of the sample.`);
+    const project = this.project;
+    try {
+      if (!this.sample) {
+        const server = await startSampleServer();
+        this.sample = { server, url: (await vscode.env.asExternalUri(vscode.Uri.parse(server.url))).toString(true) };
+      }
+      const key = `${project.csproj.fsPath}|${project.izzyVersion ?? ''}`;
+      if (this.sample.key === key) { return; }
+      const r = await this.izzy.json<{ html: string; assets: string; version?: string; source?: string }>(
+        ['theme', 'sample', '--base', `${this.sample.url}assets/`, '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
+      this.sample.server.setPage(r.html, r.assets);
+      this.sample.key = key;
+      this.sample.page = `${this.sample.url}?page=${++this.pages}`;
+      this.headKey = undefined;
+      this.sampleMissing = false;
+      this.izzy.log.info(`Theme: izzy's sample for IzzyBlazor ${r.version ?? '?'} (${r.source === 'tool' ? 'izzy\u2019s own copy of the library' : 'the app\u2019s package'}), stylesheets from ${r.assets}.`);
+    } catch (e) {
+      this.sampleMissing = true;
       this.view = 'app';
-      return;
+      this.izzy.log.info(`Theme: izzy couldn't make the sample (${e instanceof Error ? e.message : String(e)}); showing the app instead.`);
     }
-    if (this.sample?.dir !== css.dir) {
-      this.sample?.server.close();
-      const server = await startSampleServer(css);
-      const url = (await vscode.env.asExternalUri(vscode.Uri.parse(server.url))).toString(true);
-      this.sample = { dir: css.dir, server, url };
-      this.izzy.log.info(`Theme: sample served from ${path.join(css.dir, css.file)}.`);
+  }
+
+  /**
+   * The theme's <head> for the sample, from `izzy theme vars`: the same meta tags and style IzzyTheme writes, so a
+   * hex brand or gray shows exactly as the app will draw it. Only the latest values are asked for: values that
+   * come in while izzy works (a color being dragged) replace each other.
+   */
+  private async updateHead(values: Record<string, string>) {
+    if (!this.project || !this.sample?.key) { return; }
+    this.headNext = values;
+    if (this.headBusy) { return; }
+    this.headBusy = true;
+    try {
+      while (this.headNext && this.project) {
+        const args = themeVarsArgs(this.headNext, this.schemas, this.known);
+        this.headNext = undefined;
+        const key = args.join('\0');
+        if (key === this.headKey) { continue; }
+        try {
+          const r = await this.izzy.json<{ head: string }>(['theme', 'vars', ...args, '--project', this.project.csproj.fsPath], { cwd: this.project.root.fsPath });
+          this.headKey = key;
+          this.sample?.server.setHead(r.head);
+          void this.panel?.webview.postMessage({ type: 'head', head: r.head });
+        } catch (e) {
+          // A value izzy refuses (a hex being typed): the sample keeps the last theme it could show.
+          this.izzy.log.info(`Theme: izzy theme vars ${args.join(' ')}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    } finally {
+      this.headBusy = false;
     }
   }
 
@@ -307,9 +382,9 @@ export class ThemeEditor implements vscode.Disposable {
     const values = { ...read.values };
     if (this.picking) { values[this.picking.name] = this.picking.value; }
     const live = liveTheme(values, this.schemas);
-    const shown = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, shownValue(v, this.schemas[k])]));
+    this.headDone = this.updateHead(values);
     void this.panel.webview.postMessage({
-      approx: sampleApprox(shown), links: this.fontLinks(values), fonts: this.fontLists(),
+      links: this.fontLinks(values), fonts: this.fontLists(),
       type: 'controls', html: this.controlsHtml(read.tag, read.values, isSignedIn(this.account.state.plan)), live,
       values: Object.fromEntries(Object.entries(read.values).map(([k, v]) => [k, shownValue(v, this.schemas[k])])),
       file: vscode.workspace.asRelativePath(this.uri, false),
@@ -348,10 +423,13 @@ export class ThemeEditor implements vscode.Disposable {
 
   private async sendSrc(force = false) {
     if (!this.panel) { return; }
-    if (this.view === 'sample' && this.sample) {
-      const state = { type: 'src', src: this.sample.url, view: 'sample', canSample: true };
-      if (!force && state.src === this.lastSrc) { return; }
-      this.lastSrc = state.src;
+    void this.panel.webview.postMessage({ type: 'scale', os: await displayScale(), level: vscode.workspace.getConfiguration('window').get<number>('zoomLevel', 0) });
+    if (this.view === 'sample' && !this.sampleMissing) {
+      // Until izzy's page is in, a frame would load an empty one and keep it: say it's coming instead.
+      const page = this.sample?.page;
+      const state = page ? { type: 'src', src: page, view: 'sample', canSample: true } : { type: 'src', src: null, preparing: true, view: 'sample', canSample: true };
+      if (!force && page && page === this.lastSrc) { return; }
+      this.lastSrc = page;
       void this.panel.webview.postMessage(state);
       return;
     }
@@ -359,7 +437,7 @@ export class ThemeEditor implements vscode.Disposable {
     const sameProject = !this.preview.project || !this.project || this.preview.project.root.fsPath === this.project.root.fsPath;
     const auto = vscode.workspace.getConfiguration('izzyblazor').get<boolean>('theme.startApp', true);
     const state = { type: 'src', src: sameProject ? src ?? null : null, starting: this.preview.starting || this.checking || (auto && !this.started && !this.preview.project),
-      other: !sameProject, stopped: this.started && !this.preview.project, external: this.preview.external, view: 'app', canSample: !!this.sample, sampleMissing: this.sampleMissing };
+      other: !sameProject, stopped: this.started && !this.preview.project, external: this.preview.external, view: 'app', canSample: !this.sampleMissing, sampleMissing: this.sampleMissing };
     if (!force && state.src === this.lastSrc && !state.starting) { return; }
     this.lastSrc = state.src ?? undefined;
     void this.panel.webview.postMessage(state);
@@ -367,15 +445,16 @@ export class ThemeEditor implements vscode.Disposable {
 
   private async onMessage(m: { type: string; name?: string; value?: string; probes?: Record<string, number[]> }) {
     if (m.type === 'ready') {
-      // The page is listening now: anything sent before this was lost.
+      // The page is listening now: anything sent before this was lost, the sample's <head> too.
       this.lastSrc = undefined;
+      this.headKey = undefined;
       await this.refresh();
       await this.sendSrc(true);
       if (this.view === 'app') { void this.ensureApp(); }
       return;
     }
     if (m.type === 'view' && (m.value === 'sample' || m.value === 'app')) {
-      this.view = m.value === 'sample' && this.sample ? 'sample' : 'app';
+      this.view = m.value === 'sample' && !this.sampleMissing ? 'sample' : 'app';
       this.lastSrc = undefined;
       await this.sendSrc(true);
       if (this.view === 'app') { void this.ensureApp(); }
@@ -399,8 +478,8 @@ export class ThemeEditor implements vscode.Disposable {
       if (!read) { return; }
       const all = { ...read.values, [m.name]: m.value };
       const live = liveTheme(all, this.schemas);
-      const approx = sampleApprox(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, shownValue(v, this.schemas[k])])));
-      void this.panel?.webview.postMessage({ type: 'live', live, approx, links: this.fontLinks(all) });
+      void this.updateHead(all);
+      void this.panel?.webview.postMessage({ type: 'live', live, links: this.fontLinks(all) });
       this.preview.applyTheme(live);
       return;
     }
@@ -680,6 +759,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   .shot .cap { display: flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
   .frame { position: relative; overflow: hidden; border: 1px solid var(--vscode-widget-border, #8884); border-radius: 4px; background: #fff; }
   .frame iframe { position: absolute; top: 0; left: 0; border: 0; width: 1024px; height: 768px; transform-origin: top left; display: block; }
+  /* Before the page paints, its scheme's background rather than VS Code's showing through. */
+  .frame iframe[data-scheme=light] { background: #fafafa; } .frame iframe[data-scheme=dark] { background: #0b0b0d; }
   .msg { padding: 28px 16px; text-align: center; color: var(--vscode-descriptionForeground); border: 1px dashed var(--vscode-widget-border, #8886); border-radius: 4px; line-height: 1.6; }
   .msg vscode-button { margin-top: 8px; }
   .msg vscode-progress-ring { display: block; margin: 0 auto 10px; }
@@ -725,42 +806,71 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   const PROBES = ${JSON.stringify(PROBES)};
   const controls = document.getElementById('controls'), shots = document.getElementById('shots'), nosrc = document.getElementById('nosrc');
   const frames = { light: document.querySelector('iframe[data-scheme=light]'), dark: document.querySelector('iframe[data-scheme=dark]') };
-  let live = { attrs: {}, vars: {} }, approx = {}, links = [], fonts = {}, fontModes = {}, view = 'sample', probes = {}, results = {}, values = {}, lastProbes = '';
+  let live = { attrs: {}, vars: {} }, head = null, links = [], fonts = {}, fontModes = {}, view = 'sample', probes = {}, results = {}, values = {}, lastProbes = '';
 
   ${CONTRAST_JS}
 
   // ---- Frames: the running app's page, forced light and dark, shown at 1024 wide and scaled to fit ----
   // Light, Dark or Both. One scheme fills the column at up to full size; Both shows them side by side.
+  // The scheme shown: the one the person picked (kept), else a default that follows the tag and the room there is.
   const lookEl = document.querySelector('.look');
-  const saved = (() => { try { return (vscode.getState() || {}).scheme; } catch { return undefined; } })();
-  let scheme = saved || '';
-  const pickScheme = (s) => {
+  let chosen = (() => { try { return (vscode.getState() || {}).chosenScheme || ''; } catch { return ''; } })();
+  let scheme = '';
+  const showScheme = (s) => {
     scheme = s;
-    try { vscode.setState(Object.assign({}, vscode.getState() || {}, { scheme: s })); } catch {}
     document.querySelectorAll('.scheme').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scheme === s)));
     shots.classList.toggle('single', s !== 'both');
     for (const [k, f] of Object.entries(frames)) f.closest('.shot').classList.toggle('away', s !== 'both' && k !== s);
     fit();
   };
+  const pickScheme = (s) => {
+    chosen = s;
+    try { vscode.setState(Object.assign({}, vscode.getState() || {}, { chosenScheme: s })); } catch {}
+    showScheme(s);
+  };
+  // The default: the tag's own scheme when it sets one (that's what people see); for an app that follows the
+  // device, Both when the two fit side by side at full size (768 each, VS Code's zoom undone), else VS Code's.
+  const autoScheme = () => {
+    const cs = String(values.ColorScheme || '').toLowerCase();
+    if (cs === 'light' || cs === 'dark') return cs;
+    const half = (lookEl.clientWidth - 32 - 12) / 2;
+    if (window.innerWidth > 1100 && half * zoom() >= 768) return 'both';
+    return document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light') ? 'light' : 'dark';
+  };
+  const autoPick = () => { if (chosen) return; const s = autoScheme(); if (s !== scheme) showScheme(s); };
+  new ResizeObserver(() => autoPick()).observe(lookEl);
   // Room for the Contrast heading and its table (an estimate until the table is drawn); warnings can scroll.
   const contrastRoom = () => {
     const h3 = document.querySelector('.look > h3'), table = document.querySelector('#contrast table');
     const head = h3 ? h3.offsetHeight + 28 : 48;
     return head + (table ? table.offsetHeight : 32 + PAIRS.length * 28) + 16;
   };
+  // VS Code's zoom (Ctrl+=), which the frames would otherwise get too: devicePixelRatio over the display scaling
+  // (from the extension on Windows), else the window.zoomLevel setting. Snapped to VS Code's steps (1.2^n), and
+  // left alone when it doesn't fit one, so an odd display scaling isn't mistaken for zoom.
+  let displayScale = null, zoomSetting = 0;
+  const zoom = () => {
+    const z = displayScale ? devicePixelRatio / displayScale : Math.pow(1.2, zoomSetting);
+    const n = Math.round(Math.log(z) / Math.log(1.2)), step = Math.pow(1.2, n);
+    return Math.abs(z - step) / step < 0.02 ? step : 1;
+  };
+  // How wide a frame is laid out, in the page's own pixels: the app at 1024 (its desktop layout, scaled down to
+  // fit); izzy's sample at the column's width, since it lays itself out from 768 up. Either is shown at the size a
+  // browser would show it, not zoomed with VS Code.
+  const layoutWidth = (w) => (view === 'sample' ? Math.max(w * zoom(), 768) : 1024);
   const fit = () => {
     for (const [k, f] of Object.entries(frames)) {
       const box = f.parentElement, w = box.clientWidth;
       if (!w) continue;
       if (scheme === 'both' || box.closest('.away')) {
-        const s = w / 1024;
+        const lw = layoutWidth(w), s = Math.min(1 / zoom(), w / lw);
         f.style.transform = 'scale(' + s + ')';
-        f.style.width = '1024px'; f.style.height = '768px';
+        f.style.width = lw + 'px'; f.style.height = '768px';
         box.style.height = Math.round(640 * s) + 'px';
       } else {
-        // At full size up to 1024 wide, scaled down below that; as tall as the column allows
+        // At full size when the column is wide enough, scaled down below that; as tall as the column allows
         // while leaving the contrast table on screen under it.
-        const s = Math.min(1, w / 1024);
+        const s = Math.min(1 / zoom(), w / layoutWidth(w));
         const top = box.getBoundingClientRect().top - lookEl.getBoundingClientRect().top + lookEl.scrollTop;
         const h = Math.max(280, Math.min(lookEl.clientHeight - top - contrastRoom(), 760));
         f.style.transform = 'scale(' + s + ')';
@@ -770,9 +880,16 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     }
   };
   window.addEventListener('resize', fit);
+  // VS Code's zoom changes devicePixelRatio: fit again.
+  const watchZoom = () => matchMedia('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', () => { autoPick(); fit(); watchZoom(); }, { once: true });
+  watchZoom();
   new ResizeObserver(fit).observe(shots);
-  // In the sample, a custom color is set directly (approx); the app works it out itself.
-  const themeFor = (scheme) => ({ attrs: Object.assign({}, live.attrs, { 'data-ib-color-scheme': scheme }), vars: view === 'sample' ? Object.assign({}, live.vars, approx) : live.vars, links: view === 'sample' ? links : [] });
+  // The sample takes the theme's <head> from izzy (exactly what IzzyTheme writes, hex colors too), once it's come;
+  // the app takes data-ib-* attributes and variables until hot reload brings its own. Either way the view's
+  // scheme is an attribute, which beats the theme's own.
+  const themeFor = (scheme) => view === 'sample' && head !== null
+    ? { attrs: { 'data-ib-color-scheme': scheme }, head, links }
+    : { attrs: Object.assign({}, live.attrs, { 'data-ib-color-scheme': scheme }), vars: live.vars, links: view === 'sample' ? links : [] };
   // The frame's name carries its scheme and theme through reloads (the relay's page script applies it first).
   const name = (scheme) => { frames[scheme].name = 'izzy-theme:' + JSON.stringify(themeFor(scheme)); };
   const send = (scheme) => {
@@ -1000,16 +1117,15 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
         const again = [...controls.querySelectorAll('[data-name], [data-reset], [data-font], [data-fb]')].find((el) => ((el.dataset.name || el.dataset.font || el.dataset.fb || '') + '|' + (el.dataset.value || el.dataset.reset || '') + '|' + el.tagName) === key);
         if (again) { restoring = true; again.focus(); restoring = false; }
       }
-      live = data.live; approx = data.approx || {}; links = data.links || []; fonts = data.fonts || {}; send('light'); send('dark');
+      live = data.live; links = data.links || []; fonts = data.fonts || {}; send('light'); send('dark');
       // A font field switched to text (or back) stays that way while the page is open.
       for (const [f, mode] of Object.entries(fontModes)) setFontMode(f, mode);
-      if (!scheme) {
-        const cs = String(values.ColorScheme || '').toLowerCase();
-        pickScheme(cs === 'light' || cs === 'dark' ? cs : document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light') ? 'light' : 'dark');
-      }
+      autoPick();
       renderContrast(); note();
     }
-    if (data.type === 'live') { live = data.live; approx = data.approx || {}; links = data.links || links; send('light'); send('dark'); note(); }
+    if (data.type === 'live') { live = data.live; links = data.links || links; send('light'); send('dark'); }
+    if (data.type === 'head') { head = data.head; send('light'); send('dark'); }
+    if (data.type === 'scale') { displayScale = data.os || null; zoomSetting = data.level || 0; autoPick(); fit(); }
     // Hot reload applied a change (the Preview reloads too): load the pages again.
     if (data.type === 'reload') { for (const f of Object.values(frames)) { const src = f.getAttribute('src'); if (src) { name(f.dataset.scheme); f.setAttribute('src', src); } } }
     if (data.type === 'src') {
@@ -1017,31 +1133,31 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       document.querySelectorAll('.view[data-view]').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.view === view)); });
       const sb = document.querySelector('.view[data-view=sample]');
       sb.disabled = !data.canSample;
-      sb.title = data.canSample ? 'A page made to show the theme, ready at once' : 'The sample needs the app\u2019s IzzyBlazor package restored (dotnet restore)';
+      sb.title = data.canSample ? 'A page made to show the theme, ready at once' : 'izzy couldn\u2019t make the sample. The IzzyBlazor log has the details.';
       document.getElementById('lookTitle').textContent = view === 'sample' ? 'Sample' : 'Your app';
       note();
       if (data.src) {
         nosrc.hidden = true; shots.hidden = false;
-        for (const f of Object.values(frames)) if (f.getAttribute('src') !== data.src) { name(f.dataset.scheme); f.setAttribute('src', data.src); }
+        // The sample is served in the frame's scheme (and the theme), so it opens without a flash of another.
+        const srcFor = (f) => (view === 'sample' ? data.src + '&scheme=' + f.dataset.scheme : data.src);
+        for (const f of Object.values(frames)) if (f.getAttribute('src') !== srcFor(f)) { name(f.dataset.scheme); f.setAttribute('src', srcFor(f)); }
         fit();
       } else {
         shots.hidden = true; nosrc.hidden = false;
         for (const f of Object.values(frames)) f.removeAttribute('src');
         results = {};
-        nosrc.innerHTML = data.starting ? '<vscode-progress-ring></vscode-progress-ring><div>Building your app to show the theme on it\\u2026<br><span class=\\'muted\\'>The first build can take a little while.</span></div>'
+        nosrc.innerHTML = data.preparing ? '<vscode-progress-ring></vscode-progress-ring><div>Preparing the sample\u2026</div>'
+          : data.starting ? '<vscode-progress-ring></vscode-progress-ring><div>Building your app to show the theme on it\\u2026<br><span class=\\'muted\\'>The first build can take a little while.</span></div>'
           : data.stopped ? 'Your app stopped, so the theme can\\u2019t be shown on it.<br><vscode-button data-msg="start" icon="refresh">Start It Again</vscode-button> <vscode-button secondary data-msg="output" icon="output">Show Output</vscode-button>'
           : data.other ? 'Another app is running. Show this one to see the theme on it.<br><vscode-button data-msg="start">Show This App</vscode-button>'
           : 'Your app shows here, in light and dark, as you change the theme.<br><vscode-button data-msg="start">Show My App</vscode-button>';
       }
     }
   });
-  // Under the title: what the views are, and when a custom color is approximate.
+  // Under the title: what the sample is.
   const note = () => {
     const el = document.getElementById('lookNote');
-    if (view !== 'sample') { el.textContent = ''; return; }
-    el.textContent = Object.keys(approx).length
-      ? 'A custom color is approximated in the sample. Your app shows it as the library works it out.'
-      : 'Styled with your IzzyBlazor version\u2019s own colors, fonts and radius. Your app shows the real components.';
+    el.textContent = view === 'sample' ? 'IzzyBlazor\u2019s own components with your theme, as your app will draw them. Your app shows your pages.' : '';
   };
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('.view');
@@ -1049,7 +1165,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     if (b.dataset.scheme) { pickScheme(b.dataset.scheme); return; }
     vscode.postMessage({ type: 'view', value: b.dataset.view });
   });
-  if (scheme) pickScheme(scheme);
+  if (chosen) showScheme(chosen);
   // Everything sent before this point was lost: ask for it now.
   vscode.postMessage({ type: 'ready' });
 </script></body></html>`;

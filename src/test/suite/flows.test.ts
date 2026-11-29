@@ -140,11 +140,12 @@ suite('IzzyBlazor against the real izzy', () => {
   });
 
   test('New Page links in the navigation by default when the app has an AppShell', async () => {
-    testHooks.form = async ({ initial, panel }) => {
-      assert.strictEqual(initial?.Nav, true, 'SuperCRM has an AppShell: the link should be on.');
+    testHooks.form = async ({ desc, initial, panel }) => {
+      assert.strictEqual(desc.parameters.properties.Nav?.default, true, 'SuperCRM has an AppShell: the link should be on.');
       const args = panel!.args({ ...initial, Name: 'TestPage' });
       assert.ok(args.includes('--nav'), `The command should have --nav: ${args.join(' ')}`);
-      return { ...initial, Name: 'TestPage' };
+      assert.ok(!args.includes('--route') && !args.includes('--folder'), `izzy picks the route and folder: ${args.join(' ')}`);
+      return { ...initial, Name: 'TestPage', Nav: true };
     };
     let applied: string[] = [];
     answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
@@ -152,6 +153,33 @@ suite('IzzyBlazor against the real izzy', () => {
     await shownMessage(UNDID);
     check(applied.includes('added Components/Pages/TestPage.razor'), `The page should be made. Differences: ${applied.join(', ')}`);
     check(applied.some((d) => /^changed .*Layout\.razor$/.test(d)), 'The layout should get the link.');
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+
+  test('New Component takes parameters, child content and scoped CSS from izzy’s settings', async () => {
+    // As the form sends them: a string parameter is its name alone.
+    const values = { Name: 'OrderCard', Parameters: ['Title', 'Count:int'], ChildContent: true, Css: true };
+    let args: string[] = [];
+    testHooks.form = async ({ desc, panel }) => {
+      const keys = Object.keys(desc.parameters.properties);
+      assert.ok(desc.parameters.properties.TypeParam?.['x-priority'] === 'important' && keys.indexOf('TypeParam') === keys.indexOf('Parameters') - 1,
+        `Type parameter should come right before Parameters, at the top: ${keys.join(', ')}`);
+      const params = desc.parameters.properties.Parameters;
+      assert.strictEqual(params?.items?.['x-format'], 'parameter', 'Parameters should ask for a name and a type.');
+      const types = [...(params?.items?.['x-suggestions'] ?? []), ...(params?.items?.['x-app-types'] ?? [])];
+      assert.ok(types.includes('int') && types.includes('UserRow'), `The types should include int and the app’s models: ${types.join(', ')}`);
+      args = panel!.args(values);
+      return values;
+    };
+    let applied: string[] = [];
+    let card = '';
+    answer(...ALONG, [DONE, () => { applied = differences(); card = read('Components/OrderCard.razor') ?? ''; return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.newComponent');
+    await shownMessage(UNDID);
+    assert.deepStrictEqual(args.slice(0, 12), ['add', 'razor', '--name', 'OrderCard', '--parameter', 'Title', '--parameter', 'Count:int', '--child-content', 'true', '--css', 'true']);
+    check(applied.includes('added Components/OrderCard.razor') && applied.includes('added Components/OrderCard.razor.css'), `The component and its CSS should be made. Differences: ${applied.join(', ')}`);
+    check(/public string\? Title/.test(card) && /public int Count/.test(card) && /@ChildContent/.test(card), `The component should have the parameters and child content:
+${card}`);
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
   });
 });

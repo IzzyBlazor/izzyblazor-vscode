@@ -7,8 +7,8 @@ import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
-import { ChangeSet, CliError, commandLine, currentShell, ItemDescription, izzyWords, lineContinuation, settingLabel, shellQuote } from './cli';
-import { Values, visibleSettings } from './form';
+import { ChangeSet, CliError, commandLine, currentShell, ItemDescription, izzyWords, lineContinuation, SettingSchema, settingLabel, shellQuote } from './cli';
+import { parameterTypeGroups, splitParameter, Values, visibleSettings } from './form';
 import { hasPro, Plan } from './account';
 import { warningLines } from './review';
 import { testHooks } from './testHooks';
@@ -149,11 +149,10 @@ export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Pro
       if (msg.type === 'proChoice') { void vscode.commands.executeCommand('izzy.showGate', 'pro', msg.label); }
       if (msg.type === 'copy') { void copyText(commandLine(opts.args(values), opts.cwd)); }
       if (msg.type === 'browse' && typeof msg.name === 'string') {
-        // A folder inside the app ('x-relative') is typed relative to it, and comes back that way.
-        const setting = desc.parameters.properties[msg.name] as ({ 'x-relative'?: boolean; 'x-format'?: string } & Parameters<typeof pathKind>[1]) | undefined;
-        // Inside the app unless the setting says otherwise: izzy's settings are relative to the app it runs in.
-        const relative = !!opts.cwd && (setting?.['x-relative'] ?? (setting?.['x-format'] !== 'folder'));
-        const kind = setting ? pathKind(msg.name, setting) ?? 'folder' : 'folder';
+        // A path from the app ('x-relative') is typed relative to it, and comes back that way; 'x-relative: false' is anywhere.
+        const setting = desc.parameters.properties[msg.name];
+        const relative = !!opts.cwd && setting?.['x-relative'] !== false;
+        const kind = setting ? pathKind(setting) ?? 'folder' : 'folder';
         const typed = msg.value ? String(msg.value) : '';
         const start = typed ? (path.isAbsolute(typed) ? typed : path.join(opts.cwd ?? '', typed)) : opts.cwd;
         void vscode.window.showOpenDialog({ canSelectFolders: kind === 'folder', canSelectFiles: kind === 'file', openLabel: 'Choose', defaultUri: start ? vscode.Uri.file(start) : undefined })
@@ -183,19 +182,25 @@ export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Pro
   });
 }
 
+/** Whether a setting is a folder or a file, so the form gives it Browse: izzy marks those with 'x-format'. */
+export function pathKind(s: Pick<SettingSchema, 'x-format'>): 'folder' | 'file' | undefined {
+  return s['x-format'] === 'folder' || s['x-format'] === 'file' ? s['x-format'] : undefined;
+}
+
 /**
- * Whether a text setting is a folder or a file, so the form gives it Browse rather than leaving a path to be
- * typed: 'x-format' when the setting says so, else its name ("Folder", "OutputDir", "Path", "Location",
- * "File"). Routes and addresses are paths too, but in the app's URL, not on disk.
+ * One entry of a list setting; an empty one is the list's template for Add. A component parameter is a name and
+ * a type: a combobox of the suggested types that also takes one typed in.
  */
-export function pathKind(name: string, s: { title?: string; enum?: unknown[]; type?: string; 'x-format'?: string; 'x-option'?: string }): 'folder' | 'file' | undefined {
-  if (s['x-format'] === 'folder' || s['x-format'] === 'file') { return s['x-format']; }
-  if (s.enum || (s.type && s.type !== 'string')) { return undefined; }
-  const words = `${name} ${s.title ?? ''} ${s['x-option'] ?? ''}`.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
-  if (/\b(route|url|uri|href|address|endpoint|namespace)\b/.test(words)) { return undefined; }
-  if (/\b(file|filename)\b/.test(words) || /\b(logo|image|icon|picture|favicon)\b.*\bpath\b/.test(words)) { return 'file'; }
-  if (/\b(folder|dir|directory|path|location|output|out)\b/.test(words)) { return 'folder'; }
-  return undefined;
+function listRow(name: string, label: string, value: string, s: SettingSchema): string {
+  const remove = `<vscode-icon name="close" action-icon data-remove="1" label="Remove" title="Remove"></vscode-icon>`;
+  if (s.items?.['x-format'] !== 'parameter') {
+    return `<div class="row"><vscode-textfield data-entry="${esc(name)}" value="${esc(value)}" aria-label="${esc(label)}"></vscode-textfield>${remove}</div>`;
+  }
+  const one = label.replace(/s$/, '');
+  const p = splitParameter(value);
+  // The types are filled in by the page's script (fillTypes), in groups, with this one selected.
+  return `<div class="row param"><vscode-textfield data-entry="${esc(name)}" data-part="name" value="${esc(p.name)}" placeholder="Name" data-pattern="[A-Z][A-Za-z0-9_]*" aria-label="${esc(one)} name"></vscode-textfield>`
+    + `<vscode-single-select combobox creatable filter="contains" data-part="type" data-value="${esc(p.type)}" aria-label="${esc(one)} type"></vscode-single-select>${remove}</div>`;
 }
 
 function esc(s: unknown): string {
@@ -225,9 +230,19 @@ export function html(webview: vscode.Webview, nonce: string, desc: ItemDescripti
     } else if (s.type === 'boolean') {
       // Checkbox before its name, as in VS Code's Settings editor; returned whole so the layout differs.
       return `<div class="field check"><vscode-checkbox id="f-${esc(name)}" name="${esc(name)}" label="${esc(settingLabel(name, s))}" ${value === true ? 'checked' : ''} aria-describedby="h-${esc(name)}"></vscode-checkbox>${help}</div>`;
-    } else if (pathKind(name, s as Parameters<typeof pathKind>[1])) {
+    } else if (s.type === 'array') {
+      // A list: a text field per entry with Remove, and Add for another. Sent as the option once per entry.
+      const label = settingLabel(name, s);
+      const rows = (Array.isArray(value) ? value : []).map((v) => listRow(name, label, String(v), s)).join('');
+      // A component's type parameters join the types its parameters are offered.
+      const typeParams = settings.find(([, t]) => t['x-option'] === 'typeparam')?.[0];
+      const typeAttrs = s.items?.['x-format'] === 'parameter'
+        ? `data-types="${esc(JSON.stringify(parameterTypeGroups(s.items)))}" ${typeParams ? `data-typeparams="${esc(typeParams)}"` : ''}` : '';
+      control = `<div class="list" id="f-${esc(name)}" data-list="${esc(name)}" ${typeAttrs} role="group" aria-labelledby="l-${esc(name)}" aria-describedby="h-${esc(name)}">${rows}<template>${listRow(name, label, '', s)}</template><vscode-button secondary icon="add" data-add="${esc(name)}">Add ${esc(label.replace(/s$/, ''))}</vscode-button></div>`;
+      return `<div class="field"><vscode-label id="l-${esc(name)}">${esc(label)}</vscode-label>${control}${help}</div>`;
+    } else if (pathKind(s)) {
       // A folder or file: Browse, or type it.
-      control = `<div class="folder"><vscode-textfield id="f-${esc(name)}" name="${esc(name)}" value="${esc(String(value).includes('{{') ? '' : value)}" placeholder="${esc(s.default ?? '')}" ${req ? 'data-required="1"' : ''} aria-describedby="h-${esc(name)}"></vscode-textfield><vscode-button secondary data-browse="${esc(name)}" icon="${pathKind(name, s as Parameters<typeof pathKind>[1]) === 'file' ? 'file' : 'folder-opened'}">Browse…</vscode-button></div>`;
+      control = `<div class="folder"><vscode-textfield id="f-${esc(name)}" name="${esc(name)}" value="${esc(String(value).includes('{{') ? '' : value)}" placeholder="${esc(s.default ?? '')}" ${req ? 'data-required="1"' : ''} aria-describedby="h-${esc(name)}"></vscode-textfield><vscode-button secondary data-browse="${esc(name)}" icon="${pathKind(s) === 'file' ? 'file' : 'folder-opened'}">Browse…</vscode-button></div>`;
     } else {
       control = `<vscode-textfield ${s.type === 'integer' ? 'type="number"' : ''} id="f-${esc(name)}" name="${esc(name)}" value="${esc(String(value).includes('{{') ? '' : value)}" placeholder="${esc(s.default)}" ${s.pattern ? `data-pattern="${esc(s.pattern)}"` : ''} ${req ? 'data-required="1"' : ''} aria-describedby="h-${esc(name)}"></vscode-textfield>`;
     }
@@ -261,6 +276,9 @@ ${elementsHead(webview, nonce)}
   #dry { color: var(--vscode-descriptionForeground); margin: 0; }
   .cmdbox pre { margin: 0; padding: 8px 12px; white-space: pre-wrap; word-break: break-all; color: var(--vscode-foreground); }
   .folder { display: flex; gap: 6px; max-width: 480px; } .folder vscode-textfield { flex: 1; }
+  .list { display: grid; gap: 6px; max-width: 480px; justify-items: start; }
+  .list .row { display: flex; gap: 4px; align-items: center; width: 100%; } .list .row vscode-textfield { flex: 1; }
+  .list .row.param vscode-textfield { flex: 1 1 0; min-width: 0; } .list .row.param vscode-single-select { flex: 1 1 0; min-width: 0; }
   #dry .files { margin: 4px 0; }
   #dry ul { list-style: none; margin: 0; padding: 4px 0; }
   #dry li { display: flex; align-items: center; gap: 6px; line-height: 22px; white-space: nowrap; }
@@ -307,8 +325,93 @@ ${elementsHead(webview, nonce)}
       if (el.tagName === 'VSCODE-CHECKBOX') v[el.getAttribute('name')] = !!el.checked;
       else if (el.value !== '' && el.value !== undefined) { const n = el.getAttribute('name'); v[n] = types[n] === 'integer' ? Number(el.value) : el.value; }
     }
+    // A list: its entries that have text, in order. A parameter is "Name" for a string, else "Name:Type".
+    for (const list of form.querySelectorAll('[data-list]')) {
+      v[list.dataset.list] = [...list.querySelectorAll(':scope > .row')].map((row) => {
+        const name = String(row.querySelector('[data-entry]').value || '').trim();
+        const sel = row.querySelector('[data-part="type"]');
+        const type = sel ? String(sel.value || '').trim() : '';
+        return name && type && type !== 'string' ? name + ':' + type : name;
+      }).filter(Boolean);
+    }
     return v;
   };
+  // The types a parameter is offered, in groups under a heading each (parameterTypeGroups): the component's type
+  // parameters first (TItem, List<TItem>), then the usual types, then the app's models. Elements' dropdown has no
+  // separators, so a heading is a disabled entry: dimmed, skipped by the arrow keys, not clickable.
+  const typeGroups = (list) => {
+    const tp = list.dataset.typeparams && form.querySelector('[name="' + list.dataset.typeparams + '"]');
+    const params = tp ? String(tp.value || '').split(',').map((t) => t.trim()).filter((t) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) : [];
+    const own = params.length ? [{ heading: 'Type parameters', types: params.flatMap((t) => [t, 'List<' + t + '>', 'IEnumerable<' + t + '>', 'EventCallback<' + t + '>']) }] : [];
+    return [...own, ...JSON.parse(list.dataset.types || '[]')];
+  };
+  const fillTypes = (sel, list) => {
+    const cur = sel.value || sel.dataset.value || 'string';
+    const groups = typeGroups(list);
+    const listed = new Set(groups.flatMap((g) => g.types));
+    const want = [...groups.flatMap((g) => ['#' + g.heading, ...g.types]), ...(listed.has(cur) ? [] : [cur])];
+    const have = [...sel.querySelectorAll('vscode-option')].map((o) => (o.dataset.heading ? '#' : '') + o.textContent);
+    if (want.join('|') === have.join('|')) return;
+    sel.replaceChildren(...want.map((t) => {
+      const o = document.createElement('vscode-option');
+      if (t.startsWith('#')) { o.dataset.heading = '1'; o.setAttribute('disabled', ''); o.setAttribute('value', ''); o.textContent = t.slice(1); return o; }
+      o.setAttribute('value', t); o.textContent = t; if (t === cur) o.setAttribute('selected', ''); return o;
+    }));
+    setTimeout(() => { sel.value = cur; }, 0);
+  };
+  for (const list of form.querySelectorAll('[data-types]')) for (const sel of list.querySelectorAll(':scope > .row [data-part="type"]')) fillTypes(sel, list);
+  const addEntry = (list, after) => {
+    const row = list.querySelector('template').content.firstElementChild.cloneNode(true);
+    list.insertBefore(row, after ? after.nextSibling : list.querySelector('[data-add]'));
+    const sel = row.querySelector('[data-part="type"]'); if (sel) fillTypes(sel, list);
+    setTimeout(() => row.querySelector('[data-entry]').focus(), 0);
+  };
+  // A type typed into the combobox is kept as it reads when nothing in its list is highlighted: on Enter (which
+  // would otherwise empty it) and on leaving it (which would drop it). An entry it matches is picked instead.
+  const typedType = (sel) => {
+    const input = sel.shadowRoot && sel.shadowRoot.querySelector('.combobox-input');
+    return input ? String(input.value || '').trim() : '';
+  };
+  const keepTyped = (sel, typed) => {
+    const match = [...sel.querySelectorAll('vscode-option:not([data-heading])')].find((o) => o.getAttribute('value').toLowerCase() === typed.toLowerCase());
+    const value = match ? match.getAttribute('value') : typed;
+    if (!match) { const o = document.createElement('vscode-option'); o.setAttribute('value', typed); o.textContent = typed; sel.append(o); }
+    sel.open = false;
+    setTimeout(() => { sel.value = value; vscode.postMessage({ type: 'change', values: read() }); }, 0);
+  };
+  form.addEventListener('keydown', (e) => {
+    const sel = (e.key === 'Enter' || e.key === 'Tab') && e.target.closest && e.target.closest('[data-part="type"]');
+    if (!sel || (sel.shadowRoot && sel.shadowRoot.querySelector('li.active'))) return;
+    const typed = typedType(sel);
+    if (!typed || typed === sel.value) return;
+    // Tab still moves on; Enter stops here.
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); }
+    keepTyped(sel, typed);
+  }, true);
+  form.addEventListener('focusout', (e) => {
+    const sel = e.target.closest && e.target.closest('[data-part="type"]');
+    if (!sel || sel.contains(e.relatedTarget)) return;
+    const typed = typedType(sel);
+    if (typed && typed !== sel.value) keepTyped(sel, typed);
+  });
+  // New type parameters (TItem) show up in every parameter's types.
+  form.addEventListener('input', (e) => {
+    const n = e.target.getAttribute && e.target.getAttribute('name');
+    if (!n) return;
+    for (const list of form.querySelectorAll('[data-typeparams="' + n + '"]')) for (const sel of list.querySelectorAll(':scope > .row [data-part="type"]')) fillTypes(sel, list);
+  });
+  form.addEventListener('click', (e) => {
+    const add = e.target.closest && e.target.closest('[data-add]');
+    if (add) { addEntry(add.closest('[data-list]')); return; }
+    const remove = e.target.closest && e.target.closest('[data-remove]');
+    if (remove) {
+      const row = remove.closest('.row'), list = row.closest('[data-list]');
+      const next = row.nextElementSibling;
+      row.remove();
+      ((next && next.querySelector && next.querySelector('[data-entry]')) || list.querySelector('[data-add]')).focus();
+      vscode.postMessage({ type: 'change', values: read() });
+    }
+  });
   // Capture: Elements' dropdowns and text fields fire change without bubbling.
   form.addEventListener('change', (e) => {
     const el = e.target;
@@ -338,7 +441,7 @@ ${elementsHead(webview, nonce)}
   const valid = () => {
     for (const el of form.querySelectorAll('vscode-textfield')) {
       const val = String(el.value || '');
-      const label = (form.querySelector('vscode-label[for="' + el.id + '"]') || {}).textContent || 'This field';
+      const label = (el.id && (form.querySelector('vscode-label[for="' + el.id + '"]') || {}).textContent) || el.getAttribute('aria-label') || 'This field';
       let why = '';
       if (el.dataset.required && !val) why = label + ' is required.';
       else if (val && el.dataset.pattern && !new RegExp('^(?:' + el.dataset.pattern + ')$').test(val)) why = label + ' isn\u2019t in the expected form.';
@@ -348,7 +451,13 @@ ${elementsHead(webview, nonce)}
     return true;
   };
   document.getElementById('submit').addEventListener('click', () => { if (valid()) vscode.postMessage({ type: 'submit', values: read() }); });
-  form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'VSCODE-TEXTFIELD') { e.preventDefault(); document.getElementById('submit').click(); } });
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'VSCODE-TEXTFIELD') return;
+    e.preventDefault();
+    // Enter in a list's entry starts the next one; elsewhere it submits.
+    if (e.target.dataset.entry) { if (String(e.target.value || '').trim()) addEntry(e.target.closest('[data-list]'), e.target.closest('.row')); return; }
+    document.getElementById('submit').click();
+  });
   document.getElementById('cancel').onclick = () => vscode.postMessage({ type: 'cancel' });
   document.getElementById('copy').addEventListener('click', (e) => { e.stopPropagation(); vscode.postMessage({ type: 'copy' }); izzyCopied(e.currentTarget); });
   ${COPY_FEEDBACK_JS}
