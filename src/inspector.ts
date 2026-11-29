@@ -34,7 +34,7 @@ function writtenValue(a: { name?: string; written: string; expression: string | 
 }
 
 /** One entry in an Accent or Color option's list. A heading is a dimmed entry that can't be picked. */
-export interface ChoiceEntry { value: string; label: string; description?: string; selected?: boolean; heading?: boolean; }
+export interface ChoiceEntry { value: string; label: string; selected?: boolean; heading?: boolean; }
 
 /** Whether the tag's value is this choice: `Accent.Promo`, `Accent.Token("promo")`, or the bare name. */
 function isChoice(c: TokenChoice, value: string, type: string): boolean {
@@ -50,7 +50,7 @@ function isChoice(c: TokenChoice, value: string, type: string): boolean {
 export function choiceEntries(choices: TokenChoice[], type: string, value: string, fallback: string): ChoiceEntry[] {
   const word = (v: string) => (v.startsWith(`${type}.`) ? v.slice(type.length + 1) : v);
   const hit = value ? choices.find((c) => isChoice(c, value, type)) : undefined;
-  const entry = (c: TokenChoice): ChoiceEntry => ({ value: c.write, label: c.name, description: c.summary ?? (c.own ? `Your app’s own, defined in ${c.path}` : undefined), selected: c === hit });
+  const entry = (c: TokenChoice): ChoiceEntry => ({ value: c.write, label: c.name, selected: c === hit });
   const lib = choices.filter((c) => !c.own), own = choices.filter((c) => c.own);
   const out: ChoiceEntry[] = [{ value: '', label: fallback ? `${word(fallback)} (default)` : 'Default', selected: !value }];
   if (own.length) { out.push({ value: '', label: 'IzzyBlazor', heading: true }); }
@@ -637,7 +637,7 @@ ${elementsHead(this.view.webview, nonce)}
         return `<vscode-single-select id="${id}" data-option="${esc(n)}" aria-label="${label}">${choiceEntries(choices.list, choices.type, value, fallback)
           .map((c) => (c.heading
             ? `<vscode-option value="" disabled data-heading="1">${esc(c.label)}</vscode-option>`
-            : `<vscode-option value="${esc(c.value)}"${c.description ? ` description="${esc(c.description)}"` : ''} ${c.selected ? 'selected' : ''}>${esc(c.label)}</vscode-option>`)).join('')}</vscode-single-select>`;
+            : `<vscode-option value="${esc(c.value)}" ${c.selected ? 'selected' : ''}>${esc(c.label)}</vscode-option>`)).join('')}</vscode-single-select>`;
       }
       switch (p['x-kind']) {
         case 'bool': {
