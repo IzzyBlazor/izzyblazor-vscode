@@ -172,7 +172,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     return [];
   }
 
-  /** One row per item in .izzy/items.json, named as the catalog names it, opening its main file when one is found. */
+  /** One row per item in .izzy/items.json, named as the catalog names it, each opening its page (`generatedPage.ts`). */
   private async generated(project: ProjectInfo, items: GeneratedItem[]): Promise<AppNode[]> {
     const catalog = await this.catalog().catch(() => [] as ListItem[]);
     return Promise.all(items.map(async (item): Promise<AppNode> => ({
@@ -325,10 +325,8 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         for (const [k, v] of row.settings) { md.appendMarkdown('\n- ').appendText(`${k}: ${v}`); }
         t.tooltip = md;
         t.iconPath = new vscode.ThemeIcon(KIND_ICON[node.catalog?.kind ?? ''] ?? 'symbol-misc');
-        t.contextValue = node.catalog ? 'generated:item' : 'generated';
-        t.command = node.file
-          ? { command: 'vscode.open', title: 'Open', arguments: [node.file] }
-          : node.catalog ? { command: 'izzy.openItem', title: 'Show Item Page', arguments: [node.catalog] } : undefined;
+        // Every row opens its page: what it was made with, and what can be done with it.
+        t.command = { command: 'izzy.showGenerated', title: 'Show Details', arguments: [node] };
         return t;
       }
     }
@@ -367,7 +365,7 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * How a generated item reads in the list: its own Name when it has one ("RuleItem", then "Component"), else the
  * catalog's name ("Izzy CRM", then "App kit"); and the settings worth showing, as text.
  */
-export function generatedRow(item: GeneratedItem, catalog?: ListItem): { label: string; description: string; settings: [string, string][] } {
+export function generatedRow(item: GeneratedItem, catalog?: ListItem): { label: string; what?: string; description: string; settings: [string, string][] } {
   const name = typeof item.settings.Name === 'string' && item.settings.Name.trim() ? item.settings.Name.trim() : undefined;
   const label = name ?? catalog?.name ?? item.id;
   const what = name ? (catalog?.name ?? item.id) : catalog ? (KIND_WORD[catalog.kind] ?? catalog.kind) : undefined;
@@ -377,7 +375,7 @@ export function generatedRow(item: GeneratedItem, catalog?: ListItem): { label: 
     if (!text.trim() || HIDDEN.test(k) || GUID.test(text)) { continue; }
     settings.push([k, text]);
   }
-  return { label, description: [what, item.version].filter(Boolean).join(' \u00b7 '), settings };
+  return { label, what, description: [what, item.version].filter(Boolean).join(' \u00b7 '), settings };
 }
 
 /**

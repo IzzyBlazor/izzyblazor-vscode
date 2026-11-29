@@ -14,6 +14,7 @@ import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
 import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, showGetStartedAgain, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
+import { GeneratedEntry, showGenerated } from './generatedPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
 import { registerReviewCommands, reviewChanges, ReviewResult } from './review';
 import { Upgrades } from './upgrade';
@@ -243,7 +244,7 @@ export async function activate(context: vscode.ExtensionContext) {
     lastOpen = { id: item.id, at: now };
     return openItem(item, twice);
   });
-  cmd('izzy.showItemPage', (arg: unknown) => { const item = asItem(arg); return item && openItem(item); });
+  cmd('izzy.showGenerated', (entry: GeneratedEntry) => showGenerated(entry));
   cmd('izzy.keepItemOpen', () => keepPreview());
   cmd('izzy.addItem', (arg?: unknown) => addItem(asItem(arg)));
   cmd('izzy.addAtCursor', addAtCursor);
@@ -323,9 +324,6 @@ export function deactivate() {}
 function asItem(arg: unknown): ListItem | undefined {
   const a = arg as { type?: string; item?: ListItem; id?: string } | undefined;
   if (a?.type === 'item' && a.item) { return a.item; }
-  // A row in Project > Maintain > Generated carries its catalog item.
-  const g = arg as { type?: string; catalog?: ListItem } | undefined;
-  if (g?.type === 'generated') { return g.catalog; }
   if (a && typeof a.id === 'string') { return a as ListItem; }
   return undefined;
 }
