@@ -76,7 +76,7 @@ Make new files from **Project › Add**, or right-click a folder › **IzzyBlazo
 
 - **New Page…** makes a page with a route, render mode, layout and a link in the navigation. Leave the route empty for one made from the name. WebAssembly and Auto pages go in the app's .Client project.
 - **New Component…** makes a component with no route: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
-- **New Color…** adds a color of your app's own: a name (such as `promo`), its color in light mode and, if you like, in dark mode. Pages then use it as `Accent.Promo` or `Color.Promo`, and it shows in the Properties view's color lists; CSS uses it as `var(--ib-color-promo)`.
+- **New Color…** adds a color of your app's own: a name (such as `promo`), its color in light mode and, if you like, in dark mode. Pages then use it as `Accent.Promo` or `Color.Promo`, and it shows in the Properties view's color lists; CSS uses it as `var(--ib-color-promo)`. To rename or remove one, pick it in the Properties view and use the icons beside its name, or put the cursor on it in `AppTokens.cs` or `theme.css` and press Ctrl+. (Cmd+. on Mac). You see every change before it's made.
 
 Right-click a folder in the Explorer to put the new page or component there.
 - **Pages for a Model…** makes pages that list and edit a model's records, on the server, in WebAssembly or Auto. A model is a C# class or record with an `Id` property; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.

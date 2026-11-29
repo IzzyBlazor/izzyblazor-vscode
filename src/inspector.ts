@@ -9,6 +9,7 @@ import { applyToBuffer, ComponentData, where } from './components';
 import { ancestors, findTag } from './markup';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { pickProject, ProjectInfo } from './project';
+import { F, has } from './capabilities';
 
 type State =
   | { kind: 'idle'; message: string }
@@ -274,7 +275,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
     }
   }
 
-  private async onMessage(m: { type: string; option?: string; value?: string | boolean | number; unset?: boolean; at?: number; line?: number }) {
+  private async onMessage(m: { type: string; option?: string; value?: string | boolean | number; unset?: boolean; at?: number; line?: number; name?: string }) {
     if (m.type === 'ready') {
       // The page is listening: bring it up to date (the state may have changed while it loaded).
       const was = this.page;
@@ -294,6 +295,11 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
       const uri = vscode.Uri.file(path.isAbsolute(m.value) ? m.value : path.join(this.state.project.root.fsPath, m.value));
       const at = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
       await vscode.window.showTextDocument(uri, { selection: new vscode.Range(at, at), preview: true, viewColumn: vscode.ViewColumn.Beside });
+      return;
+    }
+    if (m.type === 'color' && this.state.kind === 'component' && typeof m.name === 'string') {
+      // Rename or Remove one of the app's own colors: izzy changes every file, so it's reviewed like other changes.
+      void vscode.commands.executeCommand(m.value === 'remove' ? 'izzy.removeColor' : 'izzy.renameColor', { name: m.name, project: this.state.project });
       return;
     }
     if (m.type === 'crumb' && this.state.kind === 'component' && typeof m.value === 'number') {
@@ -407,8 +413,9 @@ ${elementsHead(this.view.webview, nonce)}
   /* Reset sits at the end of the name, shown on hover or focus: it takes no width from the values. */
   .row .lab { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .row .lab label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .lab vscode-icon[data-unset] { display: none; flex: none; }
-  .row:hover .lab vscode-icon[data-unset], .row:focus-within .lab vscode-icon[data-unset] { display: inline-flex; }
+  .row .lab vscode-icon[data-unset], .row .lab vscode-icon[data-color] { display: none; flex: none; }
+  .row:hover .lab vscode-icon[data-unset], .row:focus-within .lab vscode-icon[data-unset],
+  .row:hover .lab vscode-icon[data-color], .row:focus-within .lab vscode-icon[data-color] { display: inline-flex; }
   #desc .reset { margin-left: 2px; }
   .code-row { min-height: 28px; }
   .code-row .val { color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family); font-size: min(var(--vscode-editor-font-size), var(--vscode-font-size)); }
@@ -442,6 +449,7 @@ ${elementsHead(this.view.webview, nonce)}
     const b = e.target.closest('[data-msg]'); if (b) { e.preventDefault(); vscode.postMessage({ type: b.dataset.msg }); return; }
     const c = e.target.closest('[data-crumb]'); if (c) { vscode.postMessage({ type: 'crumb', value: Number(c.dataset.crumb) }); return; }
     const o = e.target.closest('[data-open]'); if (o) { vscode.postMessage({ type: 'open', value: o.dataset.open, line: Number(o.dataset.line) }); return; }
+    const k = e.target.closest('[data-color]'); if (k) { vscode.postMessage({ type: 'color', value: k.dataset.color, name: k.dataset.name }); return; }
     const r = e.target.closest('[data-unset]'); if (r) { vscode.postMessage({ type: 'set', at: at(), option: r.dataset.unset, unset: true }); return; }
     const m = e.target.closest('[data-more]');
     if (m) { const d = m.closest('vscode-collapsible'); d.classList.toggle('all'); moreText(d); }
@@ -671,7 +679,12 @@ ${elementsHead(this.view.webview, nonce)}
       const v = listed(n, p);
       const mine = c && v ? c.list.find((x) => x.own && x.path && isChoice(x, v, c.type)) : undefined;
       const open = mine ? `<vscode-icon name="go-to-file" action-icon data-open="${esc(mine.path)}" data-line="${mine.line ?? 1}" label="Open where ${esc(mine.name)} is defined" title="Open where ${esc(mine.name)} is defined"></vscode-icon>` : '';
-      return `<div class="row ${attr ? 'set' : ''}${hiddenByDefault ? ' extra' : ''}" data-search="${search(n, p)}" ${info(n, p, canReset ? ' data-resettable' : '')}><div class="lab"><label for="o-${esc(n)}">${label}</label>${open}${reset}</div>${valueCell(n, p)}</div>`;
+      // Rename and Remove for a color made with izzy add token (written as Token("promo")).
+      const edit = mine?.token && has(F.tokenEdit)
+        ? `<vscode-icon name="edit" action-icon data-color="rename" data-name="${esc(mine.token)}" label="Rename ${esc(mine.name)}" title="Rename ${esc(mine.name)}…"></vscode-icon>`
+          + `<vscode-icon name="trash" action-icon data-color="remove" data-name="${esc(mine.token)}" label="Remove ${esc(mine.name)}" title="Remove ${esc(mine.name)}"></vscode-icon>`
+        : '';
+      return `<div class="row ${attr ? 'set' : ''}${hiddenByDefault ? ' extra' : ''}" data-search="${search(n, p)}" ${info(n, p, canReset ? ' data-resettable' : '')}><div class="lab"><label for="o-${esc(n)}">${label}</label>${open}${edit}${reset}</div>${valueCell(n, p)}</div>`;
     };
     const codeRow = ([n, p]: [string, SettingSchema], hiddenByDefault: boolean) =>
       `<div class="row code-row${hiddenByDefault ? ' extra' : ''}" data-search="${search(n, p)}" ${info(n, p, ' data-code="1"')}><span class="name">${esc(settingLabel(n, p))}</span><span class="val" title="${esc(p['x-type'] ?? '')}">${esc(p['x-type'] ? friendlyType(p['x-type']) : 'C#')}</span></div>`;

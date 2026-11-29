@@ -5,8 +5,8 @@ import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { F, has } from '../../capabilities';
 import { choiceEntries, ChoiceEntry } from '../../inspector';
-import { colorNameError, hexError } from '../../colors';
-import { answer, APP, differences, extension, file, izzyRuns, reset, shownMessage, shownText, wait } from './helpers';
+import { colorNameError, colorOnLine, hexError, usesInRefusal } from '../../colors';
+import { answer, APP, differences, extension, file, izzyRuns, read, reset, shownMessage, shownText, wait } from './helpers';
 
 const CSS = 'wwwroot/tokens-test.css';
 const THEME = 'wwwroot/tokens-own.css';
@@ -156,5 +156,87 @@ suite('New Color', () => {
     assert.ok(run && run.includes('--light') && run.includes('#c2410c') && run.includes('--dark') && run.includes('#fb923c'), `Apply should run izzy with the colors and --expect: ${JSON.stringify(izzyRuns)}`);
     assert.ok(applied.includes('added wwwroot/theme.css') && applied.includes('added Theme/AppTokens.cs'), `${applied.join(', ')}\n${shownText()}`);
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+});
+
+suite('Rename and Remove Color', () => {
+  suiteSetup(async function () { this.timeout(300_000); await extension(); });
+  setup(() => reset());
+  teardown(() => reset());
+
+  const PAGE = 'Components/Pages/PromoTest.razor';
+  /** The app with its own color promo, as izzy add token writes it, and a page that uses it. */
+  function withPromo() {
+    fs.mkdirSync(file('Theme'), { recursive: true });
+    fs.writeFileSync(file('wwwroot/theme.css'), ':root {\n  --ib-color-promo: light-dark(#c2410c, #fb923c);\n  --ib-color-on-promo: light-dark(#ffffff, #1c0a00);\n}\n');
+    fs.writeFileSync(file('Theme/AppTokens.cs'), [
+      'using IzzyBlazor;', '', 'namespace SuperCRM;', '',
+      'public static class AccentExtensions', '{', '    extension(Accent)', '    {',
+      '        public static Accent Promo => Accent.Token("promo");', '    }', '}', '',
+      'public static class ColorExtensions', '{', '    extension(Color)', '    {',
+      '        public static Color Promo => Color.Token("promo");', '    }', '}', '',
+    ].join('\n'));
+    fs.writeFileSync(file(PAGE), '@page "/promo-test"\n<Button Accent="Accent.Promo">Go</Button>\n');
+  }
+  const snapshot = () => Object.fromEntries(['wwwroot/theme.css', 'Theme/AppTokens.cs', PAGE].map((f) => [f, read(f)]));
+
+  test('the light bulb offers them where the app defines its color', async function () {
+    if (!has(F.tokenEdit)) { this.skip(); }
+    const library = new Set(['primary', 'on-primary']);
+    assert.strictEqual(colorOnLine('        public static Accent Promo => Accent.Token("promo");', '', false, library), 'promo');
+    assert.strictEqual(colorOnLine('        public static Accent Primary => Accent.Primary;', '', false, library), undefined);
+    const css = ':root {\n  --ib-color-promo: x;\n  --ib-color-on-promo: y;\n  --ib-color-primary: z;\n}';
+    assert.strictEqual(colorOnLine('  --ib-color-on-promo: y;', css, true, library), 'promo');
+    assert.strictEqual(colorOnLine('  --ib-color-primary: z;', css, true, library), undefined);
+    assert.strictEqual(colorOnLine('  color: var(--ib-color-promo);', css, true, library), undefined);
+    assert.deepStrictEqual(usesInRefusal('The app still uses promo, so nothing was removed: Components/Pages/A.razor:2, wwwroot/a.css:14. Change those first, or rename it with izzy rename token.'),
+      [{ path: 'Components/Pages/A.razor', line: 2 }, { path: 'wwwroot/a.css', line: 14 }]);
+    assert.strictEqual(usesInRefusal('wwwroot/theme.css has no --ib-color-nope.'), undefined);
+
+    withPromo();
+    const titles = async (rel: string, line: number) => {
+      const doc = await vscode.workspace.openTextDocument(file(rel));
+      const end = Date.now() + 20_000;
+      for (;;) {
+        const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, new vscode.Range(line, 10, line, 10), vscode.CodeActionKind.Refactor.value);
+        const mine = (actions ?? []).map((a) => a.title).filter((t) => /Color promo/.test(t));
+        if (mine.length || Date.now() > end) { return mine; }
+        await wait(300);
+      }
+    };
+    assert.deepStrictEqual(await titles('Theme/AppTokens.cs', 8), ['Rename Color promo…', 'Remove Color promo']);
+    assert.deepStrictEqual(await titles('wwwroot/theme.css', 2), ['Rename Color promo…', 'Remove Color promo']);
+  });
+
+  test('izzy renames the color and its uses, and won’t remove it while the app uses it', async function () {
+    if (!has(F.tokenEdit)) { this.skip(); }
+    withPromo();
+    const before = snapshot();
+
+    // Remove while a page uses it: izzy refuses, nothing is written, and the message names the page.
+    answer();
+    await vscode.commands.executeCommand('izzy.removeColor', { name: 'promo', uri: vscode.Uri.file(file(PAGE)) });
+    const refused = await shownMessage(/still uses promo/);
+    assert.match(refused.message, /PromoTest\.razor, line 2/);
+    assert.deepStrictEqual(refused.buttons, ['Open It', 'Rename…']);
+    assert.deepStrictEqual(snapshot(), before);
+
+    // Rename: the variables, the members and the page, reviewed and applied with --expect, then undone.
+    let after: Record<string, string | undefined> = {};
+    answer([/: .*\. Apply\?$/, 'Apply'], [/^(Created|Changed) /, () => { after = snapshot(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.renameColor', { name: 'promo', to: 'sale', uri: vscode.Uri.file(file(PAGE)) });
+    await shownMessage(/^Undid /);
+    assert.ok(izzyRuns.some((a) => a.join(' ').startsWith('rename token promo sale') && a.includes('--expect')), JSON.stringify(izzyRuns));
+    assert.match(after['wwwroot/theme.css'] ?? '', /--ib-color-sale:.*\n.*--ib-color-on-sale:/, shownText());
+    assert.match(after['Theme/AppTokens.cs'] ?? '', /Accent Sale => Accent\.Token\("sale"\)/);
+    assert.match(after[PAGE] ?? '', /Accent="Accent\.Sale"/);
+    assert.deepStrictEqual(snapshot(), before, 'Undo should put the color back.');
+
+    // Remove once nothing uses it.
+    fs.rmSync(file(PAGE));
+    answer([/: .*\. Apply\?$/, 'Apply'], [/^(Created|Changed) /, () => { after = snapshot(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.removeColor', { name: 'promo', uri: vscode.Uri.file(file('Theme/AppTokens.cs')) });
+    await shownMessage(/^Undid /);
+    assert.ok(!/promo/i.test(after['Theme/AppTokens.cs'] ?? '') && !/promo/.test(after['wwwroot/theme.css'] ?? ''), `${JSON.stringify(after)}\n${shownText()}`);
   });
 });

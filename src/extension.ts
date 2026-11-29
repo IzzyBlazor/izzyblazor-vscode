@@ -21,7 +21,7 @@ import { Upgrades } from './upgrade';
 import { Audit } from './audit';
 import { LibraryCheck } from './check';
 import { TokenHelp } from './tokens';
-import { askNewColor, isNewColor, newColorArgs } from './colors';
+import { askColorRename, askNewColor, ColorActions, isNewColor, newColorArgs, openUse, removeColorArgs, renameColorArgs, usesInRefusal } from './colors';
 import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
 import { reportText, runChecks, showSetupCheck } from './doctor';
 import { Preview } from './preview';
@@ -129,7 +129,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }
   });
   // Update IzzyBlazor… (Pro): what the newest release takes, then the update and izzy's renames.
-  const upgrades = new Upgrades(izzy, account, (args, project, label, opts) => dryRunAndReview(args, project, label, opts?.item, opts?.build ?? true));
+  const upgrades = new Upgrades(izzy, account, (args, project, label, opts) => dryRunAndReview(args, project, label, opts));
   context.subscriptions.push(upgrades);
   cmd('izzy.upgrade', (arg?: { project?: ProjectInfo }) => upgrades.open(arg?.project));
   cmd('izzy.upgrade.update', () => upgrades.updateNow());
@@ -153,6 +153,11 @@ export async function activate(context: vscode.ExtensionContext) {
   // The library's CSS variables (izzy describe tokens): completion, hover and warnings in .css and .razor files.
   tokenHelp = new TokenHelp(izzy);
   context.subscriptions.push(tokenHelp);
+  // Rename and Remove on the light bulb where the app's C# or CSS defines one of its own colors.
+  context.subscriptions.push(vscode.languages.registerCodeActionsProvider(
+    [{ scheme: 'file', language: 'csharp' }, { scheme: 'file', pattern: '**/*.{css,scss,less}' }],
+    new ColorActions(async (uri) => { const p = await pickProject({ requireIzzy: true, uri, quiet: true }); return p && tokenHelp!.libraryColors(p); }),
+    { providedCodeActionKinds: ColorActions.kinds }));
   cmd('izzy.check.run', (arg?: { project?: ProjectInfo }) => libraryCheck!.run(arg?.project));
   cmd('izzy.check.fixAll', (root?: string) => libraryCheck!.fixAll(typeof root === 'string' ? root : undefined));
   cmd('izzy.audit', (arg?: { project?: ProjectInfo }) => audit.pick(arg?.project));
@@ -267,6 +272,8 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.newPage', (arg?: unknown) => newPage(arg));
   cmd('izzy.newComponent', (arg?: unknown) => newComponent(arg));
   cmd('izzy.newColor', (arg?: unknown) => newColor(arg));
+  cmd('izzy.renameColor', (arg?: unknown) => renameColor(arg));
+  cmd('izzy.removeColor', (arg?: unknown) => removeColor(arg));
   cmd('izzy.addBlockAsPage', (arg?: unknown) => addBlockAsPage(arg));
   cmd('izzy.init', init);
   cmd('izzy.agent', agentFiles);
@@ -437,8 +444,12 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
   return values && { ...pre, ...values };
 }
 
-/** Dry run → review → apply, again if the files moved under us. Handles the tier exit codes. */
-async function dryRunAndReview(args: string[], project: ProjectInfo, label: string, item?: ListItem, build = true): Promise<ReviewResult | undefined> {
+/**
+ * Dry run → review → apply, again if the files moved under us. Handles the tier exit codes. `refused`: an
+ * error of izzy's preview the caller explains itself (true when it did).
+ */
+async function dryRunAndReview(args: string[], project: ProjectInfo, label: string,
+  { item, build = true, refused }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean> } = {}): Promise<ReviewResult | undefined> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let cs: ChangeSet;
     try {
@@ -447,6 +458,7 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
         (_p, token) => izzy.dryRun(args, project.root.fsPath, token),
       );
     } catch (e) {
+      if (refused && await refused(e)) { return undefined; }
       if (await handleCliError(account, e, item)) { continue; } // signed in; try again
       return undefined;
     }
@@ -492,7 +504,7 @@ async function addItem(item?: ListItem, at?: { file: string; line: number }) {
   ];
   const values = await collect(desc, at ? `Add ${desc.name} at line ${at.line}` : `Add ${desc.name}`, buildArgs, project.root.fsPath);
   if (!values) { return; }
-  await dryRunAndReview(buildArgs(values), project, desc.name, item);
+  await dryRunAndReview(buildArgs(values), project, desc.name, { item });
 }
 
 async function addAtCursor() {
@@ -883,6 +895,61 @@ async function newColor(arg?: unknown) {
   const color = isNewColor(arg) ? arg.color : await askNewColor(await tokenHelp!.libraryColors(project));
   if (!color) { return; }
   await dryRunAndReview(newColorArgs(color, project.csproj.fsPath), project, `the color ${color.name}`);
+}
+
+/** An izzy that can change the app's colors; else says to update it. */
+async function canEditColors(): Promise<boolean> {
+  if (has(F.tokenEdit)) { return true; }
+  const c = await vscode.window.showInformationMessage('This izzy can’t change your app’s colors. Update izzy.', 'Update izzy');
+  if (c) { void vscode.commands.executeCommand('izzy.installCli'); }
+  return false;
+}
+
+/** The color a Rename or Remove is for, from Properties or the light bulb: `{ name, project? | uri?, to? }`. */
+async function colorFrom(arg: unknown): Promise<{ name: string; to?: string; project: ProjectInfo } | undefined> {
+  const a = arg as { name?: unknown; to?: unknown; project?: ProjectInfo; uri?: vscode.Uri } | undefined;
+  if (typeof a?.name !== 'string') {
+    // TODO(cli): hand-off 31 (`list tokens`) gives a list to pick from; until then it starts where a color shows.
+    void vscode.window.showInformationMessage('Pick one of your app’s colors in the Properties view, or put the cursor on it in AppTokens.cs or theme.css and use the light bulb.');
+    return undefined;
+  }
+  const project = a.project ?? await pickProject({ requireIzzy: true, uri: a.uri ?? vscode.window.activeTextEditor?.document.uri });
+  return project && { name: a.name, to: typeof a.to === 'string' ? a.to : undefined, project };
+}
+
+async function renameColor(arg?: unknown) {
+  if (!(await canEditColors())) { return; }
+  const c = await colorFrom(arg);
+  if (!c) { return; }
+  const to = c.to ?? await askColorRename(c.name, await tokenHelp!.libraryColors(c.project));
+  if (!to) { return; }
+  await dryRunAndReview(renameColorArgs(c.name, to, c.project.csproj.fsPath), c.project, `the rename of ${c.name} to ${to}`);
+}
+
+async function removeColor(arg?: unknown) {
+  if (!(await canEditColors())) { return; }
+  const c = await colorFrom(arg);
+  if (!c) { return; }
+  await dryRunAndReview(removeColorArgs(c.name, c.project.csproj.fsPath), c.project, `the removal of ${c.name}`, {
+    // izzy won't remove a color the app still uses, and names where.
+    refused: async (e) => {
+      const uses = e instanceof CliError ? usesInRefusal(e.message) : undefined;
+      if (!uses) { return false; }
+      const where = uses.length === 1 ? ` (${uses[0].path}, line ${uses[0].line})` : uses.length ? ` in ${uses.length} places` : '';
+      const open = uses.length === 1 ? 'Open It' : uses.length ? 'Show Them' : undefined;
+      const choice = await vscode.window.showWarningMessage(
+        `Your app still uses ${c.name}${where}, so it wasn’t removed. Change those first, or rename the color.`,
+        ...(open ? [open] : []), 'Rename…');
+      if (choice === 'Rename…') { void vscode.commands.executeCommand('izzy.renameColor', { name: c.name, project: c.project }); }
+      else if (choice === 'Open It') { await openUse(c.project.root.fsPath, uses[0]); }
+      else if (choice === 'Show Them') {
+        const pick = await vscode.window.showQuickPick(uses.map((u) => ({ label: u.path, description: `line ${u.line}`, u })),
+          { title: `Where your app uses ${c.name}` });
+        if (pick) { await openUse(c.project.root.fsPath, pick.u); }
+      }
+      return true;
+    },
+  });
 }
 
 async function newComponent(arg?: unknown) {
