@@ -41,6 +41,24 @@ const PARAMS: { name: string; group: string }[] = [
   { name: 'HeadingWeight', group: 'Type' },
 ];
 
+/**
+ * One short line under a setting, in the page's own words. izzy's description is IzzyTheme's API documentation
+ * (BrandPalette, ThemeScope): it's the label's tooltip instead. Settings without a line need none.
+ */
+const HINTS: Record<string, string> = {
+  Brand: 'Buttons, links and selection.',
+  Gray: 'The page, surfaces, borders and muted text.',
+};
+/** What each preset is, from the library's own docs for ThemePreset. TODO(cli): enum descriptions in describe's schema. */
+const PRESET_HINTS: Record<string, string> = {
+  Standard: '36px controls, medium radius, light shadows. Blue on Neutral.',
+  Compact: 'For dense data and admin: 32px controls, small radius, borders only. Indigo on Slate.',
+  Soft: 'For consumer apps: 40px controls, roomy, large radius. Teal on Neutral.',
+  Editorial: 'For reading and docs: Newsreader headings, large radius. Ink on Stone.',
+};
+/** Radius choices drawn with their corner. */
+const CORNERS: Record<string, string> = { None: '0', Sm: '2px', Md: '4px', Lg: '7px', Full: '999px' };
+
 /** IzzyTheme's settings as documented: the base that izzy's own description is laid over, and the fallback when it can't be read. */
 const FALLBACK: Record<string, SettingSchema> = {
   Preset: { type: 'string', title: 'Preset', 'x-kind': 'enum', 'x-type': 'ThemePreset', enum: ['Standard', 'Compact', 'Soft', 'Editorial'], default: 'Standard',
@@ -666,6 +684,7 @@ export class ThemeEditor implements vscode.Disposable {
       const p = this.schemas[name];
       if (!p) { continue; }
       if (g !== group) { parts.push(`<h2>${esc(g)}</h2>`); group = g; }
+      const def = fallbackOf(p);
       const raw = values[name];
       const set = raw !== undefined;
       const expression = set && raw.startsWith('@');
@@ -679,13 +698,13 @@ export class ThemeEditor implements vscode.Disposable {
       } else if (name === 'Brand' || name === 'Gray') {
         const names = name === 'Brand' ? BRANDS : GRAYS;
         const hex = /^#[0-9a-f]{3,8}$/i.test(shown) ? shown : '';
+        // Dots, named on hover (Radix's ThemePanel): the picked one's name shows beside the label.
         const swatches = names.map((n) => {
           const on = shown.toLowerCase() === n;
-          return `<button class="sw${on ? ' on' : ''}" data-name="${name}" data-value="${n}" aria-pressed="${on}" title="${esc(n)}"${dis}><span class="dot" data-probe="${name === 'Brand' ? 'data-ib-brand' : 'data-ib-gray'}:${n}" style="background:${SWATCH_GUESS[`${name === 'Brand' ? 'data-ib-brand' : 'data-ib-gray'}:${n}`] ?? ''}"></span><span>${esc(n)}</span></button>`;
+          return `<button class="sw${on ? ' on' : ''}" data-name="${name}" data-value="${n}" aria-pressed="${on}" title="${esc(n)}" aria-label="${esc(n)}"${dis}><span class="dot" data-probe="${name === 'Brand' ? 'data-ib-brand' : 'data-ib-gray'}:${n}" style="background:${SWATCH_GUESS[`${name === 'Brand' ? 'data-ib-brand' : 'data-ib-gray'}:${n}`] ?? ''}"></span></button>`;
         }).join('');
-        const def = fallbackOf(p);
         control = `<div class="swatches" role="group" aria-label="${esc(label)}">
-  <button class="sw${!set ? ' on' : ''}" data-reset="${name}" aria-pressed="${!set}" title="The preset's ${name === 'Brand' ? 'brand color' : 'grays'}"${dis}><span class="dot def"></span><span>Default${def ? ` (${esc(def)})` : ''}</span></button>${swatches}
+  <button class="sw${!set ? ' on' : ''}" data-reset="${name}" aria-pressed="${!set}" title="The preset's ${name === 'Brand' ? 'brand color' : 'grays'}${def ? ` (${esc(def)})` : ''}" aria-label="Default"${dis}><span class="dot def"></span></button>${swatches}
 </div>
 <div class="custom">
   <input type="color" class="picker" data-name="${name}" value="${esc(hex.length === 7 ? hex : name === 'Brand' ? '#2563eb' : '#f4f4f5')}" aria-label="Pick a custom ${name === 'Brand' ? 'brand color' : 'gray'}"${dis}>
@@ -694,26 +713,34 @@ export class ThemeEditor implements vscode.Disposable {
       } else if ((FONT_FIELDS as string[]).includes(name)) {
         control = this.fontControl(name as FontField, shown, label, p, dis, esc);
       } else if (name === 'HeadingWeight' && p['x-kind'] !== 'enum') {
-        const def = fallbackOf(p);
         const cur = shown ? (/^\d+$/.test(shown) ? shown : WEIGHTS[shown.toLowerCase()] ?? shown) : '';
         const known = HEADING_WEIGHTS.some(([v]) => v === cur);
         const opts = [`<vscode-option value=""${!set ? ' selected' : ''}>Default${def ? ` (${esc(def)})` : ''}</vscode-option>`,
           ...HEADING_WEIGHTS.map(([v, n]) => `<vscode-option value="${v}"${cur === v ? ' selected' : ''}>${v} ${n}</vscode-option>`),
           ...(cur && !known ? [`<vscode-option value="${esc(cur)}" selected>${esc(cur)}</vscode-option>`] : [])].join('');
         control = `<vscode-single-select data-name="${name}" aria-label="${esc(label)}"${dis}>${opts}</vscode-single-select>`;
+      } else if (p['x-kind'] === 'enum' && p.enum?.length && p.enum.length <= 5) {
+        // A few choices: a switch showing them all. Unset, the default's is marked lighter, and Reset is hidden.
+        const choices = p.enum.filter((o) => o !== 'Inverse' || shown === o);
+        const segs = choices.map((o) => {
+          const on = set && shown === o, isDef = !set && def === o;
+          const corner = name === 'Radius' && CORNERS[o] ? `<span class="corner" style="border-radius:${CORNERS[o]}" aria-hidden="true"></span>` : '';
+          return `<button type="button" class="seg${isDef ? ' def' : ''}" data-set="${esc(name)}" data-value="${esc(o)}" aria-pressed="${on}" title="${esc(isDef ? `${o} (the default)` : o)}"${dis}>${corner}${esc(o)}</button>`;
+        }).join('');
+        control = `<span class="segs" role="group" aria-label="${esc(label)}">${segs}</span>`;
       } else if (p['x-kind'] === 'enum' && p.enum?.length) {
-        const def = fallbackOf(p);
         const opts = [`<vscode-option value=""${!set ? ' selected' : ''}>Default${def ? ` (${esc(def)})` : ''}</vscode-option>`,
           ...p.enum.map((o) => `<vscode-option value="${esc(o)}"${shown === o ? ' selected' : ''}>${esc(o)}</vscode-option>`)].join('');
         control = `<vscode-single-select data-name="${name}" aria-label="${esc(label)}"${dis}>${opts}</vscode-single-select>`;
       } else {
-        const def = fallbackOf(p);
         control = `<vscode-textfield data-name="${name}" value="${esc(shown)}" placeholder="${esc(def || 'Default')}" aria-label="${esc(label)}"${dis}></vscode-textfield>`;
       }
       const picker = (FONT_FIELDS as string[]).includes(name) && !expression;
-      const about = name === 'HeadingWeight' && p['x-kind'] !== 'enum' ? 'How bold headings are.' : p.description;
-      const desc = picker ? '' : about ? `<div class="desc">${esc(about)}</div>` : '';
-      parts.push(`<div class="row${set ? ' set' : ''}"><div class="lab"><span>${esc(label)}</span>${reset}</div>${control}${desc}</div>`);
+      const hint = name === 'Preset' ? PRESET_HINTS[shown || def] : HINTS[name];
+      const desc = picker || !hint ? '' : `<div class="desc">${esc(hint)}</div>`;
+      // The picked color's name beside the label (the dots are named only on hover).
+      const now = (name === 'Brand' || name === 'Gray') && !expression ? `<span class="now">${esc(shown || (def ? `Default (${def})` : 'Default'))}</span>` : '';
+      parts.push(`<div class="row${set ? ' set' : ''}"><div class="lab"><span title="${esc(p.description ?? '')}">${esc(label)}</span>${now}${reset}</div>${control}${desc}</div>`);
     }
     return parts.join('\n');
   }
@@ -723,7 +750,6 @@ export class ThemeEditor implements vscode.Disposable {
     const parsed = parseStack(shown, name);
     const font = parsed?.font ?? splitStack(shown)[0] ?? '';
     const fb = parsed?.fallback ?? (name === 'MonoFont' ? 'mono' : 'sans');
-    const what = name === 'BodyFont' ? 'body text' : name === 'HeadingFont' ? 'headings' : 'code';
     const def = p['x-default'] ?? (p.default !== undefined ? String(p.default) : '');
     const fbs = (['sans', 'serif', 'mono'] as const).map((f) => `<button type="button" class="view" data-fb="${f}" aria-pressed="${f === fb}"${font ? '' : ' disabled'}${dis}>${f === 'sans' ? 'Sans' : f === 'serif' ? 'Serif' : 'Mono'}</button>`).join('');
     let note = '';
@@ -742,12 +768,12 @@ export class ThemeEditor implements vscode.Disposable {
   <div class="combo"><input class="fin" data-font="${name}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="lb-${name}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" value="${esc(font)}" placeholder="${esc(def ? `Default (${def})` : 'Default')}"${dis}>
   <span class="codicon codicon-chevron-down caret" aria-hidden="true"></span>
   <ul class="lb" id="lb-${name}" role="listbox" aria-label="${esc(label)} suggestions" hidden></ul></div>
-  <div class="fbrow"><span class="muted">Fallback</span><span class="views" role="group" aria-label="${esc(label)} fallback">${fbs}</span><button type="button" class="link" data-fontmode="text">Edit as text</button></div>
-  ${note}<div class="desc">The font for ${what}. The fallback shows wherever it isn\u2019t available.</div>
+  <div class="fbrow"><span class="muted" title="What shows wherever the font isn\u2019t available">Fallback</span><span class="views" role="group" aria-label="${esc(label)} fallback">${fbs}</span><button type="button" class="link" data-fontmode="text">Edit as text</button></div>
+  ${note}
 </div>`;
     const text = `<div class="fonttext"${parsed ? ' hidden' : ''}>
   <vscode-textfield data-name="${name}" value="${esc(shown)}" placeholder="${esc(def || 'Default')}" aria-label="${esc(label)} (CSS font list)"${dis}></vscode-textfield>
-  <div class="desc">${esc(p.description ?? 'A CSS font list.')} <button type="button" class="link" data-fontmode="pick">Use the font picker</button>${parsed ? '' : ' (it replaces this list once you pick a font)'}</div>
+  <div class="desc">A CSS font list. <button type="button" class="link" data-fontmode="pick">Use the font picker</button></div>
 </div>`;
     return `<div class="fontfield" data-field="${name}">${pick}${text}</div>`;
   }
@@ -800,7 +826,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   body { margin: 0; padding: 0; }
   /* Two columns that scroll on their own, so the sample stays in view while you go down the settings. */
   html, body { height: 100%; }
-  .page { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; height: calc(100vh - var(--tabs-top, 36px)); }
+  .page { display: grid; grid-template-columns: minmax(320px, 400px) 1fr; height: calc(100vh - var(--tabs-top, 36px)); }
   /* The Appearance page's tabs: Theme fills the height under them; Colors and Icons scroll as pages. */
   #tabs { display: block; }
   vscode-tab-panel { padding: 0; }
@@ -818,7 +844,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); margin: 18px 0 6px; }
   h3 { font-size: 1em; font-weight: 600; margin: 18px 0 6px; }
   .row { margin: 0 0 12px; }
-  .row.set .lab span::after { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--vscode-textLink-foreground); margin-left: 6px; vertical-align: middle; }
+  .row.set .lab > span:first-child::after { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--vscode-textLink-foreground); margin-left: 6px; vertical-align: middle; }
   .lab { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-weight: 600; min-height: 22px; }
   .reset { margin-left: auto; }
   .desc { color: var(--vscode-descriptionForeground); font-size: .92em; margin-top: 4px; line-height: 1.4; }
@@ -841,9 +867,26 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   .fbrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
   .fbrow .link { margin-left: auto; }
   .view:disabled { opacity: .5; cursor: default; }
-  .swatches { display: flex; flex-wrap: wrap; gap: 4px; }
-  .sw { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; border-radius: 12px; border: 1px solid var(--vscode-widget-border, #8884);
+  .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sw { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid transparent;
         background: transparent; color: var(--vscode-foreground); font: inherit; cursor: pointer; }
+  .sw .dot { width: 20px; height: 20px; }
+  .lab .now { color: var(--vscode-descriptionForeground); font-weight: normal; }
+  /* A switch of a few choices (Preset, Color scheme, Radius, Density): VS Code's segmented look. */
+  .segs { display: flex; border: 1px solid var(--vscode-widget-border, #8886); border-radius: 4px; overflow: hidden; }
+  .seg { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: inherit; background: transparent;
+         color: var(--vscode-foreground); border: 0; border-left: 1px solid var(--vscode-widget-border, #8884); padding: 4px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seg:first-child { border-left: 0; }
+  .seg:hover { background: var(--vscode-list-hoverBackground); }
+  .seg[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+  .seg.def { box-shadow: inset 0 -2px 0 var(--vscode-focusBorder); }
+  .seg:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  .seg[disabled] { opacity: .5; cursor: default; }
+  .corner { width: 10px; height: 10px; border: 1.5px solid currentColor; border-right: 0; border-bottom: 0; flex: none; }
+  /* One scheme at a time, at a realistic width, centered in the column. */
+  .shots.single, #contrast, .look > header, .look > .lookNote, #nosrc { max-width: 1200px; margin-left: auto; margin-right: auto; }
+  #contrast summary { cursor: pointer; padding: 6px 0; }
+  #contrast summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
   .sw:hover { background: var(--vscode-list-hoverBackground); }
   .sw.on { border-color: var(--vscode-focusBorder); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
   .sw:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
@@ -903,14 +946,13 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     <div class="foot"><button class="link" data-msg="docs">Theming docs</button><button class="link" data-msg="feedback">Feedback</button></div>
   </section>
   <section class="look" aria-label="Your app">
-    <header><h1 id="lookTitle">Sample</h1><span class="tools"><span class="views" role="group" aria-label="Show"><button type="button" class="view" data-view="sample" aria-pressed="true">Sample</button><button type="button" class="view" data-view="app" aria-pressed="false">Your app</button></span><span class="views" role="group" aria-label="Color scheme"><button type="button" class="view scheme" data-scheme="light" aria-pressed="false">Light</button><button type="button" class="view scheme" data-scheme="dark" aria-pressed="false">Dark</button><button type="button" class="view scheme" data-scheme="both" aria-pressed="false">Both</button></span></span></header>
+    <header><h1 id="lookTitle">Sample</h1><span class="tools"><span class="views" role="group" aria-label="Show"><button type="button" class="view" data-view="sample" aria-pressed="true">Sample</button><button type="button" class="view" data-view="app" aria-pressed="false">Your app</button></span><span class="views" role="group" aria-label="Color scheme"><button type="button" class="view scheme" data-scheme="light" aria-pressed="false">Light</button><button type="button" class="view scheme" data-scheme="dark" aria-pressed="false">Dark</button></span></span></header>
     <p id="lookNote" class="muted lookNote"></p>
     <div id="nosrc" class="msg" hidden></div>
     <div id="shots" class="shots" hidden>
       <div class="shot"><div class="cap"><vscode-icon name="color-mode"></vscode-icon>Light</div><div class="frame"><iframe data-scheme="light" title="Your app in light mode" tabindex="-1"></iframe></div></div>
       <div class="shot"><div class="cap"><vscode-icon name="color-mode"></vscode-icon>Dark</div><div class="frame"><iframe data-scheme="dark" title="Your app in dark mode" tabindex="-1"></iframe></div></div>
     </div>
-    <h3>Contrast</h3>
     <div id="contrast" class="muted">Contrast is checked on the theme's real colors, in light and dark, once they show above.</div>
   </section>
 </div>
@@ -941,7 +983,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   // Light, Dark or Both. One scheme fills the column at up to full size; Both shows them side by side.
   // The scheme shown: the one the person picked (kept), else a default that follows the tag and the room there is.
   const lookEl = document.querySelector('.look');
-  let chosen = (() => { try { return (vscode.getState() || {}).chosenScheme || ''; } catch { return ''; } })();
+  let chosen = (() => { try { const c = (vscode.getState() || {}).chosenScheme || ''; return c === 'both' ? '' : c; } catch { return ''; } })();
   let scheme = '';
   const showScheme = (s) => {
     scheme = s;
@@ -955,23 +997,17 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     try { vscode.setState(Object.assign({}, vscode.getState() || {}, { chosenScheme: s })); } catch {}
     showScheme(s);
   };
-  // The default: the tag's own scheme when it sets one (that's what people see); for an app that follows the
-  // device, Both when the two fit side by side at full size (768 each, VS Code's zoom undone), else VS Code's.
+  // The default: the tag's own scheme when it sets one (that's what people see), else VS Code's. One at a time:
+  // side by side, each was too narrow to judge (Israel, Nov 29).
   const autoScheme = () => {
     const cs = String(values.ColorScheme || '').toLowerCase();
     if (cs === 'light' || cs === 'dark') return cs;
-    const half = (lookEl.clientWidth - 32 - 12) / 2;
-    if (window.innerWidth > 1100 && half * zoom() >= 768) return 'both';
     return document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light') ? 'light' : 'dark';
   };
   const autoPick = () => { if (chosen) return; const s = autoScheme(); if (s !== scheme) showScheme(s); };
   new ResizeObserver(() => autoPick()).observe(lookEl);
   // Room for the Contrast heading and its table (an estimate until the table is drawn); warnings can scroll.
-  const contrastRoom = () => {
-    const h3 = document.querySelector('.look > h3'), table = document.querySelector('#contrast table');
-    const head = h3 ? h3.offsetHeight + 28 : 48;
-    return head + (table ? table.offsetHeight : 32 + PAIRS.length * 28) + 16;
-  };
+  const contrastRoom = () => { const c = document.getElementById('contrast'); return (c ? c.offsetHeight : 40) + 24; };
   // VS Code's zoom (Ctrl+=), which the frames would otherwise get too: devicePixelRatio over the display scaling
   // (from the extension on Windows), else the window.zoomLevel setting. Snapped to VS Code's steps (1.2^n), and
   // left alone when it doesn't fit one, so an odd display scaling isn't mistaken for zoom.
@@ -1057,6 +1093,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   };
 
   // ---- Contrast table ----
+  let contrastOpen = false;
+  document.addEventListener('toggle', (e) => { if (e.target.id === 'contrastDetails') { contrastOpen = e.target.open; fit(); } }, true);
   const fmt = (r) => r.toFixed(r < 10 ? 1 : 0) + ':1';
   const sw = (c) => '<i style="background:rgb(' + c.join(',') + ')"></i>';
   const renderContrast = () => {
@@ -1089,8 +1127,11 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       tips += tip + '</div></div>';
     }
     box.className = '';
-    box.innerHTML = '<table><thead><tr><th>Check</th><th>Light</th><th>Dark</th></tr></thead><tbody>' + rows + '</tbody></table>' + tips +
-      (fails.length ? '' : '<p class="muted">Every check passes WCAG AA in both schemes.</p>');
+    const checks = PAIRS.length;
+    const line = fails.length
+      ? '<span class="fail">\u2717</span> Contrast: ' + new Set(fails.map((x) => x.p.id)).size + ' of ' + checks + ' checks fall short of WCAG AA'
+      : '<span class="pass">\u2713</span> Contrast: all ' + checks + ' checks pass WCAG AA in light and dark';
+    box.innerHTML = '<details id="contrastDetails"' + (contrastOpen ? ' open' : '') + '><summary>' + line + '</summary><table><thead><tr><th>Check</th><th>Light</th><th>Dark</th></tr></thead><tbody>' + rows + '</tbody></table></details>' + tips;
     fit();
   };
 
@@ -1285,7 +1326,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   // Under the title: what the sample is.
   const note = () => {
     const el = document.getElementById('lookNote');
-    el.textContent = view === 'sample' ? 'IzzyBlazor\u2019s own components with your theme, as your app will draw them. Your app shows your pages.' : '';
+    el.textContent = view === 'sample' ? 'IzzyBlazor\u2019s components in your theme. Your app shows your own pages.' : '';
   };
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('.view');

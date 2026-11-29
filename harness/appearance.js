@@ -6,6 +6,8 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const repo = process.argv[2], tokensFile = process.argv[3], port = Number(process.argv[4] || 5123);
+// Optional: IZZY_THEME_JSON=<izzy describe component IzzyTheme --json> fills the Theme tab's settings column.
+const themeFile = process.env.IZZY_THEME_JSON;
 const uri = (p) => ({ fsPath: p, toString: () => '/vendor/' + path.basename(p) });
 const stub = new Proxy({}, { get: (t, k) => {
   if (k === 'workspace') return { onDidChangeTextDocument: () => ({ dispose() {} }), getConfiguration: () => ({ get: () => undefined }) };
@@ -44,7 +46,16 @@ const boot = `<style>html{${vars}} body{background:var(--vscode-editor-backgroun
 <script>window.acquireVsCodeApi=()=>({postMessage:(m)=>console.log('post',JSON.stringify(m)),getState:()=>({tab:1}),setState:()=>{}});</script>`;
 html = html.replace('<head>', '<head>' + boot).replace('<body>', '<body class="vscode-dark">');
 const data = { type: 'colors', own, groups, library, canEdit: true };
-const after = `<script>setTimeout(()=>{window.postMessage(${JSON.stringify(data)},'*');setTimeout(()=>{libColors=${JSON.stringify(lib)};renderLibrary();},200);},500);</script>`;
+let controls = '';
+if (themeFile) {
+  const tt = fs.readFileSync(themeFile, 'utf8');
+  const desc = JSON.parse(tt.slice(tt.indexOf('{')));
+  const ed2 = Object.create(ThemeEditor.prototype);
+  ed2.schemas = desc.parameters.properties; ed2.appFonts = { families: [], googleHrefs: [] };
+  const values = { Brand: 'violet' };
+  controls = JSON.stringify({ type: 'controls', html: ed2.controlsHtml({}, values, true), values, file: 'Components/App.razor', live: { attrs: {}, vars: {} }, links: [], fonts: {}, swatches: {} });
+}
+const after = `<script>setTimeout(()=>{${controls ? 'window.postMessage(' + controls + ",'*');window.postMessage({type:'src',view:'sample',canSample:true,src:'/frame?page=1'},'*');" : ''}window.postMessage(${JSON.stringify(data)},'*');setTimeout(()=>{libColors=${JSON.stringify(lib)};renderLibrary();},200);},500);</script>`;
 html = html.replace('</body>', after + '</body>');
 http.createServer((req, res) => {
   if (req.url.startsWith('/vendor/')) {
@@ -53,5 +64,6 @@ http.createServer((req, res) => {
     fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { 'content-type': type }); res.end(b); } });
     return;
   }
+  if (req.url.startsWith('/frame')) { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<body style="margin:0;font:16px sans-serif;background:repeating-linear-gradient(90deg,#eee 0 99px,#ccc 99px 100px)"><h1 style="margin:24px">Sample stand-in: a line every 100px</h1></body>'); return; }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(html);
 }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port + '/'));
