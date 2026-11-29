@@ -144,7 +144,10 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.audit.openTasks', () => audit.openReport('tasks.md'));
   cmd('izzy.audit.openPageFile', (node) => audit.openPageFile(node));
   cmd('izzy.audit.copySelector', (node) => audit.copySelector(node));
-  cmd('izzy.audit.showFinding', (key: string, element?: string) => audit.showFinding(key, element));
+  cmd('izzy.audit.signIn', (page?: string, how?: 'window' | 'sample') => audit.signIn(typeof page === 'string' ? page : undefined, how === 'sample' ? 'sample' : 'window'));
+  cmd('izzy.audit.signInSample', () => audit.signIn(undefined, 'sample'));
+  cmd('izzy.audit.signOut', () => audit.signOut());
+  cmd('izzy.audit.showFinding',(key: string, element?: string) => audit.showFinding(key, element));
 
   const componentData = new ComponentData(izzy);
   const inspector = new Inspector(izzy, account, componentData);

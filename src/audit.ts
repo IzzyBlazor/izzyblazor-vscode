@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
+import { F, has } from './capabilities';
 import { CliError, Izzy, jsonIn } from './cli';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
@@ -26,10 +27,23 @@ export interface AuditIncomplete { id: string; help?: string; count?: number; re
 export interface AuditPage {
   url: string; width?: number; scheme?: string; title?: string; status?: number; error?: string;
   violations?: AuditViolation[]; incomplete?: AuditIncomplete[];
+  /** Where the load ended (a sign-in page, for one that needs sign-in). */
+  landed?: string;
+  /** The page led to a sign-in page, so it wasn't checked (`audit.sign-in-required`). */
+  signInRequired?: boolean;
+  /** The account izzy signed in with can't open the page, so it wasn't checked. */
+  accessDenied?: boolean;
+  signInCommand?: string;
 }
+/** How the run was signed in: `as` is null after --sign-in (a window), a name with --sign-in sample. */
+export interface AuditSignIn { as?: string | null; at?: string; kept?: boolean; }
 export interface AuditResult {
   version?: string; at?: string; widths?: number[]; schemes?: string[]; pages?: AuditPage[];
   landed?: unknown;
+  signIn?: AuditSignIn;
+  /** The command izzy suggests for signing in: `izzy audit /deals --run --sign-in sample` when the app has a sample user. */
+  signInCommand?: string;
+  warnings?: string[];
   baseline?: { file?: string; at?: string; new?: unknown; fixed?: unknown };
   /** With --out: the folder the report files went to, and their paths. */
   written?: { folder?: string; files?: string[] };
@@ -119,6 +133,10 @@ export interface PageGroup {
   findings: Finding[];
   manual: ManualCheck[];
   route?: Route;
+  /** Not checked: the page needs sign-in, or the signed-in account can't open it. With izzy's sentence. */
+  blocked?: { why: 'signIn' | 'denied'; error?: string; landed?: string };
+  /** Audited signed in: as whom (empty when izzy doesn't know, after signing in in a window). */
+  signedInAs?: string;
 }
 export interface Fixed { pagePath: string; label: string; }
 
@@ -160,9 +178,15 @@ export function groupPages(result: AuditResult, routes: Route[], at: string): Pa
       groups.set(p, g);
     }
     g.title ??= page.title;
+    if (result.signIn) { g.signedInAs = result.signIn.as ?? ''; }
     const where = variantLabel(page);
     if (where && !g.variants.includes(where)) { g.variants.push(where); }
-    if (page.error || (page.status ?? 200) >= 400) {
+    if (page.signInRequired || page.accessDenied) {
+      // Not checked: the sign-in page (or the access-denied one) isn't this page, so its findings aren't either.
+      if (!g.blocked || (page.accessDenied && g.blocked.why === 'signIn')) {
+        g.blocked = { why: page.accessDenied ? 'denied' : 'signIn', error: page.error, landed: page.landed };
+      }
+    } else if (page.error || (page.status ?? 200) >= 400) {
       g.failed.push(`${where}: ${page.error ?? `the page answered ${page.status}`}`);
     }
     for (const v of page.violations ?? []) {
@@ -225,11 +249,16 @@ type Node =
   | { type: 'finding'; finding: Finding; page: PageGroup }
   | { type: 'element'; element: Element; finding: Finding; page: PageGroup }
   | { type: 'failed'; text: string }
+  | { type: 'blocked'; page: PageGroup }
+  | { type: 'action'; action: SignInAction; page: PageGroup }
   | { type: 'manual'; page: PageGroup }
   | { type: 'manualRule'; check: ManualCheck }
   | { type: 'manualNode'; node: AuditNode }
   | { type: 'fixedGroup'; fixed: Fixed[] }
   | { type: 'fixed'; fixed: Fixed };
+
+/** What can be done about a page that wasn't checked: sign in in a window, as the sample user, or sign out. */
+type SignInAction = 'window' | 'sample' | 'signOut';
 
 const IMPACT_ICON: Record<string, [string, string]> = {
   critical: ['error', 'problemsErrorIcon.foreground'],
@@ -237,6 +266,12 @@ const IMPACT_ICON: Record<string, [string, string]> = {
   moderate: ['info', 'problemsInfoIcon.foreground'],
   minor: ['circle-small', 'descriptionForeground'],
 };
+
+function actionLabel(action: SignInAction, page?: PageGroup): string {
+  return action === 'sample' ? 'Sign In as the Sample User'
+    : action === 'signOut' ? 'Sign Out'
+      : page?.blocked?.why === 'denied' ? 'Sign In as Someone Else…' : 'Sign In…';
+}
 
 function plural(n: number, one: string, many = one + 's') { return `${n} ${n === 1 ? one : many}`; }
 
@@ -262,6 +297,9 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
     }
     switch (node.type) {
       case 'page': {
+        if (node.page.blocked) {
+          return [{ type: 'blocked', page: node.page }, ...a.signInActions(node.page).map((action) => ({ type: 'action' as const, action, page: node.page }))];
+        }
         const out: Node[] = node.page.failed.map((text) => ({ type: 'failed' as const, text }));
         out.push(...node.page.findings.map((finding) => ({ type: 'finding' as const, finding, page: node.page })));
         if (node.page.manual.length) { out.push({ type: 'manual', page: node.page }); }
@@ -286,17 +324,20 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
       case 'page': {
         const p = node.page;
         const n = p.findings.length;
-        const item = new vscode.TreeItem(p.path, n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 ? C.Expanded : C.Collapsed) : C.None);
+        const item = new vscode.TreeItem(p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 ? C.Expanded : C.Collapsed) : C.None);
         item.description = [
-          p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems found',
-          p.title && p.title !== p.path ? p.title : undefined,
+          p.blocked?.why === 'signIn' ? 'needs sign-in' : p.blocked ? 'the account can’t open it' : p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems found',
+          p.signedInAs !== undefined && !p.blocked ? 'signed in' : undefined,
+          p.title && p.title !== p.path && !p.blocked ? p.title : undefined,
         ].filter(Boolean).join(' · ');
-        item.iconPath = new vscode.ThemeIcon(p.failed.length ? 'warning' : n ? 'browser' : 'pass',
-          p.failed.length ? new vscode.ThemeColor('problemsWarningIcon.foreground') : n ? undefined : new vscode.ThemeColor('testing.iconPassed'));
+        item.iconPath = p.blocked ? new vscode.ThemeIcon('lock', new vscode.ThemeColor('problemsWarningIcon.foreground'))
+          : new vscode.ThemeIcon(p.failed.length ? 'warning' : n ? 'browser' : 'pass',
+            p.failed.length ? new vscode.ThemeColor('problemsWarningIcon.foreground') : n ? undefined : new vscode.ThemeColor('testing.iconPassed'));
         const tip = new vscode.MarkdownString();
         tip.appendMarkdown(`**${p.path}**${p.title ? ` · ${p.title}` : ''}\n\n`);
         tip.appendMarkdown(p.route ? `File: \`${vscode.workspace.asRelativePath(p.route.uri)}\`\n\n` : 'No .razor file in this app has a route for this address.\n\n');
-        tip.appendMarkdown(`Audited ${new Date(p.at).toLocaleString()}`);
+        tip.appendMarkdown(`${p.blocked ? 'Not checked' : 'Audited'} ${new Date(p.at).toLocaleString()}`);
+        if (p.signedInAs !== undefined && !p.blocked) { tip.appendMarkdown(p.signedInAs ? `, signed in as ${p.signedInAs}` : ', signed in'); }
         item.tooltip = tip;
         item.contextValue = p.route ? 'auditPage:file' : 'auditPage';
         return item;
@@ -331,7 +372,26 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
       case 'failed': {
         const item = new vscode.TreeItem(node.text, C.None);
         item.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground'));
-        item.tooltip = `${node.text}\n\nIf the page needs sign-in, the audit may have checked the sign-in page instead.`;
+        item.tooltip = node.text;
+        return item;
+      }
+      case 'blocked': {
+        const b = node.page.blocked!;
+        const item = new vscode.TreeItem(b.why === 'signIn' ? 'This page needs sign-in, so it wasn’t checked' : 'The account can’t open this page, so it wasn’t checked', C.None);
+        item.iconPath = new vscode.ThemeIcon('info');
+        item.tooltip = [b.error, b.landed ? `It ended at ${b.landed}.` : undefined].filter(Boolean).join('\n\n') || undefined;
+        return item;
+      }
+      case 'action': {
+        const label = actionLabel(node.action, node.page);
+        const item = new vscode.TreeItem(label, C.None);
+        item.iconPath = new vscode.ThemeIcon(node.action === 'signOut' ? 'sign-out' : node.action === 'sample' ? 'person' : 'sign-in');
+        item.tooltip = node.action === 'window' ? 'Opens a window on your app. Sign in there as you usually do: the window closes by itself and the page is checked. The sign-in is kept for later audits of this app.'
+          : node.action === 'sample' ? 'Signs in as the app kit’s sample user, with no window, and checks the page.'
+            : 'Forgets the sign-in kept for audits of this app.';
+        item.command = node.action === 'signOut'
+          ? { command: 'izzy.audit.signOut', title: label }
+          : { command: 'izzy.audit.signIn', title: label, arguments: [node.page.path, node.action] };
         return item;
       }
       case 'manual': {
@@ -395,6 +455,8 @@ export class Audit implements vscode.Disposable {
   private scopes: Record<string, string> = {};
   private routes = new Map<string, Route[]>();
   private lastRun: { project: ProjectInfo; paths: string[]; site: boolean } | undefined;
+  /** The app has a sample user izzy can sign in as (its kit names one), and a sign-in is kept for its audits. */
+  private signInState = { sample: false, kept: false };
   private readonly tree = new AuditTree(this);
   private readonly view: vscode.TreeView<Node>;
   private readonly diagnostics = vscode.languages.createDiagnosticCollection('izzy-audit');
@@ -556,6 +618,57 @@ export class Audit implements vscode.Disposable {
     await this.start(project, [address], false);
   }
 
+  // ---- Signing in, for pages that need it
+
+  /** What the view offers under a page that wasn't checked. */
+  signInActions(page: PageGroup): SignInAction[] {
+    if (!has(F.signIn) || !page.blocked) { return []; }
+    if (page.blocked.why === 'denied') { return this.signInState.kept ? ['window', 'signOut'] : ['window']; }
+    return this.signInState.sample ? ['sample', 'window'] : ['window'];
+  }
+
+  /**
+   * Whether the app's kit has a sample user (izzy's suggested command says `--sign-in sample`, or
+   * `.izzy/items.json` names the CRM kit), and whether izzy keeps a sign-in for it (`.izzy/sign-in.json`).
+   */
+  private async refreshSignIn(project: ProjectInfo, result?: AuditResult) {
+    const commands = [result?.signInCommand, ...(result?.pages ?? []).map((p) => p.signInCommand)].filter(Boolean) as string[];
+    let sample = commands.some((c) => /--sign-in\s+sample\b/.test(c));
+    if (!sample) {
+      try {
+        const items = JSON.parse((await readText(vscode.Uri.joinPath(project.root, '.izzy', 'items.json'))).replace(/^﻿/, '')) as { items?: { id?: string }[] };
+        sample = (items.items ?? []).some((i) => i.id === 'crm');
+      } catch { /* no record of items */ }
+    }
+    const kept = await vscode.workspace.fs.stat(vscode.Uri.joinPath(project.root, '.izzy', 'sign-in.json')).then(() => true, () => false);
+    this.signInState = { sample, kept };
+    void vscode.commands.executeCommand('setContext', 'izzy.audit.signedIn', kept);
+    this.tree.refresh();
+  }
+
+  /** Sign In… / Sign In as the Sample User: audits the page again, signed in. With no page, the last run's. */
+  async signIn(pagePath?: string, how: 'window' | 'sample' = 'window') {
+    const project = this.project ?? (await pickProject({ requireIzzy: true }));
+    if (!project) { return; }
+    const paths = pagePath ? [pagePath] : this.lastRun?.paths ?? this.pages.filter((p) => p.blocked).map((p) => p.path);
+    if (!paths.length) { return this.pick(project); }
+    await this.start(project, paths, !pagePath && !!this.lastRun?.site, how);
+  }
+
+  /** Sign Out: izzy forgets the sign-in it keeps for this app's audits. */
+  async signOut() {
+    const project = this.project ?? (await pickProject({ requireIzzy: true }));
+    if (!project) { return; }
+    const captured = await this.izzy.capture(['audit', '--sign-out'], { cwd: project.root.fsPath });
+    await this.refreshSignIn(project);
+    if (captured.code !== 0) {
+      const c = await vscode.window.showErrorMessage('izzy couldn’t sign out. The log has the details.', 'Show Log');
+      if (c) { void vscode.commands.executeCommand('izzy.showOutput'); }
+      return;
+    }
+    void vscode.window.showInformationMessage(`Signed out. Later audits of ${project.name} check pages as a visitor who isn’t signed in.`);
+  }
+
   async rerun() {
     if (this.lastRun) { await this.start(this.lastRun.project, this.lastRun.paths, this.lastRun.site); }
     else { await this.pick(); }
@@ -568,7 +681,7 @@ export class Audit implements vscode.Disposable {
 
   // ---- Running
 
-  async start(project: ProjectInfo, paths: string[], site: boolean) {
+  async start(project: ProjectInfo, paths: string[], site: boolean, signIn?: 'window' | 'sample') {
     if (this.running) {
       void vscode.window.showInformationMessage('An audit is already running.');
       return;
@@ -579,7 +692,8 @@ export class Audit implements vscode.Disposable {
     const what = site ? 'the whole app' : paths.join(', ');
     // --json alone writes no files: --out names the folder for report.md, results.json and tasks.md.
     const out = path.join(project.root.fsPath, '.izzy', 'audit', new Date().toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z'));
-    const args = ['audit', ...paths, '--run', ...(site ? ['--site'] : []), '--project', project.csproj.fsPath, '--json', '--out', out];
+    const signInArgs = signIn === 'sample' ? ['--sign-in', 'sample'] : signIn ? ['--sign-in'] : [];
+    const args = ['audit', ...paths, '--run', ...(site ? ['--site'] : []), ...signInArgs, '--project', project.csproj.fsPath, '--json', '--out', out];
     // report.html has a picture of each element.
     const baseline = this.scopes[scope] ? ['--baseline', this.scopes[scope]] : [];
     const proArgs = extras ? ['--format', 'md,json,tasks,html', ...baseline] : [];
@@ -591,7 +705,7 @@ export class Audit implements vscode.Disposable {
       void this.context.workspaceState.update(key, [...paths, ...recent.filter((p) => !paths.includes(p))].slice(0, 10));
     }
     const started = Date.now();
-    this.running = `Auditing ${what}…`;
+    this.running = signIn === 'window' ? `Signing in to audit ${what}…` : signIn ? `Auditing ${what} as the sample user…` : `Auditing ${what}…`;
     // The Accessibility view stays hidden until there's something to show.
     await vscode.commands.executeCommand('setContext', 'izzy.audit.visible', true);
     this.tree.refresh();
@@ -599,8 +713,12 @@ export class Audit implements vscode.Disposable {
 
     try {
       const captured = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `Auditing ${what}`, cancellable: true },
+        {
+          location: vscode.ProgressLocation.Notification, cancellable: true,
+          title: signIn === 'window' ? `Auditing ${what}: sign in to your app in the window izzy opens` : signIn ? `Auditing ${what} as the sample user` : `Auditing ${what}`,
+        },
         async (progress, token) => {
+          // izzy's instructions for the sign-in window come on stderr, so they show here while it's open.
           const onLine = (line: string) => progress.report({ message: line.replace(/^\W+\s*/, '') });
           return this.izzy.capture([...args, ...proArgs], { cwd: project.root.fsPath, token, onLine });
         },
@@ -622,7 +740,16 @@ export class Audit implements vscode.Disposable {
           return;
         }
         if (await this.buildFailed(captured.stderr, project)) { return; }
-        if (await handleCliError(this.account, new CliError(captured.code, message, captured.stderr))) { await this.start(project, paths, site); }
+        if (signIn && captured.code === 1) {
+          // The sample user: no such kit, a setting missing, or the form refused. The window: closed, or 15 minutes went by.
+          const c = signIn === 'sample'
+            ? await vscode.window.showErrorMessage(`izzy couldn’t sign in as the sample user, so nothing was checked. ${message}`, 'Sign In…', 'Show Log')
+            : await vscode.window.showWarningMessage('Sign-in didn’t finish, so nothing was checked. The window was closed, or 15 minutes went by.', 'Try Again', 'Show Log');
+          if (c === 'Sign In…' || c === 'Try Again') { await this.start(project, paths, site, 'window'); }
+          if (c === 'Show Log') { void vscode.commands.executeCommand('izzy.showOutput'); }
+          return;
+        }
+        if (await handleCliError(this.account, new CliError(captured.code, message, captured.stderr))) { await this.start(project, paths, site, signIn); }
         return;
       }
 
@@ -636,6 +763,7 @@ export class Audit implements vscode.Disposable {
       this.fixed = fixedList(result);
       this.report = await this.reportFolder(project, result, started);
       if (this.report) { this.scopes[scope] = vscode.Uri.joinPath(this.report, 'results.json').fsPath; }
+      await this.refreshSignIn(project, result);
       this.publish();
       this.save();
       // Don't wait on the message: it only settles when it's closed, which may be never.
@@ -694,14 +822,32 @@ export class Audit implements vscode.Disposable {
   }
 
   private async announce(groups: PageGroup[], result: AuditResult) {
+    const blocked = groups.filter((g) => g.blocked);
+    if (blocked.length === groups.length && blocked.length) {
+      // Nothing was checked: say why, and offer what fixes it.
+      const one = blocked.length === 1 ? blocked[0].path : undefined;
+      const denied = blocked.every((g) => g.blocked!.why === 'denied');
+      const text = denied
+        ? `The account the audit signed in with can’t open ${one ?? 'these pages'}, so nothing was checked.`
+        : `${one ?? 'These pages'} ${one ? 'needs' : 'need'} sign-in, so nothing was checked.`;
+      const actions = this.signInActions(blocked[0]);
+      const c = await vscode.window.showWarningMessage(text, ...actions.map((a) => actionLabel(a, blocked[0])));
+      const action = actions.find((a) => actionLabel(a, blocked[0]) === c);
+      if (action === 'signOut') { await this.signOut(); }
+      else if (action) { await this.signIn(one, action); }
+      return;
+    }
     const problems = groups.reduce((s, g) => s + g.findings.length, 0);
     const failed = groups.filter((g) => g.failed.length).length;
     const newCount = groups.reduce((s, g) => s + g.findings.filter((f) => f.isNew).length, 0);
     const fixedCount = Array.isArray(this.fixed) ? this.fixed.length : this.fixed;
-    const where = groups.length === 1 ? groups[0].path : plural(groups.length, 'page');
+    const checked = groups.filter((g) => !g.blocked);
+    const where = checked.length === 1 ? checked[0].path : plural(checked.length, 'page');
     let text = problems ? `Found ${plural(problems, 'problem')} on ${where}.` : `No problems found on ${where}.`;
+    if (result.signIn) { text += result.signIn.as ? ` Signed in as ${result.signIn.as}.` : ' Signed in.'; }
     if (result.baseline && (newCount || fixedCount)) { text += ` ${newCount} new, ${fixedCount ?? 0} fixed since the last audit.`; }
     if (failed) { text += ` ${plural(failed, 'page')} didn’t load.`; }
+    if (blocked.length) { text += ` ${plural(blocked.length, 'page')} ${blocked.length === 1 ? 'wasn’t' : 'weren’t'} checked because of sign-in. The Accessibility view says what to do.`; }
     const actions = problems ? ['Show Problems'] : [];
     if (this.report) { actions.push('Open Report'); }
     const c = await vscode.window.showInformationMessage(text, ...actions);
@@ -897,7 +1043,7 @@ export class Audit implements vscode.Disposable {
     this.project = { root, csproj: root, name: path.basename(data.project) };
     void import('./project').then(async ({ findProjects }) => {
       const real = (await findProjects()).find((p) => p.root.fsPath === data.project);
-      if (real) { this.project = real; }
+      if (real) { this.project = real; await this.refreshSignIn(real); }
     });
     this.publish();
   }

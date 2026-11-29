@@ -62,6 +62,7 @@ The first public version of IzzyBlazor for VS Code.
 - **Check Page Accessibility** builds and starts the app, checks a page with axe-core at two widths in light and dark, then stops the app.
 - Results are grouped by page, problem and element in the **Accessibility** view and the Problems panel. A details page for each problem shows its markup and the suggested fix.
 - **Needs a person to check** lists the elements axe couldn't decide on.
+- Pages behind sign-in: a page that leads to the sign-in page says it needs sign-in and wasn't checked, never "no problems found". **Sign In…** opens a window on your app where you sign in as you usually do, then checks the page; apps made from the CRM kit can also **Sign In as the Sample User**, with no window. The sign-in is kept for later audits of the app until **Sign Out**. A page the signed-in account can't open says so too.
 - **Past Audits…** lists earlier checks; show one in the view, open its reports, or delete it.
 - With a free account, each run adds a verdict on each finding, a comparison with your last check marking what's new and fixed, and its report files: HTML with a picture of each element, Markdown, `results.json` and `tasks.md`. Pro checks the whole app in one run.
 

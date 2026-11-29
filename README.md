@@ -167,6 +167,7 @@ Right-click a page and choose **Check Page Accessibility**, or use the icon in t
 - **Problems panel.** A warning on the page's `@page` line for each problem, linked to how to fix it.
 - **Details page.** The elements involved, their markup and the suggested fix.
 - **Needs a person to check.** What axe couldn't decide, such as contrast over an image, with the elements to look at.
+- **Pages behind sign-in.** When a page sends visitors to the sign-in page, the view says it needs sign-in and wasn't checked. Choose **Sign In…**: a window opens on your app, you sign in as you usually do, and it closes by itself and checks the page. Apps made from the CRM kit can **Sign In as the Sample User** instead, with no window. The sign-in is kept, only in your app's `.izzy` folder, for later audits until you choose **Sign Out** (in the view's **…** menu).
 - **Past Audits…** (in the view's title bar, or Project › Check) lists earlier checks of the app, newest first, with their pages and counts. Show one in the view (Back to the Latest Audit returns), open its reports, or delete it.
 - **Report files.** Use **Open Audit Report…** to open the HTML report (a picture of each element, in your browser), the Markdown report, `results.json`, or `tasks.md`, a list of fixes for a person or an agent.
 

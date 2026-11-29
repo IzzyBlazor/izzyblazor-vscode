@@ -90,6 +90,8 @@ export async function extension(): Promise<{ izzy: Izzy }> {
   const izzy = api.izzy;
   const run = izzy.run.bind(izzy);
   izzy.run = (args, opts) => { izzyRuns.push(args); return run(args, opts); };
+  const capture = izzy.capture.bind(izzy);
+  izzy.capture = (args, opts) => { izzyRuns.push(args); return capture(args, opts); };
   hookMessages();
   return api;
 }
