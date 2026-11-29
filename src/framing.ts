@@ -91,37 +91,38 @@ export const PAGE_SCRIPT = `(() => {
     const d = cx.getImageData(0, 0, 1, 1).data;
     return [d[0], d[1], d[2]];
   };
+  // Every color in one pass: the probe elements are made first and added to the page once, then read. Reading
+  // one at a time made the page restyle for each (about 750 ms on the theme sample, which held up its paint).
   const measure = (pairs, probes, colors) => {
     const box = document.createElement('div');
     box.setAttribute('aria-hidden', 'true');
     box.style.cssText = 'position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden';
-    (document.body || el).appendChild(box);
     const NONE = 'rgb(1, 2, 3)';
-    const read = (token, host) => {
+    const make = (token, host) => {
       const d = document.createElement('div');
       d.style.color = 'var(' + token + ', ' + NONE + ')';
       (host || box).appendChild(d);
-      const c = getComputedStyle(d).color;
-      d.remove();
-      return c === NONE ? null : c;
+      return d;
     };
-    const out = { pairs: [], probes: [], colors: {} };
-    // Colors by name, as the page draws them (the Appearance page's Colors tab).
-    for (const t of colors || []) { const c = read(t); out.colors[t] = c ? rgb(c) : null; }
-    for (const p of pairs || []) {
-      const fg = read(p.fg), bg = read(p.bg);
-      if (!fg || !bg) continue;
-      const back = rgb(bg);
-      out.pairs.push({ id: p.id, fg: rgb(bg, fg), bg: back });
-    }
-    for (const p of probes || []) {
+    const pairEls = (pairs || []).map((p) => ({ p, fg: make(p.fg), bg: make(p.bg) }));
+    const colorEls = (colors || []).map((t) => ({ t, d: make(t) }));
+    const probeEls = (probes || []).map((p) => {
       const host = document.createElement('div');
       host.setAttribute(p.attr, p.value);
       box.appendChild(host);
-      const c = read(p.token, host);
-      out.probes.push({ attr: p.attr, value: p.value, color: c ? rgb(c) : null });
-      host.remove();
+      return { p, d: make(p.token, host) };
+    });
+    (document.body || el).appendChild(box);
+    const read = (d) => { const c = getComputedStyle(d).color; return c === NONE ? null : c; };
+    const out = { pairs: [], probes: [], colors: {} };
+    // Colors by name, as the page draws them (the Appearance page's Colors tab).
+    for (const { t, d } of colorEls) { const c = read(d); out.colors[t] = c ? rgb(c) : null; }
+    for (const { p, fg, bg } of pairEls) {
+      const f = read(fg), b = read(bg);
+      if (!f || !b) continue;
+      out.pairs.push({ id: p.id, fg: rgb(b, f), bg: rgb(b) });
     }
+    for (const { p, d } of probeEls) { const c = read(d); out.probes.push({ attr: p.attr, value: p.value, color: c ? rgb(c) : null }); }
     box.remove();
     return out;
   };
@@ -135,12 +136,12 @@ export const PAGE_SCRIPT = `(() => {
       }
       applyTheme(e.data.theme);
       if (!e.data.measure) return;
-      // getComputedStyle brings the styles up to date. (Not requestAnimationFrame: it doesn't run in a frame
-      // that's scrolled out of view.)
+      // After the page has painted the new theme (measuring brings the styles up to date, which would hold the
+      // paint up). Not requestAnimationFrame: it doesn't run in a frame that's scrolled out of view.
       setTimeout(() => {
         try { window.parent.postMessage({ izzy: 'measured', scheme: e.data.scheme, ...measure(e.data.measure.pairs, e.data.measure.probes, e.data.measure.colors) }, '*'); }
         catch (err) { window.parent.postMessage({ izzy: 'measured', scheme: e.data.scheme, error: String(err) }, '*'); }
-      }, 0);
+      }, 60);
     }
   });
   let last = '';

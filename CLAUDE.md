@@ -63,7 +63,7 @@ Mostly built in a sandbox without VS Code or a real izzy, tested with Node harne
 
 **Not yet seen in VS Code:** live hot reload; the rest of the Theme page (contrast on the new sample, color dragging, Your app); the audit; the shell pickers; New App; drag and drop; Wrap/Unwrap/Extract; most other views. I can't drive VS Code's UI from here: Israel runs the checks and pastes the IzzyBlazor log. SuperCRM isn't under git, so after a check that writes, clean it up (see `docs/test-2026-11-28.md`).
 
-## Where things stand (0.1.0-alpha.48, Nov 29)
+## Where things stand (0.1.0-alpha.49, Nov 29)
 
 0.1.0-alpha.N replaced 0.19.0. Since then: bugs 1 to 4 from `docs/test-2026-11-28.md` fixed; Undo Last Change; Check Setup's F5 row; audit sign-in (stage 4); Maintain â€º Generated removed until stage 5; and alpha.31 made the minimum, with the contract-1 code (the extension writing files through Refactor Preview, version checks, the step-by-step Pages for a Model) deleted.
 
@@ -115,6 +115,7 @@ IZZY_TEST_SOURCE=<path> npm test      # another copy of SuperCRM (default D:\Dev
 - Setting a frame's `name` from outside doesn't reach its first load either, so the sample is served already themed: the server swaps the latest `theme vars` head into the page and puts `?scheme=` on `<html>` as `data-ib-color-scheme` (`themedPage`). No flash of the system's dark scheme.
 - VS Code's zoom (Ctrl+=, often not in settings with `window.zoomPerWindow`) raises a webview's `devicePixelRatio` (zoom 2: 1 → 1.44) and leaves `screen.width` alone. The Theme page undoes it in its frames: zoom = devicePixelRatio / Windows' display scaling (`AppliedDPI`/96, `displayScale`), else 1.2^`window.zoomLevel`, snapped to 1.2^n.
 - `requestAnimationFrame` doesn't run in off-screen iframes; use `setTimeout`.
+- The frames' color measuring (`measure` in `framing.ts`) reads every color in one pass (probe elements made first, the box added once) and runs 60 ms after the theme is applied. Reading them one at a time restyled the sample page for each: about 750 ms per frame, which held up the paint after every change (alpha.49; timed in Chrome with the real sample).
 - The theme survives preview reloads through `window.name` set inside the frame (setting the iframe's `name` attribute doesn't propagate), plus a MutationObserver that keeps forced attributes.
 - Attribute values in App.razor use single quotes inside (`'Source Sans 3'`), since `"` would end the attribute.
 - izzy (alpha.31) reads `--stdin` in the system's code page, not UTF-8: a `·` before a tag put Properties' attribute after its `>`. `Izzy.json` sends ASCII stand-ins and restores copied text (`stdinText.ts`, hand-off 35); keep any new `--stdin` call going through `json`.
