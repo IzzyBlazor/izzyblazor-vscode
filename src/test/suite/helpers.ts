@@ -58,7 +58,13 @@ export function hookMessages() {
     w[name] = hook;
     assert.strictEqual(w[name], hook, `vscode.window.${name} can't be replaced, so the tests can't answer messages.`);
   }
-  w.showQuickPick = async (_items: unknown, options?: vscode.QuickPickOptions) => { await reply({ kind: 'quickPick', message: options?.title ?? options?.placeHolder ?? '', buttons: [] }); return undefined; };
+  // A Quick Pick's items are its buttons (separators as "# label"): an answer picks the item with that label.
+  w.showQuickPick = async (items: unknown, options?: vscode.QuickPickOptions) => {
+    const list = (await items) as (string | vscode.QuickPickItem)[];
+    const label = (i: string | vscode.QuickPickItem) => (typeof i === 'string' ? i : i.kind === vscode.QuickPickItemKind.Separator ? `# ${i.label}` : i.label);
+    const a = await reply({ kind: 'quickPick', message: options?.title ?? options?.placeHolder ?? '', buttons: list.map(label) });
+    return a === undefined ? undefined : list.find((i) => label(i) === a);
+  };
   w.showInputBox = async (options?: vscode.InputBoxOptions) => { await reply({ kind: 'input', message: options?.title ?? options?.prompt ?? '', buttons: [] }); return undefined; };
 }
 

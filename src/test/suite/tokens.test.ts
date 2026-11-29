@@ -128,6 +128,15 @@ suite('Your app’s colors in Properties', () => {
 
     const textBlock = await izzy.inspect(page, 3, 3, text, APP);
     assert.ok(textBlock.choices?.Color?.some((c) => c.own && c.write === 'Color.Promo'), JSON.stringify(Object.keys(textBlock.choices ?? {})));
+
+    // Set Option… lists the same, with the headings as separators, and writes the pick into the open page.
+    const doc = await vscode.workspace.openTextDocument(file(page));
+    await vscode.window.showTextDocument(doc);
+    let options: string[] = [];
+    answer([/: set an option$/, 'Accent'], [/: Accent$/, (s) => { options = s.buttons; return 'Promo'; }]);
+    await vscode.commands.executeCommand('izzy.setOption', doc.uri, text.indexOf('<Button Accent="Accent.Danger"') + 1);
+    assert.deepStrictEqual(options, ['$(discard) Reset to Primary (default)', '# IzzyBlazor', 'Primary', 'Neutral', 'Danger', '# Your app', 'Promo'], shownText());
+    assert.match(doc.getText(), /<Button Accent="Accent\.Promo">Delete<\/Button>/);
   });
 });
 

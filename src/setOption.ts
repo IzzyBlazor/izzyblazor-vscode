@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError } from './account';
 import { CliError, ItemDescription, Izzy, kebab, SettingSchema, settingLabel } from './cli';
 import { applyToBuffer, ComponentData, where } from './components';
+import { choiceEntries, ChoiceEntry, choicesFor } from './inspector';
 import { tagAt } from './markup';
 import { pickProject } from './project';
 
@@ -63,6 +64,19 @@ export class TagHover implements vscode.HoverProvider {
   }
 }
 
+/**
+ * The Quick Pick for an Accent or Color option: the Properties view's list (`choiceEntries`), with its headings as
+ * separators. Default resets the option when the tag sets it; the value the tag has is marked and changes nothing.
+ */
+export function choicePicks(entries: ChoiceEntry[], isSet: boolean): ChoicePick[] {
+  return entries.map((e, i): ChoicePick => {
+    if (e.heading) { return { label: e.label, kind: vscode.QuickPickItemKind.Separator, v: '' }; }
+    if (i === 0) { return isSet ? { label: `$(discard) Reset to ${e.label}`, v: '' } : { label: e.label, description: 'current', v: '', current: true }; }
+    return { label: e.label, description: e.selected ? 'current' : undefined, v: e.value, current: e.selected };
+  });
+}
+type ChoicePick = vscode.QuickPickItem & { v: string; current?: boolean };
+
 /** Set Option…: an option from a searchable list, then its value; applied to the open buffer through `izzy set`. */
 export async function setOption(izzy: Izzy, account: Account, componentData: ComponentData, uriArg?: vscode.Uri | string, offsetArg?: number) {
   const uri = typeof uriArg === 'string' ? vscode.Uri.parse(uriArg) : uriArg;
@@ -92,7 +106,8 @@ export async function setOption(izzy: Izzy, account: Account, componentData: Com
 
   // 1. The option: the ones the tag sets first, then the rest; typing searches names and descriptions.
   type OptionPick = vscode.QuickPickItem & { name?: string; schema?: SettingSchema };
-  const entries = Object.entries(desc.parameters.properties).filter(([, p]) => !p['x-hidden'] && SETTABLE.includes(p['x-kind'] ?? ''));
+  // An Accent or Color option is settable from izzy's choices, as in the Properties view.
+  const entries = Object.entries(desc.parameters.properties).filter(([, p]) => !p['x-hidden'] && (SETTABLE.includes(p['x-kind'] ?? '') || !!choicesFor(inspection, p)));
   const item = ([n, p]: [string, SettingSchema]): OptionPick => {
     const attr = byParam.get(n);
     return {
@@ -116,7 +131,13 @@ export async function setOption(izzy: Izzy, account: Account, componentData: Com
   // 2. The value, the way VS Code asks for one: a list for choices, a box for text and numbers.
   const RESET = '\u0000reset';
   let value: string | undefined;
-  if (p['x-kind'] === 'bool' || p['x-kind'] === 'enum') {
+  const choices = choicesFor(inspection, p);
+  if (choices) {
+    const items = choicePicks(choiceEntries(choices.list, choices.type, current && !current.bound ? current.value ?? current.expression ?? '' : '', fallback(p)), !!current);
+    const pick = await vscode.window.showQuickPick(items, { title: `${desc.name}: ${label}`, placeHolder: p.description, matchOnDescription: true });
+    if (!pick || pick.current) { return; } // the value it has already
+    value = pick.v === '' ? RESET : pick.v;
+  } else if (p['x-kind'] === 'bool' || p['x-kind'] === 'enum') {
     const choices = p['x-kind'] === 'bool' ? [['true', 'On'], ['false', 'Off']] : (p.enum ?? []).map((v) => [v, v]);
     const def = fallback(p);
     const items: (vscode.QuickPickItem & { v: string })[] = choices.map(([v, l]) => ({

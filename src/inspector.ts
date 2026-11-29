@@ -38,7 +38,7 @@ function writtenValue(a: { name?: string; written: string; expression: string | 
 export interface ChoiceEntry { value: string; label: string; selected?: boolean; heading?: boolean; }
 
 /** Whether the tag's value is this choice: `Accent.Promo`, `Accent.Token("promo")`, or the bare name. */
-function isChoice(c: TokenChoice, value: string, type: string): boolean {
+export function isChoice(c: TokenChoice, value: string, type: string): boolean {
   const v = value.replace(/\s+/g, '');
   if (v === c.write || v === c.name) { return true; }
   return !!c.token && (v === `${type}.Token("${c.token}")` || v === `${type}.Token('${c.token}')`);
@@ -62,7 +62,7 @@ export function choiceEntries(choices: TokenChoice[], type: string, value: strin
 }
 
 /** The choices izzy gave for an option's type (`Accent?` uses Accent's). */
-function choicesFor(inspection: Inspection, p: SettingSchema): { type: string; list: TokenChoice[] } | undefined {
+export function choicesFor(inspection: Inspection, p: SettingSchema): { type: string; list: TokenChoice[] } | undefined {
   const type = p['x-type']?.replace(/\?$/, '');
   const list = type ? inspection.choices?.[type] : undefined;
   return type && list?.length ? { type, list } : undefined;

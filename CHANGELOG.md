@@ -34,7 +34,7 @@ The first public version of IzzyBlazor for VS Code.
 - Options that take a color (Accent, Color) list IzzyBlazor's colors, then your app's own, and open where yours is defined.
 - To reset an option, choose **Default**, clear the field, or use **Reset**.
 - The pane at the bottom describes the option you point at, and otherwise the one with focus. It keeps one height, so the options don't move as you point.
-- **Set an Option…** (Ctrl+Alt+O, or Ctrl+. on a tag) changes an option without the view. Hovering a tag shows what the component is, with links to its options.
+- **Set an Option…** (Ctrl+Alt+O, or Ctrl+. on a tag) changes an option without the view. Accent and Color list IzzyBlazor's colors and your app's own there too. Hovering a tag shows what the component is, with links to its options.
 - The view follows edits made anywhere: undo, other commands, typing and formatters.
 
 ### Preview
