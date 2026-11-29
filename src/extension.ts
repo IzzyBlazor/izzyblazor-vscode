@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, tierLabel } from './catalog';
-import { loadCapabilities } from './capabilities';
+import { F, has, loadCapabilities } from './capabilities';
 import { applyArgs, ChangeSet, CliError, cliReady, commandLine, EXIT_STALE, findToolManifest, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, markParameterLists, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -21,6 +21,7 @@ import { Upgrades } from './upgrade';
 import { Audit } from './audit';
 import { LibraryCheck } from './check';
 import { TokenHelp } from './tokens';
+import { askNewColor, isNewColor, newColorArgs } from './colors';
 import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
 import { reportText, runChecks, showSetupCheck } from './doctor';
 import { Preview } from './preview';
@@ -265,6 +266,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.editTheme', () => themeEditor.open());
   cmd('izzy.newPage', (arg?: unknown) => newPage(arg));
   cmd('izzy.newComponent', (arg?: unknown) => newComponent(arg));
+  cmd('izzy.newColor', (arg?: unknown) => newColor(arg));
   cmd('izzy.addBlockAsPage', (arg?: unknown) => addBlockAsPage(arg));
   cmd('izzy.init', init);
   cmd('izzy.agent', agentFiles);
@@ -867,6 +869,20 @@ function typeParamsFirst(props: Record<string, SettingSchema>) {
   const entries = Object.entries(props).filter(([k]) => k !== tp[0]);
   for (const k of Object.keys(props)) { delete props[k]; }
   for (const [k, s] of entries) { if (k === params) { props[tp[0]] = tp[1]; } props[k] = s; }
+}
+
+/** New Color…: the app's own color, as Accent.<Name> and Color.<Name> and its CSS variables (izzy add token). */
+async function newColor(arg?: unknown) {
+  if (!has(F.tokenEdit)) {
+    const c = await vscode.window.showInformationMessage('This izzy can’t add colors to your app. Update izzy.', 'Update izzy');
+    if (c) { void vscode.commands.executeCommand('izzy.installCli'); }
+    return;
+  }
+  const project = await projectFrom(arg);
+  if (!project) { return; }
+  const color = isNewColor(arg) ? arg.color : await askNewColor(await tokenHelp!.libraryColors(project));
+  if (!color) { return; }
+  await dryRunAndReview(newColorArgs(color, project.csproj.fsPath), project, `the color ${color.name}`);
 }
 
 async function newComponent(arg?: unknown) {

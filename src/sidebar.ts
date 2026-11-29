@@ -196,6 +196,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       case 'Add': return [
         act('New Page\u2026', 'file-add', 'izzy.newPage', [arg], undefined, 'A .razor page with a route, render mode and layout, optionally added to the app\u2019s navigation.'),
         act('New Component\u2026', 'symbol-class', 'izzy.newComponent', [arg], undefined, 'A .razor component without a route.'),
+        act('New Color\u2026', 'symbol-color', 'izzy.newColor', [arg], undefined, 'A color of your app\u2019s own, for Accent and Color options and as a CSS variable.'),
         act('Pages for a Model\u2026', 'table', 'izzy.addCrud', [], undefined, 'Pages that list and edit a model class\u2019s records.'),
         act('Block as a Page\u2026', 'layout', 'izzy.addBlockAsPage', [arg], undefined, 'A block from the catalog, as its own page.'),
       ];

@@ -65,6 +65,12 @@ export class TokenHelp implements vscode.Disposable, vscode.CompletionItemProvid
     this.lintOpen();
   }
 
+  /** The library's color names for an app (`primary` for `--ib-color-primary`), which the app's own can't take. */
+  async libraryColors(project: ProjectInfo): Promise<Set<string>> {
+    const ctx = await this.context(project.csproj);
+    return new Set((ctx?.loaded.list.tokens ?? []).filter((t) => t.name.startsWith('--ib-color-')).map((t) => t.name.slice('--ib-color-'.length)));
+  }
+
   private lintOpen() { for (const d of vscode.workspace.textDocuments) { this.later(d, 0); } }
 
   private later(doc: vscode.TextDocument, ms: number) {

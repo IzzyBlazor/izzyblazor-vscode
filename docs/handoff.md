@@ -224,3 +224,48 @@ The extension has a stopgap for each. In the order the extension will need them:
     - **Making an item again with its settings.** Asked: whether izzy can rerun an entry, `izzy add <id> --from-items <key> --dry-run --json` (or `izzy remake <key>`), giving a changeset that shows what differs from the files as they are now, at the same version or at izzy's. For a file the person deleted or broke, it's the way back; with a changed setting (a page's route, a component's parameters) it's "edit how it was made". Stopgap: none, the page shows the settings only.
     - **Also seen:** `izzy list --json` gives `razor` (Component) `"kind": "page"`. A component isn't a page; `"kind": "component"` would let the list and the catalog say so. Stopgap: the row says the catalog's name ("Component"), not the kind.
     - **Stopgap until then:** the list and each item's page, with no Update or Make Again.
+
+## The app's colors, and the shape of izzy's commands (Nov 28)
+
+31. **`izzy list tokens`: the app's own colors.** The extension is adding New Color…, Rename and Remove for the app's colors (`add`, `rename`, `remove token`, answer 11). Adding needs no list; renaming and removing need one to pick from, and the best place for all three is a **Your colors** section on the Theme page, each color with its light and dark swatch. Today the only way to see the app's colors is `inspect`'s `choices` for one tag, which has the name and where the C# is, but not the colors.
+    - **Asked:** `izzy list tokens [--project <path>] [--json]`, beside `list block` and `list component`, so a person at a terminal can see their colors too. Without `--json`, a table: name, light, dark, the text on it. With `--json`:
+      ```json
+      {
+        "version": "0.1.0-alpha.31",
+        "tokens": [
+          {
+            "name": "promo",
+            "variable": "--ib-color-promo",
+            "light": "#c2410c", "dark": "#fb923c",
+            "on": { "light": "#ffffff", "dark": "#1c0a00" },
+            "types": ["accent", "color"],
+            "css": { "path": "wwwroot/theme.css", "line": 2 },
+            "members": [ { "write": "Accent.Promo", "path": "Theme/AppTokens.cs", "line": 9 },
+                         { "write": "Color.Promo", "path": "Theme/AppTokens.cs", "line": 17 } ],
+            "uses": 3
+          }
+        ],
+        "warnings": []
+      }
+      ```
+      `uses` is how many places use it (what `remove token` would refuse over), so Remove can say "used in 3 places" before running. `warnings` for a half-made token: a CSS variable with no member, or a member whose `Token("…")` has no CSS variable.
+    - **Why:** one place to see and manage the app's colors, and the Theme page can show them with the library's. It's a `list` for people first, with `--json` for the extension, not a command only the extension would run (see 32).
+    - **Stopgap:** New Color… under Project › Add (`add token`, reviewed like any change). Rename and Remove where a color already shows: the Properties view when one of the app's own colors is picked, and the light bulb on its member in `AppTokens.cs` or its variable in `theme.css`. No list until this lands.
+
+32. **The shape of izzy's commands: keep front-end commands out of people's way.** Many hand-off items came from the extension, so we reviewed whether izzy is collecting commands only a plugin would run. Of the 42 in `capabilities`:
+    - **About 30 are for people and agents:** `new`, `init`, `add …`, `rename`/`remove token`, `update`, `check`, `upgrade`, `audit`, `doctor`, `agent`, `mcp`, `login`/`logout`/`account`, `feedback`, `list`, `describe item|component|tokens`. Most hand-off answers landed here (`check`, `upgrade --plan`, `describe tokens`, the token commands), which is the good case: the extension's need made izzy better at the terminal too.
+    - **About 7 are shaped for editors:** `inspect`, `set`, `wrap` (and `--suggest`), `unwrap`, `extract`, `add component --at`. They take `file:line:col` and `--stdin`, so no one types them, but they're izzy's API for any tool that edits pages, agents through `izzy mcp` included. Worth keeping, as a group.
+    - **About 5 are only for front ends:** `capabilities`, `describe component --all`, the form schemas (`describe page|razor|crud|init`), `theme vars`, `theme sample`. These were mostly added as options on existing verbs rather than new verbs, which is right and worth keeping as the rule.
+    - **Asked:**
+      - **Group `izzy --help`.** Today it's 40 usage lines in one list, then about 60 lines of prose, with `capabilities --json` beside `login` and "for an editor's side panel" between `add component` and `wrap`. Suggested groups: Create (`new`, `init`, `add …`), Change (`set`, `wrap`, `unwrap`, `extract`, the token commands), Check (`check`, `audit`, `doctor`, `upgrade --plan`), Update (`update`, `upgrade`), Account, and last **For editors and agents** (`inspect`, `wrap --suggest`, `capabilities`, `describe … --all`, the schemas, `theme vars`, `theme sample`, `mcp`). Move the prose to `izzy help <command>` (or `izzy <command> --help`), leaving one line per command in `izzy --help`.
+      - **Fix the `dotnet izzy` / `izzy` mix in the help.** The older lines say `dotnet izzy …` and the newer ones (`rename`/`remove token`, `wrap`, `unwrap`, `extract`, `check`, `upgrade`, `doctor`, `theme`, `capabilities`) say `izzy …`, in the same run. It looks like the help follows how izzy was started, but the newer commands hardcode `izzy`.
+      - **A rule for new commands, on both sides.** Before adding a verb: would a person or an agent run it? If yes, it gets human output and `--json`, and a place in the help where people look (`list tokens`, not a JSON-only command). If only a front end would, it's an option or a `--json` form of an existing command, listed under For editors and agents, and `capabilities` is its contract. The extension will ask in that shape from now on.
+      - **Agents:** do the editor-shaped commands (`inspect`, `set`, `wrap`, `unwrap`, `extract`) come through `izzy mcp` as tools? If not, they probably should, which would make them useful beyond the extension.
+    - **When:** before 0.1.0. Renaming or regrouping is cheap now, since neither side is released and the extension turns features on by capability id, not by command text. If a command is renamed, keep its capability id (or tell us the new one) and the extension follows.
+    - **Stopgap:** none needed; the extension works as it is.
+
+33. **`add token`: the dark color, a form, and the error for a bad name.** Found while building New Color… (alpha.31, on a copy of SuperCRM):
+    - **The dark color isn't worked out.** Answer 11 says what isn't given comes from the app's `BrandPalette`, the dark fill included. But `izzy add token promo --light "#c2410c"` writes `--ib-color-promo: light-dark(#c2410c, #c2410c)` and `--ib-color-on-promo: light-dark(#ffffff, #ffffff)`: the light color in dark mode too. The same with `--dry-run` (`sale --light "#16a34a"` gives `light-dark(#16a34a, #16a34a)` and on `light-dark(#111111, #111111)`). Expected: a dark fill from the palette, as the brand color gets, and the text on each worked out for contrast. Asked: work it out, or say in `warnings` that dark mode uses the light color.
+    - **A form for it.** `add token` has no `describe`, so the extension builds its own: Name, Light color, Dark color. Asked (the shape item 32 suggests: an option on `describe`, not a new verb): `izzy describe token --json` with its settings as JSON Schema, like `describe page|razor` (`name` with its pattern, `light` and `dark` with `x-format: color`, `on`, `types` with its choices and default), so the form follows izzy as the other forms do.
+    - **A bad name gets only the usage line.** `izzy add token "Bad Name" --light "#16a34a"` exits 1 with `Usage: …` and no reason. Asked: say what's wrong ("A color's name is lowercase letters, digits and dashes, such as promo or sale-green."), as the library-name refusal already does ("--ib-color-primary is the library's. Pick another name, …").
+    - **Stopgap:** New Color… asks for a name (checked as lowercase letters, digits and dashes, and not one of the library's colors, from `describe tokens`), a light color as hex, and a dark color as hex that's optional, saying it's the light color unless given. Then `add token --dry-run --json`, reviewed and applied like any change.

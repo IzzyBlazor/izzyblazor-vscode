@@ -76,6 +76,7 @@ Make new files from **Project › Add**, or right-click a folder › **IzzyBlazo
 
 - **New Page…** makes a page with a route, render mode, layout and a link in the navigation. Leave the route empty for one made from the name. WebAssembly and Auto pages go in the app's .Client project.
 - **New Component…** makes a component with no route: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
+- **New Color…** adds a color of your app's own: a name (such as `promo`), its color in light mode and, if you like, in dark mode. Pages then use it as `Accent.Promo` or `Color.Promo`, and it shows in the Properties view's color lists; CSS uses it as `var(--ib-color-promo)`.
 
 Right-click a folder in the Explorer to put the new page or component there.
 - **Pages for a Model…** makes pages that list and edit a model's records, on the server, in WebAssembly or Auto. A model is a C# class or record with an `Id` property; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.
@@ -182,7 +183,7 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 
 - **Preview with Hot Reload**, which says when the app is running and has a stop button beside it.
 - **Edit Theme.**
-- **Add:** new page, new component, page for a model, block as a page.
+- **Add:** new page, new component, new color, page for a model, block as a page.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
 - **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, Check Setup, and **Generated**: what izzy made in your app, each with a page showing the version and settings it was made with. Closed, it says **Update available** when something is behind.
 

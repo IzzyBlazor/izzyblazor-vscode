@@ -5,7 +5,8 @@ import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { F, has } from '../../capabilities';
 import { choiceEntries, ChoiceEntry } from '../../inspector';
-import { APP, extension, file, reset, wait } from './helpers';
+import { colorNameError, hexError } from '../../colors';
+import { answer, APP, differences, extension, file, izzyRuns, reset, shownMessage, shownText, wait } from './helpers';
 
 const CSS = 'wwwroot/tokens-test.css';
 const THEME = 'wwwroot/tokens-own.css';
@@ -127,5 +128,33 @@ suite('Your app’s colors in Properties', () => {
 
     const textBlock = await izzy.inspect(page, 3, 3, text, APP);
     assert.ok(textBlock.choices?.Color?.some((c) => c.own && c.write === 'Color.Promo'), JSON.stringify(Object.keys(textBlock.choices ?? {})));
+  });
+});
+
+// New Color… (hand-off item 11): izzy add token, reviewed and applied like any change, then undone.
+suite('New Color', () => {
+  suiteSetup(async function () { this.timeout(300_000); await extension(); });
+  setup(() => reset());
+  teardown(() => reset());
+
+  test('the name is checked, izzy adds the color, and Undo takes it away', async function () {
+    if (!has(F.tokenEdit)) { this.skip(); }
+    const library = new Set(['primary', 'danger']);
+    assert.strictEqual(colorNameError('promo', library), undefined);
+    assert.strictEqual(colorNameError('sale-green2', library), undefined);
+    assert.match(colorNameError('Promo', library)!, /lowercase letters/);
+    assert.match(colorNameError('sale green', library)!, /lowercase letters/);
+    assert.match(colorNameError('primary', library)!, /already has primary/);
+    assert.strictEqual(hexError('', true), undefined);
+    assert.ok(hexError('', false) && hexError('orange', true));
+
+    let applied: string[] = [];
+    answer([/^Before you review/, 'Review Changes'], [/: .*\. Apply\?$/, 'Apply'], [/^(Created|Changed) /, () => { applied = differences(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.newColor', { color: { name: 'promo', light: '#c2410c', dark: '#fb923c' } });
+    await shownMessage(/^Undid /);
+    const run = izzyRuns.find((a) => a[0] === 'add' && a[1] === 'token' && a.includes('--expect'));
+    assert.ok(run && run.includes('--light') && run.includes('#c2410c') && run.includes('--dark') && run.includes('#fb923c'), `Apply should run izzy with the colors and --expect: ${JSON.stringify(izzyRuns)}`);
+    assert.ok(applied.includes('added wwwroot/theme.css') && applied.includes('added Theme/AppTokens.cs'), `${applied.join(', ')}\n${shownText()}`);
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
   });
 });
