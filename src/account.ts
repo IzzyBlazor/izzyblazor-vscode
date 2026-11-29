@@ -28,7 +28,6 @@ export class Account implements vscode.Disposable {
   private readonly item = vscode.window.createStatusBarItem('izzy.account', vscode.StatusBarAlignment.Left, 50);
   state: AccountState = { plan: 'unknown' };
   /** This izzy's `account` has no --json (checked once per session). */
-  private noJson = false;
   private readonly changed = new vscode.EventEmitter<AccountState>();
   readonly onDidChange = this.changed.event;
 
@@ -59,26 +58,11 @@ export class Account implements vscode.Disposable {
   private async read(): Promise<AccountState> {
     if (process.env.IZZY_KEY) { return { plan: 'ci' }; }
     try {
-      // TODO(cli): `izzy account --json` → { plan, email, renewsAt, offline }. Asked quietly, once per session
-      // until a release has it, so an older izzy's "Unknown option" doesn't read like a fault in the log.
-      if (!this.noJson) {
-        const json = await this.izzy.run(['account', '--json'], { probe: true }).catch(() => undefined);
-        if (json?.trim().startsWith('{')) {
-          // alpha.28: { "signedIn": true, "plan": "free" | "preview" | "pro" | null, "email"?: ... }
-          const a = JSON.parse(json.trim()) as { signedIn?: boolean; plan?: string | null; email?: string };
-          if (!a.signedIn || !a.plan) { return { plan: 'signedOut' }; }
-          const plan: Plan = a.plan === 'pro' ? 'pro' : a.plan === 'preview' ? 'preview' : 'free';
-          return { plan, email: a.email };
-        }
-        this.noJson = true;
-        this.izzy.log.info('izzy account has no --json yet; reading its text instead.');
-      }
-      const text = await this.izzy.run(['account']);
-      if (/signed out|not signed in/i.test(text)) { return { plan: 'signedOut' }; }
-      const email = text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0];
-      // Text from an izzy before alpha.28: only a plan line naming Pro counts, not a mention of Pro elsewhere.
-      const planLine = text.split('\n').find((l) => /\bplan\b/i.test(l)) ?? '';
-      return { plan: /\bpreview\b/i.test(planLine) ? 'preview' : /\bpro\b/i.test(planLine) ? 'pro' : 'free', email };
+      // { "signedIn": true, "plan": "free" | "preview" | "pro" | null, "email"?: ... }
+      const a = await this.izzy.json<{ signedIn?: boolean; plan?: string | null; email?: string }>(['account'], { quiet: true });
+      if (!a.signedIn || !a.plan) { return { plan: 'signedOut' }; }
+      const plan: Plan = a.plan === 'pro' ? 'pro' : a.plan === 'preview' ? 'preview' : 'free';
+      return { plan, email: a.email };
     } catch (e) {
       if (e instanceof CliError && e.needsAccount) { return { plan: 'signedOut' }; }
       return { plan: 'unknown' };

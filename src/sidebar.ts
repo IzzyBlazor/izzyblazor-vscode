@@ -1,7 +1,7 @@
 // Three sidebar sections beside the catalog: Get started (a checklist until it's done), Your app (the
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
 import * as vscode from 'vscode';
-import { isOlder, Izzy } from './cli';
+import { isOlder } from './cli';
 import { findProjects, ProjectInfo } from './project';
 
 // ---------------------------------------------------------------- shared state

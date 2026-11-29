@@ -34,7 +34,7 @@ const PARAMS: { name: string; group: string }[] = [
   { name: 'HeadingWeight', group: 'Type' },
 ];
 
-/** Used when izzy's component list has no IzzyTheme (an older izzy): the styling API as documented. */
+/** IzzyTheme's settings as documented: the base that izzy's own description is laid over, and the fallback when it can't be read. */
 const FALLBACK: Record<string, SettingSchema> = {
   Preset: { type: 'string', title: 'Preset', 'x-kind': 'enum', 'x-type': 'ThemePreset', enum: ['Standard', 'Compact', 'Soft', 'Editorial'], default: 'Standard',
     description: 'A starting set of defaults (density, shape, type and colors) that the settings below override.' },

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to IzzyBlazor for VS Code. The extension needs the `izzy` tool, 0.1.0-alpha.26 or later; a few features say which izzy they need.
+All notable changes to IzzyBlazor for VS Code. The extension needs the `izzy` tool, 0.1.0-alpha.31 or later.
 
 ## Unreleased: first release
 
@@ -19,7 +19,7 @@ The first public version of IzzyBlazor for VS Code.
 - **Pages for a Model…** generates pages that list and edit a model's records, run on the server, in WebAssembly or Auto.
 - **Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
 - Insert a component or block at the cursor three ways: the **+** button, dragging it into the page (hold Shift as you drop), or **Ctrl+Alt+I** (Cmd+Alt+I on Mac).
-- Forms list the files they'll create and change. New files are created straight away, with Undo; changes to your existing files are shown first in VS Code's Refactor Preview, with the first one open as a diff.
+- Forms list the files they'll create and change. New files are created straight away, with Undo; changes to your existing files are shown first as diffs, with Apply and Discard.
 
 ### Reshape markup
 
@@ -44,7 +44,7 @@ The first public version of IzzyBlazor for VS Code.
 ### izzy 0.1.0-alpha.31
 
 - The extension reads `izzy capabilities` once per izzy version and turns features on by what izzy says it has, not by its version number. It asks the app's own izzy (from its tool manifest), even when you open a folder above the app.
-- With alpha.31, izzy writes what you review: Apply runs the previewed command with its hash, so izzy adds the packages and records the item, and refuses if a file changed since the preview (the changes then show again). Changes to existing files open as diffs with **Apply** and **Discard** on them; it's all or nothing. **Undo** puts back the files, the project file and izzy's record, and removes folders the change made. If you edited a changed file after applying, Undo asks before putting it back, so your edits aren't lost. Dismissed the message? **Undo Last Change** stays in the Project view and the Command Palette until your next change, and says what it will do before doing it.
+- izzy writes what you review: Apply runs the previewed command with its hash, so izzy adds the packages and records the item, and refuses if a file changed since the preview (the changes then show again). Changes to existing files open as diffs with **Apply** and **Discard** on them; it's all or nothing. **Undo** puts back the files, the project file and izzy's record, and removes folders the change made. If you edited a changed file after applying, Undo asks before putting it back, so your edits aren't lost. Dismissed the message? **Undo Last Change** stays in the Project view and the Command Palette until your next change, and says what it will do before doing it.
 - A new app keeps the ports shown in its preview.
 - Pages for a Model fills its names, route, store and other choices from what izzy would pick for the chosen model, and they follow when you choose another model. Choices you changed yourself stay.
 - Search matches an item's other names (CRUD, admin pages). Item pages show a note on render modes, and components show their picture.

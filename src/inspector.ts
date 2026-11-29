@@ -2,8 +2,8 @@
 // Reading uses `izzy inspect` (free account); changing an option uses `izzy set` (Pro). Both run against
 // the editor's buffer with --stdin, and changes are applied through the editor so undo works.
 import * as vscode from 'vscode';
-import { Account, hasPro, isSignedIn, PREVIEW_TIP } from './account';
-import { CliError, ComponentCatalog, friendlyType, hasKindWords, Inspection, isOlder, ItemDescription, Izzy, kebab, KIND_WORDS_SINCE, SettingSchema, settingLabel } from './cli';
+import { Account, isSignedIn, PREVIEW_TIP } from './account';
+import { CliError, cliReady, ComponentCatalog, friendlyType, Inspection, isOlder, ItemDescription, Izzy, kebab, MIN_CLI, SettingSchema, settingLabel } from './cli';
 import { applyToBuffer, ComponentData, where } from './components';
 import { ancestors, findTag } from './markup';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
@@ -176,8 +176,8 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
   }
 
   private async inspectNow(editor: vscode.TextEditor, click: boolean, at?: vscode.Position, why?: string) {
-    if (!hasKindWords()) {
-      this.state = { kind: 'idle', message: `The Properties view needs izzy ${KIND_WORDS_SINCE} or later.` };
+    if (!cliReady()) {
+      this.state = { kind: 'idle', message: `The Properties view needs izzy ${MIN_CLI} or later.` };
       this.render();
       return;
     }

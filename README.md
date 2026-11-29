@@ -16,7 +16,7 @@ Every change is shown before it's made, and can be undone.
 ## Requirements
 
 - **.NET 10 SDK** or later.
-- **The `izzy` tool.** If it's missing, the extension offers to install it. To install it yourself:
+- **The `izzy` tool, 0.1.0-alpha.31 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
 
   ```
   dotnet tool install -g IzzyBlazor.Cli --prerelease
@@ -80,7 +80,7 @@ Make new files from **Project › Add**, or right-click a folder › **IzzyBlazo
 
 Folders and files in these forms have a **Browse…** button, so you never have to type a path.
 
-Each form lists the files it will create and change as you fill it in. When it only creates files, **Create** makes them and opens the new one, with **Undo** in the notification. When it changes files you already have, **Review Changes** opens VS Code's Refactor Preview with the first change shown as a diff, so you can check each one before applying it.
+Each form lists the files it will create and change as you fill it in. When it only creates files, **Create** makes them and opens the new one, with **Undo** in the notification. When it changes files you already have, **Review Changes** opens each changed file as a diff, with **Apply** and **Discard** on it. Apply writes exactly what you reviewed; if a file changed in the meantime, nothing is written and the changes show again. Dismissed the Undo message? **Undo Last Change** stays in the Project view until your next change.
 - **Add to App…** and **Block as a Page…** add a block or page as its own file.
 
 When an item has settings, a form asks for them first: Quick Pick steps for a few, a settings page for more (the `izzyblazor.formStyle` setting picks). After a change, the extension can build the app so problems show right away.
@@ -123,7 +123,7 @@ Put the cursor on an element, or select several, then press **Ctrl+.** (Cmd+. on
 
 Each change is made in the editor, so Undo works.
 
-*Needs a free account and izzy 0.1.0-alpha.30 or later.*
+*Needs a free account.*
 
 ---
 

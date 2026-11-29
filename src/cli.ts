@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (0.1.0-alpha.26) ----
+// ---- The contract as built (contract 2, izzy 0.1.0-alpha.31) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
@@ -171,9 +171,8 @@ export function itemCommand(item: Pick<ListItem, 'id' | 'kind'>): string[] {
 /** The installed izzy's version, set when the extension checks it. */
 let installed: string | undefined;
 export function setInstalledVersion(v: string | undefined) { installed = v; }
-/** Kind words in describe/add and component commands arrived in alpha.26; before that, the id alone. */
-export function hasKindWords(): boolean { return !!installed && !isOlder(installed, KIND_WORDS_SINCE); }
-export const KIND_WORDS_SINCE = '0.1.0-alpha.26';
+/** Whether izzy is installed and new enough for this extension (MIN_CLI). */
+export function cliReady(): boolean { return !!installed && !isOlder(installed, MIN_CLI); }
 
 /** Items izzy names on their own (`izzy describe page`, not `izzy describe page page`). */
 const ALONE = new Set(['crud', 'init', 'page', 'razor']);
@@ -181,7 +180,6 @@ const ALONE = new Set(['crud', 'init', 'page', 'razor']);
 /** The command words for an item: `block hero`, `starter docs`; `crud`, `init`, `page` and `razor` are named alone. */
 export function itemWords(item: Pick<ListItem, 'id' | 'kind'>): string[] {
   if (ALONE.has(item.id)) { return [item.id]; }
-  if (!hasKindWords() && item.kind !== 'component') { return [item.id]; }
   return [item.kind === 'section' ? 'block' : item.kind, item.id];
 }
 
@@ -195,8 +193,8 @@ export class CliError extends Error {
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with. */
-export const MIN_CLI = '0.1.0-alpha.24';
+/** The oldest izzy this extension works with: contract 2, where izzy writes what was reviewed. */
+export const MIN_CLI = '0.1.0-alpha.31';
 
 // ---- Running it ----
 

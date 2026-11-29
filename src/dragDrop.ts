@@ -3,7 +3,7 @@
 // `izzy add component --at` the + button runs. After a drop, VS Code's "Drop with…" choice switches between
 // the tag and the usage example. Blocks have a settings form, so dropping one opens that form at the line.
 import * as vscode from 'vscode';
-import { hasKindWords, Izzy, ListItem } from './cli';
+import { cliReady, Izzy, ListItem, MIN_CLI } from './cli';
 import { changesetEdit, noteMoved, safeLine, safePosition, where } from './components';
 import { pickProject, inCodeBlock, ProjectInfo } from './project';
 
@@ -67,8 +67,8 @@ export class ItemDropProvider implements vscode.DocumentDropEditProvider<Compone
       return undefined;
     }
 
-    if (!hasKindWords()) {
-      void vscode.window.showInformationMessage('Dropping components needs a newer izzy.', 'Update izzy').then((c) => c && vscode.commands.executeCommand('izzy.installCli'));
+    if (!cliReady()) {
+      void vscode.window.showInformationMessage(`Dropping components needs izzy ${MIN_CLI} or later.`, 'Update izzy').then((c) => c && vscode.commands.executeCommand('izzy.installCli'));
       return undefined;
     }
     const project = await pickProject({ requireIzzy: true, uri: doc.uri, quiet: true });

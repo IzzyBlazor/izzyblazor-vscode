@@ -9,13 +9,11 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
-import { CliError, installedVersion, isOlder, Izzy, jsonIn } from './cli';
+import { CliError, Izzy, jsonIn } from './cli';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { pickProject, ProjectInfo } from './project';
 
-/** `--site` (the whole app) arrived in alpha.29. */
-const SITE_SINCE = '0.1.0-alpha.29';
 const PRICING = 'https://izzyblazor.com/pricing';
 const EXCLUDE = '**/{bin,obj,node_modules,.git}/**';
 
@@ -500,19 +498,11 @@ export class Audit implements vscode.Disposable {
 
   private wholeAppItem(project: ProjectInfo): vscode.QuickPickItem & { run: () => Promise<void> } {
     const plan = this.account.state.plan;
-    const version = installedVersion();
-    const tooOld = !!version && isOlder(version, SITE_SINCE);
-    const tag = tooOld ? `needs izzy ${SITE_SINCE} or later` : plan === 'preview' ? 'Pro preview' : 'Pro';
     return {
       label: '$(globe) Whole App',
-      description: tag,
+      description: plan === 'preview' ? 'Pro preview' : 'Pro',
       detail: 'Every page the app links to, or its sitemap lists.',
       run: async () => {
-        if (tooOld) {
-          const c = await vscode.window.showInformationMessage(`Auditing the whole app needs izzy ${SITE_SINCE} or later.`, 'Update izzy');
-          if (c) { void vscode.commands.executeCommand('izzy.installCli'); }
-          return;
-        }
         if (!hasPro(plan) && plan !== 'unknown') { await showGate(this.account, 'pro', { id: 'audit', name: 'Auditing the whole app', kind: 'recipe' } as never); return; }
         await this.start(project, [], true);
       },
@@ -590,9 +580,9 @@ export class Audit implements vscode.Disposable {
     // --json alone writes no files: --out names the folder for report.md, results.json and tasks.md.
     const out = path.join(project.root.fsPath, '.izzy', 'audit', new Date().toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z'));
     const args = ['audit', ...paths, '--run', ...(site ? ['--site'] : []), '--project', project.csproj.fsPath, '--json', '--out', out];
-    // report.html (alpha.30) has a picture of each element; asked for with the others, dropped if izzy won't.
+    // report.html has a picture of each element.
     const baseline = this.scopes[scope] ? ['--baseline', this.scopes[scope]] : [];
-    let proArgs = extras ? ['--format', 'md,json,tasks,html', ...baseline] : [];
+    const proArgs = extras ? ['--format', 'md,json,tasks,html', ...baseline] : [];
     this.lastRun = { project, paths, site };
     if (this.past) { this.backToLatest(); }
     if (!site) {
@@ -612,25 +602,7 @@ export class Audit implements vscode.Disposable {
         { location: vscode.ProgressLocation.Notification, title: `Auditing ${what}`, cancellable: true },
         async (progress, token) => {
           const onLine = (line: string) => progress.report({ message: line.replace(/^\W+\s*/, '') });
-          let r = await this.izzy.capture([...args, ...proArgs], { cwd: project.root.fsPath, token, onLine });
-          // An izzy that won't write the HTML report here: run again without it.
-          if (proArgs.length && r.code === 1 && !r.cancelled && /html/i.test(r.stderr) && !r.stdout.trim()) {
-            this.izzy.log.info('Running the audit again without the HTML report.');
-            proArgs = ['--format', 'md,json,tasks', ...baseline];
-            r = await this.izzy.capture([...args, ...proArgs], { cwd: project.root.fsPath, token, onLine });
-          }
-          // An izzy that won't take these Pro options with --json: run again without them.
-          if (proArgs.length && r.code === 1 && !r.cancelled && /--format|--baseline|tasks/i.test(r.stderr) && !r.stdout.trim()) {
-            this.izzy.log.info('Running the audit again without --format and --baseline.');
-            r = await this.izzy.capture(args, { cwd: project.root.fsPath, token, onLine });
-          }
-          // An izzy older than alpha.30 doesn't know --out: run again without it (no report files then).
-          if (r.code === 1 && !r.cancelled && /--out\b/.test(r.stderr) && !r.stdout.trim()) {
-            this.izzy.log.info('This izzy has no --out; running the audit again without report files.');
-            const without = (a: string[]) => a.filter((x, i) => x !== '--out' && a[i - 1] !== '--out');
-            r = await this.izzy.capture([...without(args), ...proArgs], { cwd: project.root.fsPath, token, onLine });
-          }
-          return r;
+          return this.izzy.capture([...args, ...proArgs], { cwd: project.root.fsPath, token, onLine });
         },
       );
       // izzy has finished: stop the spinner now, before any message that waits to be closed.
@@ -887,7 +859,7 @@ export class Audit implements vscode.Disposable {
       } else {
         void vscode.window.showInformationMessage(
           file === 'tasks.md' ? 'This audit didn’t write tasks.md. Run it again to make one.'
-            : file === 'report.html' ? 'This audit didn’t write an HTML report. izzy 0.1.0-alpha.30 or later writes one.'
+            : file === 'report.html' ? 'This audit didn’t write an HTML report. Run it again to make one.'
               : 'The report file isn’t there any more.');
       }
       return;

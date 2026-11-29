@@ -4,7 +4,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, handleCliError } from './account';
-import { changeset, ChangeSet, CliError, Izzy, ListItem } from './cli';
+import { changeset, ChangeSet, Izzy, ListItem } from './cli';
 import { applyToBuffer, where } from './components';
 import { tagAt } from './markup';
 import { pickProject, ProjectInfo } from './project';
@@ -53,10 +53,6 @@ export class Refactors {
       cs = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: label }, () =>
         this.izzy.json<ChangeSet>([...args(project), '--project', project.csproj.fsPath, '--stdin', '--dry-run'], { cwd: project.root.fsPath, input: t.doc.getText() }).then(changeset));
     } catch (e) {
-      if (e instanceof CliError && /unrecogni[sz]ed|unknown (command|option|argument)|not a valid|did you mean/i.test(e.stderr + e.message)) {
-        void vscode.window.showWarningMessage(`${label} needs izzy 0.1.0-alpha.30 or later.`, 'Update izzy').then((c) => { if (c) { void vscode.commands.executeCommand('izzy.installCli'); } });
-        return;
-      }
       await handleCliError(this.account, e);
       return;
     }

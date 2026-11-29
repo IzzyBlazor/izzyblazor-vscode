@@ -1,8 +1,6 @@
-// Review and apply. The CLI's dry-run changeset becomes one WorkspaceEdit whose entries all need
-// confirmation, so VS Code opens its own Refactor Preview: a file list with checkboxes and a diff
-// per file. Applying through the editor keeps undo and never touches an unsaved buffer behind
-// the person's back.
-import { createHash } from 'node:crypto';
+// Review and apply. izzy's dry run says what would change; changes to existing files open as diffs with
+// Apply and Discard, and on Apply izzy writes exactly what was previewed (--expect), or refuses if a file
+// changed since. New files alone, already listed in the form, are written at once. Undo puts it all back.
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet } from './cli';
@@ -20,13 +18,13 @@ export interface ReviewOptions {
   /** A form just showed the files and izzy's notes: don't ask again before new files, or repeat the notes. */
   shown?: boolean;
   /**
-   * Contract 2: izzy writes. Runs the preview's command for real with --expect; 'stale' when izzy found the
-   * files changed since the preview (exit 6). Without it, the extension writes the files itself.
+   * izzy writes: runs the preview's command for real with --expect. 'stale' when izzy found the files changed
+   * since the preview (exit 6).
    */
-  applyWithIzzy?: (cs: ChangeSet, overwrite: boolean) => Promise<'written' | 'stale' | 'failed'>;
+  apply: (cs: ChangeSet, overwrite: boolean) => Promise<'written' | 'stale' | 'failed'>;
 }
 
-// The proposed text of a changed file, shown as a diff beside the Refactor Preview's list.
+// The proposed text of a changed file, shown as a diff against the file as it is.
 const PROPOSED = 'izzy-proposed';
 const proposed = new Map<string, string>();
 let providerRegistered = false;
@@ -55,14 +53,14 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
   if (cs.conflicts.length) {
     const choice = await vscode.window.showWarningMessage(
       cs.conflicts.length === 1 ? `${cs.conflicts[0]} already exists with other content.` : `${cs.conflicts.length} files already exist with other content.`,
-      { modal: true, detail: cs.conflicts.join('\n') + '\n\nSkip keeps your files. Replace shows them as changes in the review, so you can still uncheck them.' },
+      { modal: true, detail: cs.conflicts.join('\n') + '\n\nSkip keeps your files. Replace shows them in the review, and nothing is written until you apply.' },
       'Skip These Files', 'Replace Them',
     );
     if (!choice) { return 'cancelled'; }
     if (choice === 'Replace Them') { cs = await opts.rerunWithOverwrite(); replace = true; }
   }
 
-  // Stale check: never apply offsets computed against text that has changed since the dry run.
+  // izzy works from the saved files: a changed file with unsaved edits is saved and previewed again.
   for (const file of new Set(cs.inserts.map((i) => i.path))) {
     const uri = vscode.Uri.joinPath(opts.root, file);
     const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
@@ -73,12 +71,6 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
         'Save and Review Again',
       );
       if (choice) { await open.save(); }
-      return 'stale';
-    }
-    const expected = cs.inserts.find((i) => i.path === file)?.originalHash;
-    const text = open?.getText() ?? Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
-    if (expected && expected !== '...' && !hashMatches(text, expected)) {
-      void vscode.window.showWarningMessage(`${file} changed since izzy looked at it. Review again to regenerate the changes.`);
       return 'stale';
     }
   }
@@ -92,58 +84,10 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
     if (!go) { return 'cancelled'; }
   }
 
-  if (opts.applyWithIzzy && cs.hash) { return reviewThenIzzyWrites(cs, opts, replace); }
-
-  // Only new files, already listed in the form: nothing to compare against, so create them now (with Undo).
-  // Changes to existing files go through VS Code's Refactor Preview, with the first one open as a diff.
-  const onlyNew = !cs.inserts.length && !cs.packages.length && !replace && !!opts.shown;
-  const edit = new vscode.WorkspaceEdit();
-  const meta = (description: string): vscode.WorkspaceEditEntryMetadata => ({
-    needsConfirmation: !onlyNew,
-    label: opts.label,
-    description,
-  });
-
-  for (const c of cs.creates) {
-    if (cs.conflicts.includes(c.path) && !replace) { continue; }
-    const uri = vscode.Uri.joinPath(opts.root, c.path);
-    const contents = c.base64 !== undefined ? Buffer.from(c.base64, 'base64') : Buffer.from(c.text ?? '', 'utf8');
-    edit.createFile(uri, { contents, overwrite: replace, ignoreIfExists: !replace }, meta('New file'));
-  }
-
-  for (const ins of cs.inserts) {
-    const uri = vscode.Uri.joinPath(opts.root, ins.path);
-    // Offsets are UTF-16 character positions in the file's text, the same unit TextDocument uses.
-    const doc = await vscode.workspace.openTextDocument(uri);
-    const range = new vscode.Range(doc.positionAt(ins.offset), doc.positionAt(ins.offset + ins.length));
-    edit.replace(uri, range, ins.text, meta(ins.length ? 'Change' : 'Insert'));
-  }
-
-  if (cs.inserts.length) { await showFirstChange(cs, opts.root); }
-  const folders = onlyNew ? await newFolders(opts.root, cs.creates.map((c) => c.path)) : [];
-  let applied: boolean;
-  try {
-    applied = cs.creates.length || cs.inserts.length ? await vscode.workspace.applyEdit(edit, { isRefactoring: !onlyNew }) : true;
-  } finally {
-    await closeProposed();
-  }
-  if (!applied) { return 'cancelled'; }
-
-  const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
-  await openMainFile(created, opts.root);
-  if (onlyNew) { void offerUndo(opts.label, created, opts.root, folders); }
-
-  // TODO(cli): the extension applied the edits itself, so .izzy/items.json isn't updated and the
-  // item's packages aren't added (Gaps: "No way to record an item the extension applied itself").
-  // Until izzy has a record command, add packages with dotnet and leave items.json to that command.
-  if (cs.packages.length) { await addPackages(opts.root, cs.packages); }
-
-  // A build can only fail where existing files changed or packages came in; new files alone don't need one.
-  if (cs.inserts.length || cs.packages.length) { await afterApply(opts.root); }
-  return 'applied';
+  return reviewThenIzzyWrites(cs, opts, replace);
 }
 
-// ---- Contract 2: the review is the extension's, the write is izzy's ----
+// ---- The review is the extension's, the write is izzy's ----
 
 let decide: ((apply: boolean) => void) | undefined;
 /** The Apply and Discard buttons on a proposed change's diff. */
@@ -181,7 +125,7 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   await vscode.workspace.saveAll(false);
   const folders = await newFolders(opts.root, cs.creates.map((c) => c.path));
   const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Applying ${opts.label}…` },
-    () => opts.applyWithIzzy!(cs, replace));
+    () => opts.apply(cs, replace));
   if (result === 'stale') {
     void vscode.window.showInformationMessage(`Since the preview, a file was edited that ${opts.label} also changes, so nothing was written. Here are the changes again.`);
     return 'stale';
@@ -235,24 +179,6 @@ async function askToApply(cs: ChangeSet, opts: ReviewOptions, changed: string[])
     await vscode.commands.executeCommand('setContext', 'izzy.reviewing', false);
     await closeProposed();
   }
-}
-
-/** The first changed file as a diff (saved text against the proposed one), so the editor shows the change. */
-async function showFirstChange(cs: ChangeSet, root: vscode.Uri) {
-  registerProposed();
-  const file = cs.inserts[0].path;
-  const uri = vscode.Uri.joinPath(root, file);
-  const doc = await vscode.workspace.openTextDocument(uri);
-  let text = doc.getText();
-  for (const ins of cs.inserts.filter((i) => i.path === file).sort((a, b) => b.offset - a.offset)) {
-    text = text.slice(0, ins.offset) + ins.text + text.slice(ins.offset + ins.length);
-  }
-  const key = `/${file}`;
-  proposed.set(key, text);
-  const right = vscode.Uri.from({ scheme: PROPOSED, path: key });
-  const more = new Set(cs.inserts.map((i) => i.path)).size - 1;
-  await vscode.commands.executeCommand('vscode.diff', uri, right,
-    `${path.basename(file)}: proposed change${more > 0 ? ` (1 of ${more + 1} files)` : ''}`, { preview: true, preserveFocus: true });
 }
 
 /** Opens what was made: its page or component (a .razor file) first. */
@@ -417,27 +343,6 @@ async function undo(label: string, created: ChangeSet['creates'], root: vscode.U
     '.',
   ].join(''));
   return true;
-}
-
-/** Assumed algorithm: SHA-256 of the UTF-8 text, hex. TODO(cli): document originalHash's algorithm. */
-function hashMatches(text: string, expected: string): boolean {
-  const hex = createHash('sha256').update(text, 'utf8').digest('hex');
-  return hex.toLowerCase() === expected.toLowerCase() || Buffer.from(hex, 'hex').toString('base64') === expected;
-}
-
-async function addPackages(root: vscode.Uri, packages: ChangeSet['packages']) {
-  // One task per package keeps the output readable.
-  for (const p of packages) {
-    const task = new vscode.Task(
-      { type: 'shell', izzy: 'package' },
-      vscode.TaskScope.Workspace,
-      `Add ${p.id} ${p.version}`,
-      'IzzyBlazor',
-      new vscode.ShellExecution('dotnet', ['add', 'package', p.id, '--version', p.version], { cwd: root.fsPath }),
-    );
-    task.presentationOptions = { reveal: vscode.TaskRevealKind.Silent };
-    await runTask(task);
-  }
 }
 
 /** After Apply, offer to build and show the result where the person is (Problems panel via $msCompile). */

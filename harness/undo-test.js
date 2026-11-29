@@ -41,7 +41,7 @@ async function run(name, edit, editedChoice, expect, later = false) {
   const result = await reviewChanges(cs, {
     root, label: 'Hero', shown: true,
     rerunWithOverwrite: () => izzy.dryRun([...args, '--overwrite'], app),
-    applyWithIzzy: async (preview, overwrite) => {
+    apply: async (preview, overwrite) => {
       try { await izzy.json(applyArgs([...args, ...(overwrite ? ['--overwrite'] : [])], preview), { cwd: app }); return 'written'; }
       catch (e) { if (e instanceof CliError && e.code === EXIT_STALE) { return 'stale'; } console.error(e); return 'failed'; }
     },
