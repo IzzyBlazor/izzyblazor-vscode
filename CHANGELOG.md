@@ -31,6 +31,7 @@ The first public version of IzzyBlazor for VS Code.
 - Breadcrumbs show where the component sits. Click one to show that component's options.
 - A filter finds an option by name. A toggle shows only the options the tag sets, and a bar in the margin marks them.
 - To reset an option, choose **Default**, clear the field, or use **Reset**.
+- The pane at the bottom describes the option you point at, and otherwise the one with focus. It keeps one height, so the options don't move as you point.
 - **Set an Option…** (Ctrl+Alt+O, or Ctrl+. on a tag) changes an option without the view. Hovering a tag shows what the component is, with links to its options.
 - The view follows edits made anywhere: undo, other commands, typing and formatters.
 

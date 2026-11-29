@@ -337,12 +337,12 @@ ${elementsHead(this.view.webview, nonce)}
 <style>
   ${BASE_CSS}
   body { padding: 4px 8px 16px 12px; }
-  header { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+  header { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; }
   .crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; margin: 6px 0 0; color: var(--vscode-descriptionForeground); }
   .crumbs .sep { opacity: 0.7; } .crumbs .here { color: var(--vscode-foreground); }
   h2 { font-size: var(--vscode-font-size); font-weight: 600; margin: 0; }
   header .link { margin-left: auto; }
-  .summary { color: var(--vscode-descriptionForeground); margin: 0 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .summary { color: var(--vscode-descriptionForeground); margin: 0 0 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .empty { margin: 12px 0; color: var(--vscode-descriptionForeground); }
   .notice { background: var(--vscode-inputValidation-warningBackground); border: 1px solid var(--vscode-inputValidation-warningBorder); padding: 4px 8px; border-radius: 3px; margin: 0 0 8px; }
   .tools { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
@@ -359,13 +359,16 @@ ${elementsHead(this.view.webview, nonce)}
   .row label, .row .name, .row .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .def { color: var(--vscode-descriptionForeground); }
   .row vscode-textfield, .row vscode-single-select { width: 100%; min-width: 0; }
+  /* A checkbox in an inline span gets a line box under it, which made its rows taller than the others. */
+  .row .check { display: flex; align-items: center; }
+  .row vscode-checkbox { margin: 0; }
   /* Reset sits at the end of the name, shown on hover or focus: it takes no width from the values. */
   .row .lab { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .row .lab label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .lab vscode-icon[data-unset] { display: none; flex: none; }
   .row:hover .lab vscode-icon[data-unset], .row:focus-within .lab vscode-icon[data-unset] { display: inline-flex; }
   #desc .reset { margin-left: 2px; }
-  .code-row { min-height: 24px; }
+  .code-row { min-height: 28px; }
   .code-row .val { color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family); font-size: min(var(--vscode-editor-font-size), var(--vscode-font-size)); }
   .bound { font-family: var(--vscode-editor-font-family); font-size: min(var(--vscode-editor-font-size), var(--vscode-font-size)); }
   .bound::before { content: '\\21C4  '; color: var(--vscode-descriptionForeground); }
@@ -375,13 +378,19 @@ ${elementsHead(this.view.webview, nonce)}
   .row.extra { display: none; }
   vscode-collapsible.all .row.extra, body.searching .row.extra { display: grid; }
   body.searching .more { display: none; }
-  .more { display: block; margin: 4px 0 2px; }
+  .more { display: block; margin: 2px 0 0; line-height: 22px; }
   .previewbar, .pro { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); color: var(--vscode-descriptionForeground); }
-  #desc { position: sticky; bottom: 0; margin: 10px -8px -16px -12px; padding: 6px 8px 8px 12px; min-height: 3.6em;
+  /* One fixed height whatever it describes: a pane that grew and shrank with each option moved the rows under
+     the pointer, which then described another option, and the view flickered between the two. Five lines: the
+     name, the meta line, three of the description (the rest in its tooltip). */
+  html, body { overflow-anchor: none; }
+  #desc { position: sticky; bottom: 0; margin: 10px -8px -16px -12px; padding: 6px 8px 8px 12px; line-height: 1.4;
+    box-sizing: border-box; height: calc(7em + 15px); overflow: hidden;
     background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); }
   code { font-size: min(var(--vscode-editor-font-size), var(--vscode-font-size)); }
   #desc .t { font-weight: 600; } #desc .meta, #desc .hint { color: var(--vscode-descriptionForeground); }
-  #desc .d { margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  #desc > div:not(.d) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #desc .d { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 </style></head><body><div id="root">${body}</div><footer id="desc" hidden></footer>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
@@ -438,14 +447,36 @@ ${elementsHead(this.view.webview, nonce)}
     const same = (d.label || '').replace(/\\s+/g, '').toLowerCase() === (d.attr || '').toLowerCase();
     desc.innerHTML = '<div><span class="t">' + esc(d.label || '') + '</span>' + (same ? '' : ' <code class="meta">' + esc(d.attr || '') + '</code>') + '</div>'
       + (meta ? '<div class="meta">' + meta + '</div>' : '')
-      + '<div class="d">' + (d.desc ? esc(d.desc) : '<span class="hint">No description.</span>') + '</div>';
+      + '<div class="d"' + (d.desc ? ' title="' + esc(d.desc) + '"' : '') + '>' + (d.desc ? esc(d.desc) : '<span class="hint">No description.</span>') + '</div>';
   };
   const hint = () => {
     const desc = document.getElementById('desc');
     if (desc) desc.innerHTML = '<span class="hint">Point to an option to see what it does.</span>';
   };
-  document.addEventListener('mouseover', (e) => { const r = e.target.closest && e.target.closest('.row[data-label]'); if (r) describe(r); });
-  document.addEventListener('focusin', (e) => { const r = e.target.closest && e.target.closest('.row[data-label]'); if (r) describe(r); });
+  // Pointing at an option shows it for as long as the pointer is there; otherwise the pane belongs to the option
+  // with focus, or shows the hint when none has it. Moving into the pane itself keeps it, so its Reset link
+  // doesn't change under the pointer.
+  const rowOf = (el) => (el && el.closest ? el.closest('.row[data-label]') : null);
+  const inPane = (el) => !!(el && el.closest && el.closest('#desc'));
+  let pointed = null;
+  const home = () => {
+    const a = document.activeElement;
+    if (inPane(a)) return;
+    const r = rowOf(a);
+    if (r) describe(r); else hint();
+  };
+  document.addEventListener('mouseover', (e) => {
+    if (inPane(e.target)) return;
+    const r = rowOf(e.target);
+    if (r === pointed) return;
+    pointed = r;
+    if (r) describe(r); else home();
+  });
+  document.documentElement.addEventListener('mouseleave', () => { pointed = null; home(); });
+  // Moving focus (Tab, or a click into a field) is deliberate: it shows that option even under a resting pointer.
+  document.addEventListener('focusin', (e) => { const r = rowOf(e.target); if (r) describe(r); });
+  // Focus leaving the options (to the filter, or nowhere) while the pointer isn't on one: back to the hint.
+  document.addEventListener('focusout', () => setTimeout(() => { if (!pointed) home(); }, 0));
 
   // The divider between names and values: drag the right edge of the names.
   const state = vscode.getState() || {};
@@ -556,7 +587,7 @@ ${elementsHead(this.view.webview, nonce)}
           // Shows the value in effect: the tag's, else the default (a bool with none is off). The bar in the
           // margin says whether the tag sets it, as in VS Code's Settings editor.
           const on = (value !== '' ? value : fallback || 'false').toLowerCase() === 'true';
-          return `<span><vscode-checkbox id="${id}" data-option="${esc(n)}" aria-label="${label}" ${on ? 'checked' : ''}></vscode-checkbox></span>`;
+          return `<span class="check"><vscode-checkbox id="${id}" data-option="${esc(n)}" aria-label="${label}" ${on ? 'checked' : ''}></vscode-checkbox></span>`;
         }
         case 'enum':
           return `<vscode-single-select id="${id}" data-option="${esc(n)}" aria-label="${label}"><vscode-option value="" ${value === '' ? 'selected' : ''}>${esc(fallback ? `${fallback} (default)` : 'Default')}</vscode-option>${(p.enum ?? [])
