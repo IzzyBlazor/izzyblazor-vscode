@@ -2,7 +2,7 @@
 // Reading uses `izzy inspect` (free account); changing an option uses `izzy set` (Pro). Both run against
 // the editor's buffer with --stdin, and changes are applied through the editor so undo works.
 import * as vscode from 'vscode';
-import { Account, isSignedIn, PREVIEW_TIP } from './account';
+import { Account, isSignedIn } from './account';
 import { CliError, cliReady, ComponentCatalog, friendlyType, Inspection, isOlder, ItemDescription, Izzy, kebab, MIN_CLI, SettingSchema, settingLabel } from './cli';
 import { applyToBuffer, ComponentData, where } from './components';
 import { ancestors, findTag } from './markup';
@@ -621,8 +621,6 @@ ${elementsHead(this.view.webview, nonce)}
 
     const notice = catalog.source === 'tool' && catalog.projectVersion && catalog.projectVersion !== catalog.version
       ? `<p class="notice">Options from IzzyBlazor ${esc(catalog.version)}; this app uses ${esc(catalog.projectVersion)}.</p>` : '';
-    const preview = this.account.state.plan === 'preview'
-      ? `<vscode-badge title="${esc(PREVIEW_TIP)}">Pro preview</vscode-badge>` : '';
     // Breadcrumbs: the components this one sits in, outermost first. Components are links; named child
     // content (<Columns>, <EmptyContent>) is shown as text, since it has no options of its own.
     const known = new Set(catalog.components.flatMap((c) => [c.name, c.id]));
@@ -630,7 +628,7 @@ ${elementsHead(this.view.webview, nonce)}
     const crumbs = chain.length ? `<nav class="crumbs" aria-label="Where this component sits">${chain.map((a) => known.has(a.name)
       ? `<button type="button" class="link crumb" data-crumb="${a.start}" title="Show ${esc(a.name)}'s options">${esc(a.name)}</button>`
       : `<span class="crumb plain">${esc(a.name)}</span>`).join('<span class="sep" aria-hidden="true">\u203a</span>')}<span class="sep" aria-hidden="true">\u203a</span><span class="crumb here">${esc(name)}</span></nav>` : '';
-    return `<span id="target" data-at="${inspection.start}" hidden></span>${crumbs}<header><h2>${esc(name)}</h2>${preview}${inspection.docs ? `<button type="button" class="link" data-msg="docs" title="Open the docs for ${esc(name)}">Docs</button>` : ''}</header>
+    return `<span id="target" data-at="${inspection.start}" hidden></span>${crumbs}<header><h2>${esc(name)}</h2>${inspection.docs ? `<button type="button" class="link" data-msg="docs" title="Open the docs for ${esc(name)}">Docs</button>` : ''}</header>
 ${desc?.summary ? `<p class="summary" title="${esc(desc.summary)}">${esc(desc.summary)}</p>` : ''}
 ${notice}
 ${props.length > 8 || anySet ? `<div class="tools"><vscode-textfield class="filter" placeholder="Filter options" aria-label="Filter options"><vscode-icon slot="content-before" name="filter"></vscode-icon>${anySet ? `<vscode-icon slot="content-after" class="setonly" name="diff-modified" action-icon role="button" aria-pressed="false" label="Show only options set on this tag" title="Show only options set on this tag"></vscode-icon>` : ''}</vscode-textfield></div>` : ''}
