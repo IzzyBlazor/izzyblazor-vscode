@@ -7,49 +7,60 @@
 export const COLOR_GROUPS = ['Brand', 'Status', 'Page and surfaces', 'Text and lines', 'Made from other colors'];
 
 export const COLORS_CSS = String.raw`
-  .colors { padding: 12px 20px 32px; max-width: 1100px; }
-  .colors header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 4px; }
-  .colors header h1 { font-size: 1.25em; font-weight: 600; margin: 0; }
-  .colors header .tools { margin-left: auto; }
-  .colors .lede { color: var(--vscode-descriptionForeground); margin: 0 0 12px; max-width: 70ch; line-height: 1.45; }
-  .ctable { border-collapse: collapse; width: 100%; max-width: none; }
-  .ctable th { font-weight: 600; color: var(--vscode-descriptionForeground); white-space: nowrap; }
-  .ctable td, .ctable th { padding: 6px 8px; vertical-align: middle; }
-  .ctable td.nm { font-weight: 600; white-space: nowrap; }
+  /* One column, one width: the headings, their buttons and the tables share the same edges. */
+  .colors { padding: 16px 24px 40px; max-width: 960px; }
+  .colors section + section { margin-top: 32px; }
+  .shead { display: flex; align-items: center; gap: 12px; margin: 0 0 4px; }
+  .shead h2 { font-size: 1.1em; font-weight: 600; margin: 0; text-transform: none; letter-spacing: 0; color: var(--vscode-foreground); }
+  .shead vscode-button { margin-left: auto; }
+  .colors .lede { color: var(--vscode-descriptionForeground); margin: 0 0 12px; line-height: 1.45; }
+  .colors table { border-collapse: collapse; width: 100%; max-width: none; table-layout: fixed; }
+  .colors th, .colors td { padding: 6px 8px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--vscode-widget-border, #8883); }
+  .colors thead th { font-weight: 600; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+  .colors code { font-size: .92em; }
+  /* Your colors */
+  .ctable col.c-name { width: 16%; } .ctable col.c-light, .ctable col.c-dark { width: 17%; } .ctable col.c-on { width: 20%; } .ctable col.c-acts { width: 64px; }
+  .ctable td.nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ctable td.nm vscode-icon { vertical-align: middle; }
-  .pick { display: inline-flex; align-items: center; gap: 6px; }
-  .pick input[type=color] { width: 32px; height: 24px; }
-  .pick vscode-textfield { width: 96px; }
-  .on { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
-  .chip { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 22px; padding: 0 6px; border-radius: 4px; font-weight: 600; box-shadow: inset 0 0 0 1px #0002; }
-  .uses code { white-space: nowrap; }
-  .acts { white-space: nowrap; text-align: right; }
+  .ctable td.nm vscode-textfield { width: 100%; }
+  .pick { display: flex; align-items: center; gap: 6px; }
+  .pick input[type=color] { flex: none; width: 28px; height: 24px; }
+  .pick vscode-textfield { flex: 1; min-width: 0; }
+  .on { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; margin-right: 10px; }
+  .chip { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 22px; border-radius: 4px; font-weight: 600; box-shadow: inset 0 0 0 1px #0002; }
+  .uses { overflow: hidden; } .uses code { white-space: nowrap; margin-right: 6px; }
+  .acts { text-align: right; white-space: nowrap; }
   tr.edited td { border-bottom: 0; }
   tr.pending td { padding-top: 0; }
-  tr.pending .bar { position: static; border: 0; padding: 4px 0 8px; margin: 0; background: transparent; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  tr.pending .bar { position: static; border: 0; padding: 0 0 6px; margin: 0; background: transparent; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .err { color: var(--vscode-errorForeground); }
-  .empty { padding: 20px 16px; border: 1px dashed var(--vscode-widget-border, #8886); border-radius: 4px; color: var(--vscode-descriptionForeground); line-height: 1.6; max-width: 70ch; }
-  .lib h2 { margin-top: 28px; }
-  .lib h3 { margin: 16px 0 4px; }
-  .lib table { max-width: none; }
-  .lib td.sw2 { white-space: nowrap; width: 1%; }
-  .lib .big { display: inline-block; width: 22px; height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px #0003; vertical-align: middle; margin-right: 4px; }
-  .lib .big.none { background: repeating-linear-gradient(45deg, transparent 0 3px, #8884 3px 4px); }
-  .lib td.d { color: var(--vscode-descriptionForeground); }
-  .tabhint { color: var(--vscode-descriptionForeground); }
+  .empty { padding: 16px; border: 1px dashed var(--vscode-widget-border, #8886); border-radius: 4px; color: var(--vscode-descriptionForeground); line-height: 1.5; }
+  /* IzzyBlazor's colors: one table, a heading row per group, so every group's columns line up. */
+  .ltable col.l-light, .ltable col.l-dark { width: 52px; } .ltable col.l-name { width: 34%; }
+  .ltable thead th.lsw { text-align: center; }
+  .ltable td.lsw { text-align: center; padding: 4px 0; }
+  .ltable tr.grp th { padding-top: 18px; font-weight: 600; color: var(--vscode-foreground); border-bottom: 1px solid var(--vscode-widget-border, #8883); }
+  .ltable tbody:first-of-type tr.grp th { padding-top: 8px; }
+  .ltable td.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ltable td.n code { color: var(--vscode-descriptionForeground); margin-left: 6px; }
+  .ltable td.d { color: var(--vscode-descriptionForeground); }
+  .big { display: inline-block; width: 22px; height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px #8885; vertical-align: middle; }
+  .big.none { background: repeating-linear-gradient(45deg, transparent 0 3px, #8884 3px 4px); }
 `;
 
 export const COLORS_HTML = String.raw`
-<section class="colors" aria-label="Colors">
-  <header><h1>Your colors</h1><span class="tools"><vscode-button id="addColor" icon="add">Add Color</vscode-button></span></header>
-  <p class="lede">Colors of your app's own, beside IzzyBlazor's. Pages use each as <code>Accent.Name</code> and <code>Color.Name</code>, and CSS as <code>var(--ib-color-name)</code>. Each change is shown for you to review before it's made.</p>
-  <div id="own"><p class="muted">Reading your app's colors…</p></div>
-  <div class="lib">
-    <h2>IzzyBlazor's colors</h2>
-    <p class="lede">As your theme draws them, in light and dark. Change them on the Theme tab: Brand and Gray.</p>
+<div class="colors">
+  <section aria-labelledby="ownTitle">
+    <div class="shead"><h2 id="ownTitle">Your colors</h2><vscode-button id="addColor" icon="add">Add Color</vscode-button></div>
+    <p class="lede">Colors of your app's own, for what IzzyBlazor's don't cover. Pages use each as <code>Accent.Name</code> or <code>Color.Name</code>, and CSS as <code>var(--ib-color-name)</code>. Each change is shown for you to review before it's made.</p>
+    <div id="own"><p class="muted">Reading your app's colors…</p></div>
+  </section>
+  <section aria-labelledby="libTitle">
+    <div class="shead"><h2 id="libTitle">IzzyBlazor's colors</h2></div>
+    <p class="lede">As your theme draws them, in light and dark mode. Change them on the Theme tab, with Brand and Gray.</p>
     <div id="libColors"><p class="muted">These show once the sample has loaded on the Theme tab.</p></div>
-  </div>
-</section>`;
+  </section>
+</div>`;
 
 /** The tab's script. Uses the page's `vscode`, `ratio` (CONTRAST_JS) and `fit`; `libTokens` is measured by `send`. */
 export const COLORS_JS = String.raw`
@@ -84,8 +95,8 @@ export const COLORS_JS = String.raw`
     if (!colorData.canEdit) add.title = 'This izzy can’t change your app’s colors. Update izzy.';
     const own = colorData.own;
     if (!own.length && !adding) {
-      box.innerHTML = '<div class="empty">Your app has no colors of its own yet. Add one for something IzzyBlazor’s colors don’t cover, such as a promotion, a plan or a category. '
-        + (colorData.canEdit ? '<br><vscode-button data-cmsg="add" icon="add">Add Color</vscode-button>' : 'This izzy can’t add them: update izzy.') + '</div>';
+      box.innerHTML = '<div class="empty">Your app has no colors of its own yet. ' + (colorData.canEdit
+        ? 'Add one with Add Color, for something such as a promotion, a plan or a category.' : 'This izzy can’t add them: update izzy.') + '</div>';
       return;
     }
     let rows = '';
@@ -109,20 +120,24 @@ export const COLORS_JS = String.raw`
     }
     const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-ckey], #newName');
     const key = focused ? (focused.id || focused.dataset.ckey + '|' + focused.dataset.cs + '|' + focused.tagName) : '';
-    box.innerHTML = '<table class="ctable"><thead><tr><th>Name</th><th>Light mode</th><th>Dark mode</th><th>Text on it (light, dark)</th><th>Pages use it as</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+    box.innerHTML = '<table class="ctable"><colgroup><col class="c-name"><col class="c-light"><col class="c-dark"><col class="c-on"><col class="c-uses"><col class="c-acts"></colgroup>'
+      + '<thead><tr><th>Name</th><th>Light mode</th><th>Dark mode</th><th>Text on it</th><th>Pages use it as</th><th><span hidden>Actions</span></th></tr></thead><tbody>' + rows + '</tbody></table>';
     if (key) { const again = [...box.querySelectorAll('[data-ckey], #newName')].find((el) => (el.id || el.dataset.ckey + '|' + el.dataset.cs + '|' + el.tagName) === key); if (again) again.focus(); }
   };
   const renderLibrary = () => {
     const box = document.getElementById('libColors');
     if (!colorData || !colorData.groups) return;
     if (!libColors.light && !libColors.dark) return;
-    const sw = (c) => c ? '<span class="big" style="background:rgb(' + c.join(',') + ')"></span>' : '<span class="big none"></span>';
-    let html = '';
+    const sw = (c, scheme, n) => '<td class="lsw">' + (c ? '<span class="big" style="background:rgb(' + c.join(',') + ')" title="' + escH(n) + ' in ' + scheme + ' mode"></span>' : '<span class="big none" title="Not measured"></span>') + '</td>';
+    const words = (v) => { const w = v.replace(/^--ib-(color-)?/, '').split('-'); return w.map((x, i) => (i ? x : x[0].toUpperCase() + x.slice(1))).join(' '); };
+    let html = '<table class="ltable"><colgroup><col class="l-light"><col class="l-dark"><col class="l-name"><col></colgroup>'
+      + '<thead><tr><th class="lsw">Light</th><th class="lsw">Dark</th><th>Name</th><th>What it\u2019s for</th></tr></thead>';
     for (const g of colorData.groups) {
-      html += '<h3>' + escH(g.name) + '</h3><table><tbody>' + g.colors.map((t) =>
-        '<tr><td class="sw2">' + sw((libColors.light || {})[t.name]) + sw((libColors.dark || {})[t.name]) + '</td><td><code>' + escH(t.name) + '</code></td><td class="d">' + escH(t.description || '') + '</td></tr>').join('') + '</tbody></table>';
+      html += '<tbody><tr class="grp"><th colspan="4">' + escH(g.name) + '</th></tr>' + g.colors.map((t) =>
+        '<tr>' + sw((libColors.light || {})[t.name], 'light', t.name) + sw((libColors.dark || {})[t.name], 'dark', t.name)
+        + '<td class="n" title="' + escH(t.name) + '">' + escH(words(t.name)) + '<code>' + escH(t.name) + '</code></td><td class="d">' + escH(t.description || '') + '</td></tr>').join('') + '</tbody>';
     }
-    box.innerHTML = html;
+    box.innerHTML = html + '</table>';
   };
   const editOf = (key) => {
     if (key === '+') return adding;
