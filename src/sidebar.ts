@@ -13,6 +13,8 @@ export const status = {
   cliVersion: undefined as string | undefined,
   hasProject: false,
   signedIn: false,
+  /** On Pro (or its preview): Pro items say "Pro" in their description until then. */
+  pro: false,
   /** The app running with hot reload (its folder), and its address. */
   running: undefined as string | undefined,
   runningUrl: undefined as string | undefined,
@@ -189,16 +191,17 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       case 'Maintain': {
         // izzy's record of generated items (.izzy/items.json) comes back here with upgrades (stage 5), each with Update.
         return [
-          act('Update izzy', 'cloud-download', 'izzy.installCli', [], status.cli === 'outdated' ? `${status.cliVersion ?? ''} \u00b7 too old for this extension`.trim() : status.cliVersion,
+          ...(has(F.upgradePlan) ? [act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : 'Pro',
+            'What moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, files that need you (global.json, Docker, CI) and the names to change. Then the update, reviewed before it’s written.')] : []),
+          act('Update izzy CLI', 'cloud-download', 'izzy.installCli', [], status.cli === 'outdated' ? `${status.cliVersion ?? ''} \u00b7 too old for this extension`.trim() : status.cliVersion,
             'Updates the izzy tool to its newest version: this app\u2019s own when it pins one in .config/dotnet-tools.json, else the global one.'),
           // The app's package behind izzy: move it to izzy's version (they ship together).
           ...(status.cliVersion && project.izzyVersion && /^\d/.test(project.izzyVersion) && isOlder(project.izzyVersion, status.cliVersion)
             ? [act('Update the App to izzy\u2019s Version', 'package', 'izzy.doctor.updatePackage', [project.csproj.fsPath, status.cliVersion],
-              `${project.izzyVersion} \u2192 ${status.cliVersion}`, 'Updates the app\u2019s IzzyBlazor package to match izzy. Build afterwards: renamed APIs show as errors until izzy upgrade can rewrite them.')]
+              `${project.izzyVersion} \u2192 ${status.cliVersion}`, 'Moves the app\u2019s IzzyBlazor package, and its own izzy, to izzy\u2019s version. You review the change first. Names the releases in between renamed show in the Problems panel.')]
             : []),
-          ...(has(F.check) ? [act('Check for IzzyBlazor Renames', 'replace-all', 'izzy.check.run', [arg],
-            status.renames ? `${status.renames} ${status.renames === 1 ? 'use' : 'uses'}` : status.renames === 0 ? 'None' : undefined,
-            'Finds names IzzyBlazor renamed or removed that the app still uses. They show in the Problems panel, and a renamed one can be changed for you (Ctrl+.).')] : []),
+          // Changed IzzyBlazor names aren't a row: izzy check runs on start and on save, its warnings are in the
+          // Problems panel, and the group's description counts them. Check for Changed IzzyBlazor Names is in the palette.
           act('Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Writes the IzzyBlazor skill and MCP settings for coding agents.'),
           act('Check Setup', 'pulse', 'izzy.checkSetup', [], undefined, '.NET, izzy, the app\u2019s versions, your account and the audit\u2019s browser.'),
         ];
@@ -240,7 +243,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     const behind = status.cli === 'outdated'
       || (!!status.cliVersion && !!project.izzyVersion && /^\d/.test(project.izzyVersion) && isOlder(project.izzyVersion, status.cliVersion));
     nodes.push({ type: 'group', label: 'Maintain', icon: 'tools', project,
-      description: behind ? 'Update available' : status.renames ? `${status.renames} renamed ${status.renames === 1 ? 'name' : 'names'}` : undefined,
+      description: behind ? 'Update available' : status.renames ? `${status.renames} changed IzzyBlazor ${status.renames === 1 ? 'name' : 'names'}` : undefined,
       tooltip: behind ? (status.cli === 'outdated' ? 'izzy is older than this extension needs.' : `The app uses IzzyBlazor ${project.izzyVersion}; izzy is ${status.cliVersion}.`)
         : status.renames ? 'The app uses names IzzyBlazor renamed or removed. They’re in the Problems panel.' : undefined });
     return nodes;

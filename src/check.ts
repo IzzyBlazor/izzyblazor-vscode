@@ -260,7 +260,7 @@ export class LibraryCheck implements vscode.Disposable, vscode.CodeActionProvide
       .then((c) => { if (c) { void vscode.workspace.saveAll(false); } });
   }
 
-  /** Check for IzzyBlazor Renames: checks now and says what it found. */
+  /** Check for Changed IzzyBlazor Names (Command Palette): checks now and says what it found. */
   async run(project?: ProjectInfo) {
     if (!has(F.check)) {
       void vscode.window.showInformationMessage('This izzy can’t check for renamed IzzyBlazor names. Update izzy.', 'Update izzy')

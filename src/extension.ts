@@ -15,7 +15,8 @@ import { openFeedback } from './feedback';
 import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, showGetStartedAgain, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
-import { registerReviewCommands, reviewChanges } from './review';
+import { registerReviewCommands, reviewChanges, ReviewResult } from './review';
+import { Upgrades } from './upgrade';
 import { Audit } from './audit';
 import { LibraryCheck } from './check';
 import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
@@ -106,18 +107,28 @@ export async function activate(context: vscode.ExtensionContext) {
     getStartedView, bindGetStarted(getStartedView, getStarted),
     vscode.window.createTreeView('izzy.app', { treeDataProvider: appProvider }),
     vscode.window.createTreeView('izzy.help', { treeDataProvider: new HelpProvider() }),
-    account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); changed(); }),
+    account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = hasPro(a.plan); changed(); }),
   );
   cmd('izzy.dismissGetStarted', () => dismissGetStarted());
   cmd('izzy.feedback', (about?: unknown) => openFeedback(izzy, account, typeof about === 'string' ? about : undefined));
   const extVersion = String(context.extension.packageJSON.version);
   cmd('izzy.reportBug', async () => reportBug(extVersion, reportText(await runChecks(izzy, account))));
   cmd('izzy.checkSetup', () => showSetupCheck(izzy, account, extVersion));
-  cmd('izzy.doctor.updatePackage', (csproj: string, version: string) => {
-    const t = vscode.window.createTerminal({ name: 'IzzyBlazor: update package', cwd: path.dirname(csproj) });
-    t.show();
-    t.sendText(`dotnet add "${csproj}" package IzzyBlazor --version ${version}`);
+  // The app's package (and its own izzy) to izzy's version, through izzy update, reviewed like any change.
+  cmd('izzy.doctor.updatePackage', async (csproj: string, version: string) => {
+    const project = (await findProjects()).find((p) => p.csproj.fsPath === csproj) ?? await pickProject({ requireIzzy: true });
+    if (!project) { return; }
+    if (await dryRunAndReview(['update', '--to', version, '--no-build', '--project', project.csproj.fsPath], project, `IzzyBlazor ${version}`) === 'applied') {
+      await checkCli();
+      appProvider.refresh();
+      void libraryCheck?.run(project);
+    }
   });
+  // Update IzzyBlazor… (Pro): what the newest release takes, then the update and izzy's renames.
+  const upgrades = new Upgrades(izzy, account, (args, project, label, opts) => dryRunAndReview(args, project, label, opts?.item, opts?.build ?? true));
+  context.subscriptions.push(upgrades);
+  cmd('izzy.upgrade', (arg?: { project?: ProjectInfo }) => upgrades.open(arg?.project));
+  cmd('izzy.upgrade.update', () => upgrades.updateNow());
   cmd('izzy.doctor.restoreTool', (dir: string) => {
     const t = vscode.window.createTerminal({ name: 'IzzyBlazor: restore tool', cwd: dir });
     t.show();
@@ -418,7 +429,7 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
 }
 
 /** Dry run → review → apply, again if the files moved under us. Handles the tier exit codes. */
-async function dryRunAndReview(args: string[], project: ProjectInfo, label: string, item?: ListItem) {
+async function dryRunAndReview(args: string[], project: ProjectInfo, label: string, item?: ListItem, build = true): Promise<ReviewResult | undefined> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let cs: ChangeSet;
     try {
@@ -428,11 +439,12 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
       );
     } catch (e) {
       if (await handleCliError(account, e, item)) { continue; } // signed in; try again
-      return;
+      return undefined;
     }
     const result = await reviewChanges(cs, {
       root: project.root,
       label,
+      build,
       shown: formJustSubmitted(),
       rerunWithOverwrite: () => izzy.dryRun([...args, '--overwrite'], project.root.fsPath),
       // izzy writes the previewed changes, adds the packages and records the item.
@@ -448,8 +460,9 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
       },
     });
     if (result === 'applied') { void markDone('added'); }
-    if (result !== 'stale') { return; }
+    if (result !== 'stale') { return result; }
   }
+  return 'stale';
 }
 
 async function addItem(item?: ListItem, at?: { file: string; line: number }) {

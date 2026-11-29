@@ -22,6 +22,8 @@ export interface ReviewOptions {
    * since the preview (exit 6).
    */
   apply: (cs: ChangeSet, overwrite: boolean) => Promise<'written' | 'stale' | 'failed'>;
+  /** False: don't offer the build after Apply, because another change follows (an update's renames). */
+  build?: boolean;
 }
 
 // The proposed text of a changed file, shown as a diff against the file as it is.
@@ -138,8 +140,8 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   }
   const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
   await openMainFile(created, opts.root);
-  void offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written });
-  if (cs.inserts.length || cs.packages.length) { await afterApply(opts.root); }
+  void offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed);
+  if ((cs.inserts.length || cs.packages.length) && opts.build !== false) { await afterApply(opts.root); }
   return 'applied';
 }
 
@@ -255,14 +257,15 @@ export async function undoLastChange(confirm = true) {
  * is kept unless the person says to put it back anyway.
  */
 async function offerUndo(label: string, created: ChangeSet['creates'], root: vscode.Uri, folders: string[] = [],
-  files?: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> }) {
+  files?: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> }, changedPaths: string[] = []) {
   const names = created.map((c) => c.path);
-  const changedFiles = [...(files?.before.keys() ?? [])].filter((k) => k !== '.izzy/items.json' && !k.endsWith('.csproj'));
+  // The files the change edits, as the review showed them; not the project files kept only for added packages.
+  const changedFiles = changedPaths;
   const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
   // "Created Hero.razor." "Changed Reports.razor." "Created 2 files and changed 2."
   const what = names.length && changedFiles.length
     ? `Created ${count(names.length)} and changed ${changedFiles.length}`
-    : names.length ? `Created ${fileList(names)}` : `Changed ${fileList(changedFiles)}`;
+    : names.length ? `Created ${fileList(names)}` : changedFiles.length ? `Changed ${fileList(changedFiles)}` : `Added ${label} to the app`;
   setLastChange({ label, run: (confirm) => undo(label, created, root, folders, files, changedFiles, confirm) });
   const choice = await vscode.window.showInformationMessage(`${what}.`, 'Undo');
   if (choice === 'Undo') { await undoLastChange(false); }
