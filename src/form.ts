@@ -3,6 +3,7 @@
 import * as vscode from 'vscode';
 import { ItemDescription, SettingSchema, settingLabel } from './cli';
 import { hasPro, Plan } from './account';
+import { testHooks } from './testHooks';
 
 export type Values = Record<string, string | boolean | number>;
 const BACK = Symbol('back');
@@ -40,6 +41,7 @@ export function useQuickPick(desc: ItemDescription): boolean {
  * common path is two or three steps.
  */
 export async function collectWithQuickPick(desc: ItemDescription, opts: FormOptions): Promise<Values | undefined> {
+  if (testHooks.form) { return testHooks.form({ kind: 'quickPick', desc, initial: opts.initial }); }
   const values: Values = { ...(opts.initial ?? {}) };
   const settings = visibleSettings(desc).filter(([name]) => !(name in values));
   const important = settings.filter(([, s]) => s['x-priority'] === 'important');

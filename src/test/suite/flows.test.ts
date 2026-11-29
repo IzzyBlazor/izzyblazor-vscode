@@ -1,0 +1,157 @@
+// The checks Israel did by hand on Nov 28 (docs/test-2026-11-28.md), against the real izzy on a copy of SuperCRM.
+// The commands run as from the UI; messages and forms are answered by the helpers, and results checked on disk.
+import * as assert from 'node:assert';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { contract, F, has } from '../../capabilities';
+import type { ListItem } from '../../cli';
+import { testHooks } from '../../testHooks';
+import { answer, APP, differences, extension, file, izzyRuns, original, proposedTabs, read, reset, shownMessage, shownText, wait } from './helpers';
+
+const HERO = { id: 'hero', kind: 'block', tier: 'account', name: 'Hero', category: 'Heroes', summary: '' } as ListItem;
+const PAGE = 'Components/Pages/Reports.razor';
+const EDIT = '\n<p>Edited after.</p>\n';
+const APPLY = /: .*\. Apply\?$/;
+const DONE = /^(Created|Changed) /;
+const UNDID = /^Undid /;
+/** Messages any flow may show on the way, answered as the person would. */
+const ALONG: [RegExp, string][] = [[/^Before you review/, 'Review Changes']];
+
+/** Add to App for the Hero block, into Reports.razor. */
+async function addHero() {
+  testHooks.form = async () => ({ Into: PAGE });
+  await vscode.commands.executeCommand('izzy.addItem', HERO);
+}
+
+/** Fails with what was shown, so a failure says where the flow went. */
+function check(ok: boolean, what: string) { assert.ok(ok, `${what}\nShown:\n${shownText()}\nDifferences:\n  ${differences().join('\n  ') || '(none)'}`); }
+
+suite('IzzyBlazor against the real izzy', () => {
+  suiteSetup(async function () { this.timeout(300_000); await extension(); });
+  setup(() => reset());
+  teardown(() => reset());
+
+  test('the app’s own izzy answers when its parent folder is open', async () => {
+    const { izzy } = await extension();
+    assert.strictEqual(vscode.workspace.workspaceFolders?.[0].uri.fsPath.toLowerCase(), path.dirname(APP).toLowerCase(), 'VS Code should have the app’s parent folder open.');
+    const inv = izzy.invocation();
+    assert.ok(inv.local, `izzy should be the app’s own (dotnet izzy), not ${inv.command}.`);
+    assert.strictEqual(inv.manifestDir?.toLowerCase(), APP.toLowerCase());
+    assert.strictEqual(contract(), 2, 'izzy should answer with contract 2.');
+    assert.ok(has(F.expect), 'izzy should have changeset.expect.');
+  });
+
+  test('Discard writes nothing', async () => {
+    let diffs: string[] = [];
+    answer(...ALONG, [APPLY, () => { diffs = proposedTabs().map((t) => t.label); return 'Discard'; }]);
+    await addHero();
+    check(diffs.some((d) => d.startsWith('Reports.razor')), `Reports.razor’s proposed change should be open as a diff, not ${JSON.stringify(diffs)}.`);
+    assert.deepStrictEqual(differences(), []);
+    assert.strictEqual(proposedTabs().length, 0, 'The diffs should close.');
+  });
+
+  test('closing the diffs counts as Discard', async () => {
+    answer(...ALONG, [APPLY, () => { void wait(300).then(() => vscode.window.tabGroups.close(proposedTabs(), true)); return new Promise<undefined>(() => undefined); }]);
+    await addHero();
+    assert.deepStrictEqual(differences(), []);
+    check(!izzyRuns.some((a) => a.includes('--expect')), 'izzy shouldn’t be asked to write.');
+  });
+
+  test('Apply has izzy write what was previewed; Undo puts it all back and removes its folders', async () => {
+    let applied: string[] = [];
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
+    await addHero();
+    await shownMessage(UNDID);
+    const write = izzyRuns.find((a) => a.includes('--expect'));
+    check(!!write && !write.includes('--dry-run'), 'Apply should run izzy with --expect and without --dry-run.');
+    check(applied.includes(`changed ${PAGE}`), `Apply should change Reports.razor. Changed: ${applied.join(', ')}`);
+    check(applied.includes('changed .izzy/items.json'), 'izzy should record the block in .izzy/items.json.');
+    check(applied.some((d) => d.startsWith('added folder ')), 'The Hero block should make a folder, to check that Undo removes it.');
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+
+  test('Undo after an edit to a changed file: Keep My Edits', async () => {
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { fs.appendFileSync(file(PAGE), EDIT); return 'Undo'; }], [/edited after the change\.$/, 'Keep My Edits']);
+    await addHero();
+    await shownMessage(UNDID);
+    assert.deepStrictEqual(differences(), [`changed ${PAGE}`], 'Only the edited page should differ.');
+    check(read(PAGE)!.endsWith(EDIT), 'The edit should be kept.');
+  });
+
+  test('Undo after an edit to a changed file: Put Back Anyway', async () => {
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { fs.appendFileSync(file(PAGE), EDIT); return 'Undo'; }], [/edited after the change\.$/, 'Put Back Anyway']);
+    await addHero();
+    await shownMessage(UNDID);
+    assert.deepStrictEqual(differences(), []);
+  });
+
+  test('Undo Last Change after the message was dismissed asks first, then undoes', async () => {
+    answer(...ALONG, [APPLY, 'Apply'], [/^Undo .*\?$/, 'Undo']);
+    await addHero();
+    await shownMessage(DONE);
+    check(differences().length > 0, 'Apply should have written.');
+    await vscode.commands.executeCommand('izzy.undoLastChange');
+    const ask = await shownMessage(/^Undo .*\?$/);
+    check(!!ask.modal && /Deletes .* and puts back /.test(ask.detail ?? ''), `The confirmation should say what Undo does, not "${ask.detail}".`);
+    await shownMessage(UNDID);
+    assert.deepStrictEqual(differences(), []);
+    await vscode.commands.executeCommand('izzy.undoLastChange');
+    await shownMessage(/no change to undo/);
+  });
+
+  test('a file edited since the preview: nothing written, and the changes shown again', async () => {
+    let asked = 0;
+    answer(...ALONG, [APPLY, () => {
+      if (++asked === 1) { fs.appendFileSync(file(PAGE), EDIT); return 'Apply'; }
+      return 'Discard';
+    }]);
+    await addHero();
+    await shownMessage(/^Since the preview, a file was edited/);
+    check(asked === 2, `The changes should be shown again once, not ${asked - 1} times.`);
+    assert.deepStrictEqual(differences(), [`changed ${PAGE}`]);
+    assert.strictEqual(read(PAGE), original(PAGE) + EDIT, 'Only the edit should be in the page.');
+  });
+
+  test('Pages for a Model follows the model and keeps a changed choice', async () => {
+    let checked = false;
+    testHooks.form = async ({ panel }) => {
+      assert.ok(panel?.defaults, 'Pages for a Model should open the panel form, with defaults that follow the model.');
+      const userRow = await panel.defaults({ Model: 'UserRow' });
+      const note = await panel.defaults({ Model: 'Note' });
+      assert.strictEqual(userRow.Store, 'Memory', 'UserRow has no DbSet: izzy picks the Memory store.');
+      assert.strictEqual(note.Store, 'Ef');
+      const asIs = panel.args({ Model: 'Note', ...note });
+      assert.ok(!asIs.includes('--store'), `izzy’s own store for Note needn’t be sent: ${asIs.join(' ')}`);
+      const changed = panel.args({ Model: 'Note', ...note, Store: 'Memory' });
+      assert.ok(changed.join(' ').includes('--store Memory'), `A store the person changed should be sent: ${changed.join(' ')}`);
+      checked = true;
+      return { Model: 'Note', ...note };
+    };
+    let applied: string[] = [];
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.addCrud');
+    check(checked, 'The form should have been shown.');
+    await shownMessage(UNDID);
+    check(applied.some((d) => /^added .*Note.*\.razor$/.test(d)), `Note’s pages should be made. Differences: ${applied.join(', ')}`);
+    check(applied.some((d) => /^added .*EfNoteStore\.cs$/.test(d)), 'The Ef store should be made for Note.');
+    check(applied.includes('changed Program.cs'), 'Program.cs should register the store.');
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+
+  test('New Page links in the navigation by default when the app has an AppShell', async () => {
+    testHooks.form = async ({ initial, panel }) => {
+      assert.strictEqual(initial?.Nav, true, 'SuperCRM has an AppShell: the link should be on.');
+      const args = panel!.args({ ...initial, Name: 'TestPage' });
+      assert.ok(args.includes('--nav'), `The command should have --nav: ${args.join(' ')}`);
+      return { ...initial, Name: 'TestPage' };
+    };
+    let applied: string[] = [];
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.newPage');
+    await shownMessage(UNDID);
+    check(applied.includes('added Components/Pages/TestPage.razor'), `The page should be made. Differences: ${applied.join(', ')}`);
+    check(applied.some((d) => /^changed .*Layout\.razor$/.test(d)), 'The layout should get the link.');
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+});

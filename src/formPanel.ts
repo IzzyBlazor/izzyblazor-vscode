@@ -11,6 +11,7 @@ import { ChangeSet, CliError, commandLine, currentShell, ItemDescription, izzyWo
 import { Values, visibleSettings } from './form';
 import { hasPro, Plan } from './account';
 import { warningLines } from './review';
+import { testHooks } from './testHooks';
 
 export interface PanelOptions {
   title: string;
@@ -76,6 +77,9 @@ let submittedAt = 0;
 export function formJustSubmitted(): boolean { const recent = Date.now() - submittedAt < 60_000; submittedAt = 0; return recent; }
 
 export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Promise<Values | undefined> {
+  if (testHooks.form) {
+    return testHooks.form({ kind: 'panel', desc, initial: opts.initial, panel: opts }).then((v) => { if (v) { submittedAt = Date.now(); } return v; });
+  }
   const panel = vscode.window.createWebviewPanel('izzy.form', opts.title, vscode.ViewColumn.Active, { ...elementsOptions(), retainContextWhenHidden: false });
   panel.iconPath = tabIcon();
   const nonce = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);

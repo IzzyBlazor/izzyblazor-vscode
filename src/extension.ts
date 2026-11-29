@@ -287,6 +287,8 @@ export async function activate(context: vscode.ExtensionContext) {
   await updateProjectContext();
   await checkCli();
   await account.refresh();
+  // The automated tests (src/test) reach the izzy this window runs; nothing else gets an API.
+  return process.env.IZZY_TEST ? { izzy } : undefined;
 }
 
 export function deactivate() {}
