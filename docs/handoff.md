@@ -317,7 +317,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
 ## The app's colors in the editor (Nov 29)
 
 39. **A summary on the members `add token` writes.** Hovering `Accent.Robin` in a page shows only `Accent AccentExtensions.extension(Accent).Robin { get; }`, where IzzyBlazor's own show `Accent Accent.Primary { get; }` and "The brand color, for the main action." The C# hover reads the member's `/// <summary>`, and izzy writes `public static Accent Promo => Accent.Token("promo");` in `Theme/AppTokens.cs` without one.
-    - **Asked:** a default `/// <summary>` on each `Accent` and `Color` member izzy writes, saying what it is: "Promo, a color of the app's own: #c2410c in light mode, #fb923c in dark." The person changes it in `AppTokens.cs` if they want to say what it's for; no option for it.
-    - **Asked:** leave a summary the person wrote alone. While it's still izzy's own text, update it when `add token` changes the colors or `rename token` renames it, so it doesn't go stale. Add one to a member that has none whenever izzy writes that color. Fill inspect's `choices` `summary` for the app's own from it (today `null`).
+    - **Asked:** a default `/// <summary>A user defined color.</summary>` on each `Accent` and `Color` member izzy writes. The person changes it in `AppTokens.cs` if they want to say what it's for; no option for it.
+    - **Asked:** never change a summary that's there (it may be the person's); `add token` on an existing color and `rename token` keep it. Add the default to a member that has none whenever izzy writes that color. Fill inspect's `choices` `summary` for the app's own from it (today `null`).
     - **Why:** the app's colors should read like IzzyBlazor's wherever they show: the C# hover, completion and the Properties view's list.
     - **Stopgap:** none; the extension doesn't write the app's C#.
