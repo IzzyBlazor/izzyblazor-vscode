@@ -1,5 +1,6 @@
 // Project facts. TODO(cli): `izzy project --json` (whether a folder is an IzzyBlazor app, its version,
 // render mode and generated items). Until then: find .csproj files and look for the IzzyBlazor package.
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 
 export interface ProjectInfo {
@@ -104,6 +105,21 @@ export async function pickProject(opts: { requireIzzy: boolean; uri?: vscode.Uri
  * The app's model classes: classes and records with an Id (or <Name>Id) property, read from its .cs files.
  * Read directly rather than through the C# extension's symbols, which often return nothing for an empty search.
  */
+/**
+ * Whether the app has a navigation menu a new page's link can go in: an AppShell, NavMenu or NavItem in a layout
+ * or in NavMenu.razor, where the app's main menu lives. Other menus (the account pages' ManageNavMenu) don't
+ * count. Decides whether New Page adds the link by default. TODO(cli): hand-off 26, izzy's per-app default.
+ */
+export async function hasNavigation(project: ProjectInfo): Promise<boolean> {
+  const files = (await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.razor'), EXCLUDE, 500))
+    .filter((f) => /(Layout|^NavMenu)\.razor$/.test(path.basename(f.fsPath)));
+  for (const f of files) {
+    const text = Buffer.from(await vscode.workspace.fs.readFile(f)).toString('utf8');
+    if (/<(AppShell|NavMenu|NavItem)\b/.test(text)) { return true; }
+  }
+  return false;
+}
+
 export async function findModelClasses(project: ProjectInfo): Promise<{ name: string; uri: vscode.Uri }[]> {
   const files = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.cs'), '**/{bin,obj,node_modules,Migrations}/**', 2000);
   const found: { name: string; uri: vscode.Uri }[] = [];

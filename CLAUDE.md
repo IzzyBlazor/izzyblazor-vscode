@@ -17,7 +17,7 @@ The VS Code extension for IzzyBlazor, an SSR-compatible component library for .N
 - Plain words and short sentences. Say what happened and what to do next ("izzy couldn't create the app. The log has the details.").
 - Name things as the person sees them: "Pages for a Model", not "crud"; "Your app", not "the running ASP.NET process".
 - No internal jargon in the UI (changeset, contract, capability, dry run). "Review Changes", "Apply", "Discard".
-- Buttons are verbs in Title Case ("Create App", "Add to App", "Choose a Model…"); an ellipsis when a further step follows.
+- Buttons are verbs in Title Case ("Create App", "Add to App", "Choose a Modelâ€¦"); an ellipsis when a further step follows.
 - Copy actions use the shared copy icon (`src/copy.ts`), everywhere.
 - Every path field gets a Browse button, never hand-typed paths only (`formPanel.ts`, `pathKind`, `x-format`).
 - Shown commands suit the person's shell (`cli.ts`: `currentShell`, `shellQuote`, `lineContinuation`, `commandLine`).
@@ -33,7 +33,7 @@ The VS Code extension for IzzyBlazor, an SSR-compatible component library for .N
 | `review.ts` | Review and apply: diffs with Apply/Discard, izzy writes with `--expect`, exit 6 = preview again; Undo from a snapshot, and Undo Last Change (Project view, Command Palette) until the next change |
 | `form.ts`, `formPanel.ts` | Settings forms from `describe --json` (JSON Schema): Quick Pick for short ones, an editor-tab panel for long ones, with a live dry-run summary, Browse buttons, placeholders, "Left out" notes |
 | `catalog.ts`, `itemPage.ts` | Catalog view, Search Catalog, the item page (pictures, screens, settings, the izzy command with copy) |
-| `components.ts`, `dragDrop.ts`, `inspector.ts`, `setOption.ts`, `refactor.ts`, `markup.ts` | Inserting components, drag and drop, the Properties view (`inspect`/`set`), Set Option…, Wrap/Unwrap/Extract, Razor markup helpers |
+| `components.ts`, `dragDrop.ts`, `inspector.ts`, `setOption.ts`, `refactor.ts`, `markup.ts` | Inserting components, drag and drop, the Properties view (`inspect`/`set`), Set Optionâ€¦, Wrap/Unwrap/Extract, Razor markup helpers |
 | `preview.ts`, `framing.ts` | Live preview of the running app (`dotnet watch`) through a local relay (`framing.ts` strips frame-blocking headers and injects `PAGE_SCRIPT` at `/__izzy/preview.js`, which also applies theme changes and measures contrast) |
 | `theme.ts`, `themeTag.ts`, `themeFonts.ts`, `themeSample.ts` | The Theme page: edits `<IzzyTheme>` in App.razor, a sample page (own one, served at 127.0.0.1 with the library CSS from the NuGet cache) or the running app, Light/Dark/Both, contrast table, font picker with fallback style, heading weight list |
 | `audit.ts` | Accessibility audit (`izzy audit --json`), Accessibility view, Problems, reports |
@@ -53,18 +53,16 @@ Mostly built in a sandbox without VS Code or a real izzy, tested with Node harne
 
 ## Where things stand (0.1.0-alpha.8, Nov 28)
 
-0.1.0-alpha.N replaced 0.19.0. Since then: bugs 1 to 4 from `docs/test-2026-11-28.md` fixed; Undo Last Change; Check Setup's F5 row; Maintain › Generated removed until stage 5; and alpha.31 made the minimum, with the contract-1 code (the extension writing files through Refactor Preview, version checks, the step-by-step Pages for a Model) deleted.
+0.1.0-alpha.N replaced 0.19.0. Since then: bugs 1 to 4 from `docs/test-2026-11-28.md` fixed; Undo Last Change; Check Setup's F5 row; Maintain â€º Generated removed until stage 5; and alpha.31 made the minimum, with the contract-1 code (the extension writing files through Refactor Preview, version checks, the step-by-step Pages for a Model) deleted.
 
-izzy 0.1.0-alpha.31 (contract 2) answered hand-off items 1 to 5 and 7 to 20. See `docs/cli-answers-2026-11-28.md`. Items 21 to 25 are open with the CLI agent. Stage 1 is built; stages 2 to 6 are planned:
+izzy 0.1.0-alpha.31 (contract 2) answered hand-off items 1 to 5 and 7 to 20. See `docs/cli-answers-2026-11-28.md`. Items 21 to 26 are open with the CLI agent. Stage 1 is built; stages 2 to 6 are planned:
 
 1. **Done:** capabilities; izzy writes on Apply (`--expect`, `generated`, exit 6); New App keeps preview ports; Pages for a Model defaults from `describe crud --model`; keywords in search; `modesNote`; component pictures (max 360 px); linked-records note counts as "Left out".
 2. **Forms and item pages (item 20):** New Component form gets `--parameter` (a list field: text rows with Add/Remove, one flag per entry; settings arrays in changesets), `--child-content`, `--typeparam`, `--code-behind`, `--css`; `describe razor`/`describe page` schemas. Browse driven by `x-format` / `x-relative` (drop the guess by name in `pathKind`). New App's Name/Location from the starter schema (`x-option: name|output`), or skip those two if keeping the extension's own fields.
 3. **Theme page (items 9, 16):** use `izzy theme sample --base <webview uri>/ --json` (add `assets` to `localResourceRoots`) and swap `izzy theme vars --json` `head` into it on change (meta `ib-*` tags + `style[data-ib-theme-style]`), so hex brand and gray show exactly as the app will. Scroll to `data-izzy-section` for the setting being changed. Then delete `themeSample.ts` (no older izzy to fall back for). The relay already applies theme changes to Your app.
-4. **Audit sign-in (item 1):** show "This page needs sign-in" (`signInRequired`) and "The account can't open this page" (`accessDenied`); actions Sign In… (`--sign-in`, show stderr while the window is open), Sign in as the sample user (`--sign-in sample`, when `.izzy/items.json` names `crm`; fall back on exit 1), Sign Out (`--sign-out`); show `signIn.as`; use `signInCommand`.
-5. **Check and upgrade (items 14, 15):** `izzy check --json` uses as diagnostics with quick fixes (replace `length` at `offset` with `to`; rename a component's closing tag too; notes-only uses have no fix). Maintain › Update: `izzy upgrade --plan --json` (Pro) page: packages, requires, needsYou (global.json, docker, ci, package, restore, sdk), unchecked, changes/uses; then `update --to` and `upgrade --apply`. Bring back Maintain › Generated (the list of `.izzy/items.json`, removed in alpha.3; it's in git's first commit, `sidebar.ts`) with catalog names, no internal settings (ports, GUIDs), and Update on each item that has a newer version.
+4. **Audit sign-in (item 1):** show "This page needs sign-in" (`signInRequired`) and "The account can't open this page" (`accessDenied`); actions Sign Inâ€¦ (`--sign-in`, show stderr while the window is open), Sign in as the sample user (`--sign-in sample`, when `.izzy/items.json` names `crm`; fall back on exit 1), Sign Out (`--sign-out`); show `signIn.as`; use `signInCommand`.
+5. **Check and upgrade (items 14, 15):** `izzy check --json` uses as diagnostics with quick fixes (replace `length` at `offset` with `to`; rename a component's closing tag too; notes-only uses have no fix). Maintain â€º Update: `izzy upgrade --plan --json` (Pro) page: packages, requires, needsYou (global.json, docker, ci, package, restore, sdk), unchecked, changes/uses; then `update --to` and `upgrade --apply`. Bring back Maintain â€º Generated (the list of `.izzy/items.json`, removed in alpha.3; it's in git's first commit, `sidebar.ts`) with catalog names, no internal settings (ports, GUIDs), and Update on each item that has a newer version.
 6. **Tokens (items 10 to 12):** the Variables section and `theme.css` editor help from `describe tokens --json`; New Token / rename / remove through `izzy add|rename|remove token` changesets (drop the AppTokens.cs stopgap); the app's own colors in Properties from `inspect`'s `choices`.
-
-**Open decision:** bug 5 in `docs/test-2026-11-28.md` (New Page's nav link on by default sends it through Review Changes).
 
 **Not started, needs a yes:** tests in real VS Code with `@vscode/test-electron` (suggested before stage 2); brand kits (save/apply a theme as `*.izzykit.json`; free); a disabled Insert button on component pages when there's no target.
 
@@ -79,10 +77,10 @@ izzy 0.1.0-alpha.31 (contract 2) answered hand-off items 1 to 5 and 7 to 20. See
 
 ## Docs here
 
-- `docs/handoff.md`: the hand-off to the CLI agent (items 1 to 25 and their stopgaps). Add new items at the end.
+- `docs/handoff.md`: the hand-off to the CLI agent (items 1 to 26 and their stopgaps). Add new items at the end.
 - `docs/cli-answers-2026-11-28.md`: the CLI agent's answers for alpha.31. **Export it** from https://claude.ai/artifact/REagvvEMnMjKiAUpEa9K4M (its Copy as Markdown button) if it isn't here yet.
-- `docs/test-2026-11-28.md`: the first run against real alpha.31: what broke (bugs 1 to 4 fixed in alpha.1, 5 is a decision), what worked, what's still untested.
-- `docs/theme-plan.md`: the theme, versions and upgrades plan (customers, phases, CLI vs extension). Export from https://claude.ai/artifact/WULS4WYPrtWi68DqDHTSxr (Export › Markdown) if it isn't here yet.
+- `docs/test-2026-11-28.md`: the first run against real alpha.31: what broke (bugs 1 to 4 fixed in alpha.1, 5 decided in alpha.9), what worked, what's still untested.
+- `docs/theme-plan.md`: the theme, versions and upgrades plan (customers, phases, CLI vs extension). Export from https://claude.ai/artifact/WULS4WYPrtWi68DqDHTSxr (Export â€º Markdown) if it isn't here yet.
 - `README.md` (the Marketplace page) and `CHANGELOG.md` are user-facing; keep them current with each build.
 
 ## Commands

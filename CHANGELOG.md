@@ -15,7 +15,7 @@ The first public version of IzzyBlazor for VS Code.
 ### Create and add
 
 - **New App…** from a starter or app kit, in a form that lists the files it will create as you fill it in.
-- **New Page…** makes a page with a route, render mode, layout and a link in the navigation. **New Component…** makes a component with no route. Both are under **Project › Add**, or right-click a folder.
+- **New Page…** makes a page with a route, render mode, layout and a link in the navigation. The link is on by default when the app has a navigation menu (an app shell or NavMenu), off when it hasn't. **New Component…** makes a component with no route. Both are under **Project › Add**, or right-click a folder.
 - **Pages for a Model…** generates pages that list and edit a model's records, run on the server, in WebAssembly or Auto.
 - **Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
 - Insert a component or block at the cursor three ways: the **+** button, dragging it into the page (hold Shift as you drop), or **Ctrl+Alt+I** (Cmd+Alt+I on Mac).

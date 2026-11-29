@@ -14,7 +14,7 @@ import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
 import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, showGetStartedAgain, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
-import { findModelClasses, findProjects, inCodeBlock, pickProject, ProjectInfo } from './project';
+import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
 import { registerReviewCommands, reviewChanges } from './review';
 import { Audit } from './audit';
 import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
@@ -753,9 +753,11 @@ async function newPage(arg?: unknown) {
   const folderArgs = (mode: string) => (chosen || !/WebAssembly|Auto/.test(mode) ? ['--folder', folder] : []);
   const layouts = (await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50))
     .map((u) => path.basename(u.fsPath, '.razor')).sort();
+  // A link in the navigation by default when the app has a menu (an app shell's starter); not when it hasn't.
+  const nav = await hasNavigation(project);
   const plan = account.state.plan;
   if (vscode.workspace.getConfiguration('izzyblazor').get<string>('formStyle', 'auto') !== 'quickPick') {
-    return newPagePanel(project, folder, layouts, folderArgs);
+    return newPagePanel(project, folder, layouts, folderArgs, nav);
   }
   const routeStep: Step = (ctx) => textStep('Route', 'The page\u2019s address. It must start with /.',
     (v) => (v.startsWith('/') ? undefined : 'Start the route with /.'), kebabRoute(String(ctx.values.Name ?? '')))(ctx);
@@ -781,7 +783,7 @@ async function newPage(arg?: unknown) {
         choiceStep('Nav', 'Add it to the app\u2019s navigation?', [
           { label: 'Yes', id: 'yes', detail: 'Adds a link to the app\u2019s nav (AppShell or NavMenu).' },
           { label: 'No', id: '' },
-        ]),
+        ][nav ? 'slice' : 'reverse']()),
       ],
     },
   );
@@ -816,7 +818,7 @@ function appFolder(project: ProjectInfo, value: unknown): { folder?: string; err
   return { folder: rel || '.' };
 }
 
-async function newPagePanel(project: ProjectInfo, folder: string, layouts: string[], folderArgs: (mode: string) => string[]) {
+async function newPagePanel(project: ProjectInfo, folder: string, layouts: string[], folderArgs: (mode: string) => string[], nav: boolean) {
   const plan = account.state.plan;
   const props: Record<string, SettingSchema> = {
     Name: { type: 'string', title: 'Name', description: 'Becomes the file name, such as Orders.razor.', pattern: '[A-Z][A-Za-z0-9_]*', 'x-priority': 'important', 'x-required': true } as SettingSchema,
@@ -824,7 +826,8 @@ async function newPagePanel(project: ProjectInfo, folder: string, layouts: strin
     Route: { type: 'string', title: 'Route', description: 'The page\u2019s address. Leave it empty to use one made from the name.', pattern: '/.*', 'x-priority': 'important' } as SettingSchema,
     Mode: { type: 'string', title: 'Render mode', enum: MODES.map(([l]) => l), default: MODES[0][0], description: 'How the page renders. The app\u2019s default adds no @rendermode.', 'x-priority': 'important' },
     ...(layouts.length > 1 ? { Layout: { type: 'string', title: 'Layout', enum: [DEFAULT_LAYOUT, ...layouts], default: DEFAULT_LAYOUT, 'x-priority': 'important' } as SettingSchema } : {}),
-    Nav: { type: 'boolean', title: 'Add a link to the app\u2019s navigation', default: true, 'x-priority': 'important' },
+    Nav: { type: 'boolean', title: 'Add a link to the app\u2019s navigation', default: nav, 'x-priority': 'important',
+      ...(nav ? {} : { description: 'This app has no navigation menu (AppShell or NavMenu) for the link to go in.' }) } as SettingSchema,
   };
   const desc = { id: 'page', name: 'New page', kind: 'page', category: '', tier: 'free', summary: `A new .razor page with a page title and a Container, ready for components. For a page that lists, shows and edits a model's records, use Pages for a Model.`, proChoices: {}, components: [], modes: {}, accessibility: [], parameters: { type: 'object', properties: props } } as unknown as ItemDescription;
   const route = (v: Values) => String(v.Route || (v.Name ? kebabRoute(String(v.Name)) : ''));
@@ -837,20 +840,18 @@ async function newPagePanel(project: ProjectInfo, folder: string, layouts: strin
   const args = (v: Values) => ['add', 'page', '--name', String(v.Name ?? ''), '--route', route(v), ...pageFolder(v), '--project', project.csproj.fsPath,
     ...(id(MODES, v.Mode) ? ['--mode', id(MODES, v.Mode)] : []),
     ...(v.Layout && v.Layout !== DEFAULT_LAYOUT ? ['--layout', String(v.Layout)] : []),
-    ...(v.Nav === true || v.Nav === undefined ? ['--nav'] : [])];
+    ...(v.Nav === true || (v.Nav === undefined && nav) ? ['--nav'] : [])];
   const values = await collectWithPanel(desc, {
-    title: 'New Page', plan, submitLabel: 'Review Changes', initial: { Nav: true, Folder: folder }, cwd: project.root.fsPath,
+    title: 'New Page', plan, submitLabel: 'Review Changes', initial: { Nav: nav, Folder: folder }, cwd: project.root.fsPath,
     args,
     dryRun: (a, token) => izzy.dryRun(a, project.root.fsPath, token),
     ready: (v) => (!v.Name ? 'Give the page a name to see what it will create.' : PASCAL(String(v.Name)) ?? appFolder(project, v.Folder ?? folder).error),
     intent: (v) => {
       if (!v.Name) { return ''; }
       const mode = v.Mode && v.Mode !== MODES[0][0] ? String(v.Mode).toLowerCase() : '';
-      const nav = v.Nav === false ? '' : ', with a link in the navigation';
-      return `${appFolder(project, v.Folder ?? folder).folder ?? folder}/${v.Name}.razor: a ${mode ? `${mode} ` : ''}page at ${route(v)}${nav}.`;
+      const link = v.Nav === true || (v.Nav === undefined && nav) ? ', with a link in the navigation' : '';
+      return `${appFolder(project, v.Folder ?? folder).folder ?? folder}/${v.Name}.razor: a ${mode ? `${mode} ` : ''}page at ${route(v)}${link}.`;
     },
-    explainError: (e) => (e instanceof CliError && /unrecogni[sz]ed|unknown (command|option|argument)|not a valid|required argument|did you mean/i.test(e.stderr + e.message)
-      ? `This izzy (${status.cliVersion ?? 'unknown'}) can\u2019t make pages yet. Update izzy, then try again.` : undefined),
   });
   if (!values) { return; }
   await dryRunAndReview(args(values), project, `${values.Name} page`);
@@ -885,8 +886,6 @@ async function newComponent(arg?: unknown) {
     dryRun: (a, token) => izzy.dryRun(a, project.root.fsPath, token),
     ready: (v) => (!v.Name ? 'Give the component a name to see what it will create.' : PASCAL(String(v.Name)) ?? appFolder(project, v.Folder ?? folder).error),
     intent: (v) => (v.Name ? `${appFolder(project, v.Folder ?? folder).folder ?? folder}/${v.Name}.razor, used as <${v.Name} />.` : ''),
-    explainError: (e) => (e instanceof CliError && /unrecogni[sz]ed|unknown (command|option|argument)|not a valid|required argument|did you mean/i.test(e.stderr + e.message)
-      ? `This izzy (${status.cliVersion ?? 'unknown'}) can\u2019t make components yet. Update izzy, then try again.` : undefined),
   });
   if (!values) { return; }
   await dryRunAndReview(args(values), project, `${values.Name} component`);
