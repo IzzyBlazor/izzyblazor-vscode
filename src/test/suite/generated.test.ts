@@ -23,7 +23,7 @@ async function open(row: Row): Promise<{ title: string; html: string }> {
   return page;
 }
 
-const tooltip = (t: vscode.TreeItem) => (t.tooltip instanceof vscode.MarkdownString ? t.tooltip.value.replace(/&nbsp;/g, ' ') : String(t.tooltip ?? ''));
+const tooltip = (t: vscode.TreeItem) => (t.tooltip instanceof vscode.MarkdownString ? t.tooltip.value.replace(/&nbsp;/g, ' ').replace(/\\([^\w\s])/g, '$1') : String(t.tooltip ?? ''));
 
 /** The Generated row and its children. */
 async function generated(): Promise<{ list: vscode.TreeItem; rows: Row[] }> {
@@ -44,8 +44,8 @@ suite('Generated items', () => {
     const { list, rows } = await generated();
     assert.strictEqual(list.description, '2 items');
     assert.deepStrictEqual(rows.map((r) => [label(r.tree), r.tree.description]), [
-      ['Izzy CRM', 'App kit · 0.1.0-alpha.30'],
-      ['RuleItem', 'Component · 0.1.0-alpha.31'],
+      ['Izzy CRM', 'App kit'],
+      ['RuleItem', 'Component'],
     ]);
 
     // Ports, GUIDs and empty settings aren't in the tooltip.
@@ -53,7 +53,7 @@ suite('Generated items', () => {
     const tip = tooltip(crm);
     assert.match(tip, /Shell: Tinted/);
     for (const hidden of ['Kestrel', 'UserSecretsGuid', 'NoRestore', 'Starter:', 'Brand:']) { assert.ok(!tip.includes(hidden), `${hidden} shouldn't be in: ${tip}`); }
-    assert.match(tooltip(rule), /Parameters: Name, Age:int, Occupation/);
+    assert.match(tooltip(rule), /Parameters: Name \(string\), Age \(int\), Occupation \(string\)/);
     assert.match(tooltip(rule), /Main file: .*RuleItem\.razor/);
 
     // Every row opens its page. The kit's offers its project file and documentation, not the catalog's Create App.
@@ -75,7 +75,7 @@ suite('Generated items', () => {
     assert.match(rulePage.html, /Components\/RuleItem\.razor/);
     assert.match(rulePage.html, /data-cmd="catalog"/);
     assert.ok(!rulePage.html.includes('ready to use on a page'), 'The catalog\u2019s summary is about making one, so it isn\u2019t shown.');
-    assert.match(rulePage.html, /<div class="entry">Name<\/div><div class="entry">Age \(int\)<\/div><div class="entry">Occupation<\/div>/);
+    assert.match(rulePage.html, /<div class="entry">Name \(string\)<\/div><div class="entry">Age \(int\)<\/div><div class="entry">Occupation \(string\)<\/div>/);
     assert.match(rulePage.html, /<td>No<\/td>/);
   });
 
@@ -89,8 +89,8 @@ suite('Generated items', () => {
     const { list, rows } = await generated();
     assert.strictEqual(list.description, '4 items');
     assert.deepStrictEqual(rows.slice(2).map((r) => [label(r.tree), r.tree.description]), [
-      ['NotThere', 'Page \u00b7 0.1.0-alpha.31'],
-      ['retired-thing', '0.1.0-alpha.3'],
+      ['NotThere', 'Page'],
+      ['retired-thing', ''],
     ]);
     const page = await open(rows[2]);
     assert.ok(!page.html.includes('data-cmd="open"'), 'A page whose file isn\u2019t found has nothing to open.');

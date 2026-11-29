@@ -6,7 +6,7 @@ import { ListItem, settingLabel } from './cli';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { tabIcon } from './icons';
 import { ProjectInfo } from './project';
-import { GeneratedItem, generatedRow } from './sidebar';
+import { entryText, GeneratedItem, generatedRow } from './sidebar';
 
 /** What a row in the Generated list hands the page. */
 export interface GeneratedEntry { project: ProjectInfo; item: GeneratedItem; catalog?: ListItem; file?: vscode.Uri }
@@ -48,14 +48,10 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/** A component parameter as recorded ("Age:int") as people read it ("Age (int)"); a bare name is a string. */
-const parameter = (p: string) => { const at = p.indexOf(':'); return at > 0 ? `${p.slice(0, at)} (${p.slice(at + 1)})` : p; };
-
 /** A setting's value as people read it: Yes/No for flags, one line per entry for lists, "None" for an empty list. */
 function valueHtml(name: string, v: unknown): string {
   if (Array.isArray(v)) {
-    const show = (x: unknown) => (name === 'Parameters' ? parameter(String(x)) : String(x));
-    return v.length ? v.map((x) => `<div class="entry">${esc(show(x))}</div>`).join('') : '<span class="muted">None</span>';
+    return v.length ? v.map((x) => `<div class="entry">${esc(entryText(name, x))}</div>`).join('') : '<span class="muted">None</span>';
   }
   const s = String(v);
   if (s === 'true') { return 'Yes'; }

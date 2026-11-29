@@ -3,6 +3,7 @@
 import * as vscode from 'vscode';
 import { F, has } from './capabilities';
 import { isOlder, ListItem } from './cli';
+import { splitParameter } from './form';
 import { findProjects, ProjectInfo } from './project';
 
 // ---------------------------------------------------------------- shared state
@@ -357,6 +358,13 @@ export async function readItems(project: ProjectInfo): Promise<GeneratedItem[]> 
   }
 }
 
+/** One entry of a list setting as people read it: a component parameter ("Age:int", or "Name" for a string) as "Age (int)", "Name (string)". */
+export function entryText(setting: string, entry: unknown): string {
+  if (setting !== 'Parameters') { return String(entry); }
+  const p = splitParameter(String(entry));
+  return `${p.name} (${p.type})`;
+}
+
 /** Settings izzy picks itself (ports, GUIDs) or that only matter while making the item: not shown. */
 const HIDDEN = /(Port|Guid|Secret)s?$|^(NoRestore|ExcludeLaunchSettings|LocalhostTld)$/i;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -371,11 +379,12 @@ export function generatedRow(item: GeneratedItem, catalog?: ListItem): { label: 
   const what = name ? (catalog?.name ?? item.id) : catalog ? (KIND_WORD[catalog.kind] ?? catalog.kind) : undefined;
   const settings: [string, string][] = [];
   for (const [k, v] of Object.entries(item.settings)) {
-    const text = Array.isArray(v) ? v.map(String).join(', ') : v === null || v === undefined ? '' : String(v);
+    const text = Array.isArray(v) ? v.map((x) => entryText(k, x)).join(', ') : v === null || v === undefined ? '' : String(v);
     if (!text.trim() || HIDDEN.test(k) || GUID.test(text)) { continue; }
     settings.push([k, text]);
   }
-  return { label, what, description: [what, item.version].filter(Boolean).join(' \u00b7 '), settings };
+  // The row says what it is; the version is on its page.
+  return { label, what, description: what ?? '', settings };
 }
 
 /**
