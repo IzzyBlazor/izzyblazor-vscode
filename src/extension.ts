@@ -181,7 +181,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.audit.showFinding',(key: string, element?: string) => audit.showFinding(key, element));
 
   const componentData = new ComponentData(izzy);
-  const inspector = new Inspector(izzy, account, componentData);
+  const inspector = new Inspector(izzy, account, componentData, (p) => tokenHelp!.colorGroups(p));
   // Native ways into a component's options: Set Option… in the light bulb menu, and a hover on the tag.
   const razor: vscode.DocumentSelector = [{ language: 'aspnetcorerazor' }, { language: 'razor' }, { pattern: '**/*.razor' }];
   context.subscriptions.push(
@@ -189,7 +189,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.languages.registerCodeActionsProvider(razor, new RefactorActions(), { providedCodeActionKinds: RefactorActions.kinds }),
     vscode.languages.registerHoverProvider(razor, new TagHover(componentData)),
   );
-  cmd('izzy.setOption', (uri?: vscode.Uri | string, offset?: number) => setOption(izzy, account, componentData, uri, offset));
+  cmd('izzy.setOption', (uri?: vscode.Uri | string, offset?: number) => setOption(izzy, account, componentData, uri, offset, (p) => tokenHelp!.colorGroups(p)));
   const refactors = new Refactors(izzy, account, () => catalog.all());
   cmd('izzy.wrap', (uri?: vscode.Uri | string, range?: vscode.Range) => refactors.wrap(uri, range));
   cmd('izzy.unwrap', (uri?: vscode.Uri | string, range?: vscode.Range) => refactors.unwrap(uri, range));

@@ -9,7 +9,7 @@ import { CliError, ItemDescription, Izzy, kebab, SettingSchema, settingLabel } f
 import { applyToBuffer, ComponentData, where } from './components';
 import { choiceEntries, ChoiceEntry, choicesFor } from './inspector';
 import { tagAt } from './markup';
-import { pickProject } from './project';
+import { pickProject, ProjectInfo } from './project';
 
 const SETTABLE = ['bool', 'enum', 'string', 'number'];
 
@@ -78,7 +78,8 @@ export function choicePicks(entries: ChoiceEntry[], isSet: boolean): ChoicePick[
 type ChoicePick = vscode.QuickPickItem & { v: string; current?: boolean };
 
 /** Set Option…: an option from a searchable list, then its value; applied to the open buffer through `izzy set`. */
-export async function setOption(izzy: Izzy, account: Account, componentData: ComponentData, uriArg?: vscode.Uri | string, offsetArg?: number) {
+export async function setOption(izzy: Izzy, account: Account, componentData: ComponentData, uriArg?: vscode.Uri | string, offsetArg?: number,
+  colorGroups?: (project: ProjectInfo) => Promise<Map<string, string>>) {
   const uri = typeof uriArg === 'string' ? vscode.Uri.parse(uriArg) : uriArg;
   const editor = uri ? vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri.toString()) ?? await vscode.window.showTextDocument(uri)
     : vscode.window.activeTextEditor;
@@ -133,7 +134,8 @@ export async function setOption(izzy: Izzy, account: Account, componentData: Com
   let value: string | undefined;
   const choices = choicesFor(inspection, p);
   if (choices) {
-    const items = choicePicks(choiceEntries(choices.list, choices.type, current && !current.bound ? current.value ?? current.expression ?? '' : '', fallback(p)), !!current);
+    const groups = await colorGroups?.(project).catch(() => undefined);
+    const items = choicePicks(choiceEntries(choices.list, choices.type, current && !current.bound ? current.value ?? current.expression ?? '' : '', fallback(p), groups), !!current);
     const pick = await vscode.window.showQuickPick(items, { title: `${desc.name}: ${label}`, placeHolder: p.description, matchOnDescription: true });
     if (!pick || pick.current) { return; } // the value it has already
     value = pick.v === '' ? RESET : pick.v;

@@ -9,13 +9,14 @@ import { applyToBuffer, ComponentData, where } from './components';
 import { ancestors, findTag } from './markup';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { pickProject, ProjectInfo } from './project';
+import { COLOR_GROUPS } from './colorsTab';
 import { F, has } from './capabilities';
 
 type State =
   | { kind: 'idle'; message: string }
   | { kind: 'signedOut' }
   | { kind: 'error'; message: string }
-  | { kind: 'component'; inspection: Inspection; desc?: ItemDescription; catalog: ComponentCatalog; project: ProjectInfo; doc: vscode.TextDocument; version: number };
+  | { kind: 'component'; inspection: Inspection; desc?: ItemDescription; catalog: ComponentCatalog; project: ProjectInfo; doc: vscode.TextDocument; version: number; groups?: Map<string, string> };
 
 /**
  * An attribute's value as the page writes it: Gap="new Responsive<int>() { Base = 8 }" gives
@@ -44,16 +45,39 @@ export function isChoice(c: TokenChoice, value: string, type: string): boolean {
   return !!c.token && (v === `${type}.Token("${c.token}")` || v === `${type}.Token('${c.token}')`);
 }
 
+
+/**
+ * A library color's group from `describe tokens` (CSS variable → group), by name: `SurfaceSunken` is
+ * `--ib-color-surface-sunken`. Undefined for one with no CSS variable (Transparent, CurrentColor).
+ * TODO(cli): a `group` on inspect's choices would say it directly.
+ */
+export function colorGroupOf(groups: Map<string, string>, name: string): string | undefined {
+  return groups.get(`--ib-color-${name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()}`);
+}
+
 /**
  * The list for an option with izzy's choices (inspect's `choices`, keyed by the option's type): Default, the library's
- * values, then the app's own under "Your app". A value the list doesn't have (`Accent.Of("#0d9488")`) is kept as written.
+ * values, then the app's own under "Your app". A long list (Color's 38) is in the Colors tab's groups when `groups`
+ * (CSS variable → group) is given, with the rest under "Other". A value the list doesn't have
+ * (`Accent.Of("#0d9488")`) is kept as written.
  */
-export function choiceEntries(choices: TokenChoice[], type: string, value: string, fallback: string): ChoiceEntry[] {
+export function choiceEntries(choices: TokenChoice[], type: string, value: string, fallback: string, groups?: Map<string, string>): ChoiceEntry[] {
   const word = (v: string) => (v.startsWith(`${type}.`) ? v.slice(type.length + 1) : v);
   const hit = value ? choices.find((c) => isChoice(c, value, type)) : undefined;
   const entry = (c: TokenChoice): ChoiceEntry => ({ value: c.write, label: c.name, selected: c === hit });
   const lib = choices.filter((c) => !c.own), own = choices.filter((c) => c.own);
   const out: ChoiceEntry[] = [{ value: '', label: fallback ? `${word(fallback)} (default)` : 'Default', selected: !value }];
+  if (groups?.size && lib.length > 8) {
+    const by = new Map<string, TokenChoice[]>();
+    for (const c of lib) { const g = colorGroupOf(groups, c.name) ?? 'Other'; by.set(g, [...(by.get(g) ?? []), c]); }
+    for (const g of [...COLOR_GROUPS, ...[...by.keys()].filter((k) => !COLOR_GROUPS.includes(k) && k !== 'Other'), 'Other']) {
+      const list = by.get(g);
+      if (list?.length) { out.push({ value: '', label: g, heading: true }, ...list.map(entry)); }
+    }
+    if (own.length) { out.push({ value: '', label: 'Your app', heading: true }, ...own.map(entry)); }
+    if (value && !hit) { out.push({ value, label: value, selected: true }); }
+    return out;
+  }
   if (own.length) { out.push({ value: '', label: 'IzzyBlazor', heading: true }); }
   out.push(...lib.map(entry));
   if (own.length) { out.push({ value: '', label: 'Your app', heading: true }, ...own.map(entry)); }
@@ -98,7 +122,9 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
    *  hasn't said it's listening, so an update posted now would be lost. ready: it takes in-place updates. */
   private page: 'none' | 'loading' | 'ready' = 'none';
 
-  constructor(private readonly izzy: Izzy, private readonly account: Account, private readonly data: ComponentData) {
+  constructor(private readonly izzy: Izzy, private readonly account: Account, private readonly data: ComponentData,
+    /** The library's CSS variables and their groups (describe tokens), for the Color list's groups. */
+    private readonly colorGroups?: (project: ProjectInfo) => Promise<Map<string, string>>) {
     this.subs.push(
       vscode.window.onDidChangeTextEditorSelection((e) => this.onSelection(e)),
       vscode.workspace.onDidChangeTextDocument((e) => this.onEdit(e)),
@@ -257,7 +283,9 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
     // A newer inspection started while this one waited: it wins.
     if (cts.token.isCancellationRequested || doc.version !== version) { return; }
     const desc = catalog.components.find((c) => c.id === inspection.component || c.name === inspection.component);
-    this.state = { kind: 'component', inspection, desc, catalog, project, doc, version };
+    const groups = inspection.choices && this.colorGroups ? await this.colorGroups(project).catch(() => undefined) : undefined;
+    if (cts.token.isCancellationRequested || doc.version !== version) { return; }
+    this.state = { kind: 'component', inspection, desc, catalog, project, doc, version, groups };
     this.tracked = { doc, start: inspection.start };
     if (why) {
       const set = inspection.attributes.map((a) => a.parameter ?? a.name);
@@ -642,7 +670,7 @@ ${elementsHead(this.view.webview, nonce)}
       const label = esc(settingLabel(n, p));
       const choices = choicesFor(inspection, p);
       if (choices) {
-        return `<vscode-single-select id="${id}" data-option="${esc(n)}" aria-label="${label}">${choiceEntries(choices.list, choices.type, value, fallback)
+        return `<vscode-single-select id="${id}" data-option="${esc(n)}" aria-label="${label}">${choiceEntries(choices.list, choices.type, value, fallback, this.state.kind === 'component' ? this.state.groups : undefined)
           .map((c) => (c.heading
             ? `<vscode-option value="" disabled data-heading="1">${esc(c.label)}</vscode-option>`
             : `<vscode-option value="${esc(c.value)}" ${c.selected ? 'selected' : ''}>${esc(c.label)}</vscode-option>`)).join('')}</vscode-single-select>`;

@@ -10,7 +10,7 @@ import { colorsInCss, membersInCs } from '../../appColors';
 import { readAppColors } from '../../appColorFiles';
 import { pickProject } from '../../project';
 import { lastChangeLabel, undoLastChange } from '../../review';
-import { answer, APP, differences, extension, file, izzyRuns, read, reset, shown, shownMessage, shownText, wait } from './helpers';
+import { answer, APP, CSPROJ, differences, extension, file, izzyRuns, read, reset, shown, shownMessage, shownText, wait } from './helpers';
 
 const CSS = 'wwwroot/tokens-test.css';
 const THEME = 'wwwroot/tokens-own.css';
@@ -132,6 +132,18 @@ suite('Your app’s colors in Properties', () => {
 
     const textBlock = await izzy.inspect(page, 3, 3, text, APP);
     assert.ok(textBlock.choices?.Color?.some((c) => c.own && c.write === 'Color.Promo'), JSON.stringify(Object.keys(textBlock.choices ?? {})));
+
+    // Color's long list in the Colors tab's groups (from describe tokens), the app's own last; Accent's three stay as they were.
+    const tokens = await izzy.json<{ tokens: { name: string; type: string | null; group: string | null }[] }>(['describe', 'tokens', '--project', CSPROJ], { cwd: APP });
+    const groups = new Map(tokens.tokens.filter((t) => t.type === 'color' && t.group).map((t) => [t.name, t.group!]));
+    const color = list(choiceEntries(textBlock.choices!.Color, 'Color', 'Color.Muted', '', groups));
+    const headings = color.filter((x) => x.startsWith('# '));
+    assert.deepStrictEqual(headings.slice(0, 4), ['# Brand', '# Status', '# Page and surfaces', '# Text and lines'], color.join(', '));
+    assert.strictEqual(headings[headings.length - 1], '# Your app', color.join(', '));
+    const under = (name: string) => { let g = ''; for (const x of color) { if (x.startsWith('# ')) { g = x.slice(2); } else if (x.replace(' *', '') === name) { return g; } } return ''; };
+    assert.deepStrictEqual([under('Primary'), under('OnSuccess'), under('SurfaceSunken'), under('Muted'), under('Promo')], ['Brand', 'Status', 'Page and surfaces', 'Text and lines', 'Your app']);
+    assert.ok(color.includes('Muted *'), 'The tag’s value stays picked.');
+    assert.deepStrictEqual(list(choiceEntries(accent, 'Accent', 'Accent.Promo', 'Accent.Primary', groups)), ['Primary (default)', '# IzzyBlazor', 'Primary', 'Neutral', 'Danger', '# Your app', 'Promo *']);
 
     // Set Option… lists the same, with the headings as separators, and writes the pick into the open page.
     const doc = await vscode.workspace.openTextDocument(file(page));
