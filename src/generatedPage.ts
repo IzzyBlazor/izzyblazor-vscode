@@ -48,9 +48,15 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+/** A component parameter as recorded ("Age:int") as people read it ("Age (int)"); a bare name is a string. */
+const parameter = (p: string) => { const at = p.indexOf(':'); return at > 0 ? `${p.slice(0, at)} (${p.slice(at + 1)})` : p; };
+
 /** A setting's value as people read it: Yes/No for flags, one line per entry for lists, "None" for an empty list. */
-function valueHtml(v: unknown): string {
-  if (Array.isArray(v)) { return v.length ? v.map((x) => `<code>${esc(x)}</code>`).join('<br>') : '<span class="muted">None</span>'; }
+function valueHtml(name: string, v: unknown): string {
+  if (Array.isArray(v)) {
+    const show = (x: unknown) => (name === 'Parameters' ? parameter(String(x)) : String(x));
+    return v.length ? v.map((x) => `<div class="entry">${esc(show(x))}</div>`).join('') : '<span class="muted">None</span>';
+  }
   const s = String(v);
   if (s === 'true') { return 'Yes'; }
   if (s === 'false') { return 'No'; }
@@ -62,7 +68,6 @@ function page(webview: vscode.Webview, e: GeneratedEntry): string {
   const row = generatedRow(e.item, e.catalog);
   const file = fileOf(e);
   const kit = creates(e.catalog);
-  const what = [row.what, e.item.version ? `made with IzzyBlazor ${e.item.version}` : undefined].filter(Boolean).join(', ');
   const buttons = [
     file ? `<vscode-button data-cmd="open">${kit ? 'Open Project File' : 'Open File'}</vscode-button>` : '',
     // A kit's or starter's catalog page is for making a new app, so it isn't offered for the app you have.
@@ -73,6 +78,9 @@ function page(webview: vscode.Webview, e: GeneratedEntry): string {
   const shown = new Set(row.settings.map(([k]) => k));
   const settings = Object.entries(e.item.settings).filter(([k]) => shown.has(k));
   const rel = file ? vscode.workspace.asRelativePath(file) : undefined;
+  // One line under the name: what it is, the version it was made with, and its file.
+  const facts = [row.what && esc(row.what), e.item.version && `IzzyBlazor ${esc(e.item.version)}`,
+    rel && `<button class="link" data-cmd="open" title="Open ${esc(rel)}">${esc(rel)}</button>`].filter(Boolean);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 ${elementsHead(webview, nonce)}
 <style>
@@ -80,21 +88,22 @@ ${BASE_CSS}
   body { padding: 16px 24px; max-width: 760px; }
   h1 { font-size: 1.6em; font-weight: 600; margin: 0 0 4px; }
   h2 { font-size: 1.1em; font-weight: 600; margin: 24px 0 8px; }
-  .what { margin: 0 0 6px; }
-  .summary { margin: 0 0 16px; }
+  .facts { margin: 0; }
+  .facts .sep { margin: 0 6px; }
+  .gone { margin: 8px 0 0; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
   table { border-collapse: collapse; }
-  th, td { text-align: left; vertical-align: top; padding: 4px 16px 4px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 16px 4px 0; line-height: 1.4; }
+  .entry + .entry { margin-top: 4px; }
   th { font-weight: normal; color: var(--vscode-descriptionForeground); white-space: nowrap; }
 </style></head><body>
 <h1>${esc(row.label)}</h1>
-${what ? `<p class="what muted">${esc(what.charAt(0).toUpperCase() + what.slice(1))}.</p>` : ''}
-${e.catalog?.summary ? `<p class="summary">${esc(e.catalog.summary)}</p>` : e.catalog ? '' : `<p class="summary muted">izzy’s catalog doesn’t list ${esc(e.item.id)} any more.</p>`}
+${facts.length ? `<p class="facts muted">${facts.join('<span class="sep">\u00b7</span>')}</p>` : ''}
+${e.catalog ? '' : `<p class="gone muted">izzy\u2019s catalog doesn\u2019t list ${esc(e.item.id)} any more.</p>`}
 ${buttons ? `<div class="actions">${buttons}</div>` : ''}
-${rel ? `<h2>${kit ? 'Project file' : 'Main file'}</h2><p><button class="link" data-cmd="open">${esc(rel)}</button></p>` : ''}
 <h2>Settings it was made with</h2>
 ${settings.length
-    ? `<table>${settings.map(([k, v]) => `<tr><th scope="row">${esc(settingLabel(k))}</th><td>${valueHtml(v)}</td></tr>`).join('')}</table>`
+    ? `<table>${settings.map(([k, v]) => `<tr><th scope="row">${esc(settingLabel(k))}</th><td>${valueHtml(k, v)}</td></tr>`).join('')}</table>`
     : '<p class="muted">None.</p>'}
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();

@@ -59,7 +59,7 @@ suite('Generated items', () => {
     // Every row opens its page. The kit's offers its project file and documentation, not the catalog's Create App.
     const crmPage = await open(rows[0]);
     assert.strictEqual(crmPage.title, 'Izzy CRM');
-    assert.match(crmPage.html, /App kit, made with IzzyBlazor 0\.1\.0-alpha\.30\./);
+    assert.match(crmPage.html, /App kit<span class="sep">·<\/span>IzzyBlazor 0\.1\.0-alpha\.30<span class="sep">·<\/span><button class="link" data-cmd="open"[^>]*>[^<]*SuperCRM\.csproj/);
     assert.match(crmPage.html, /Open Project File/);
     assert.match(crmPage.html, /SuperCRM\.csproj/);
     assert.match(crmPage.html, /data-cmd="docs"/);
@@ -70,11 +70,12 @@ suite('Generated items', () => {
     // The component's page opens its file and its catalog page; its list setting stays one entry per line.
     const rulePage = await open(rows[1]);
     assert.strictEqual(rulePage.title, 'RuleItem');
-    assert.match(rulePage.html, /Component, made with IzzyBlazor 0\.1\.0-alpha\.31\./);
+    assert.match(rulePage.html, /Component<span class="sep">·<\/span>IzzyBlazor 0\.1\.0-alpha\.31<span class="sep">·<\/span><button class="link" data-cmd="open"[^>]*>[^<]*Components\/RuleItem\.razor/);
     assert.match(rulePage.html, />Open File</);
     assert.match(rulePage.html, /Components\/RuleItem\.razor/);
     assert.match(rulePage.html, /data-cmd="catalog"/);
-    assert.match(rulePage.html, /<code>Name<\/code><br><code>Age:int<\/code><br><code>Occupation<\/code>/);
+    assert.ok(!rulePage.html.includes('ready to use on a page'), 'The catalog\u2019s summary is about making one, so it isn\u2019t shown.');
+    assert.match(rulePage.html, /<div class="entry">Name<\/div><div class="entry">Age \(int\)<\/div><div class="entry">Occupation<\/div>/);
     assert.match(rulePage.html, /<td>No<\/td>/);
   });
 
