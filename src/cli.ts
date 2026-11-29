@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { asAscii, needsAscii, restoreAll } from './stdinText';
 
 // ---- The contract as built (contract 2, izzy 0.1.0-alpha.31) ----
 
@@ -376,6 +377,12 @@ export class Izzy {
   }
 
   async json<T>(args: string[], opts: RunOptions = {}): Promise<T> {
+    // TODO(cli): hand-off 35. izzy doesn't read --stdin as UTF-8: send ASCII stand-ins, then put the page's text back.
+    const input = opts.input;
+    if (input !== undefined && needsAscii(input)) {
+      const ascii = asAscii(input);
+      return restoreAll(await this.json<T>(args, { ...opts, input: ascii }), input, ascii);
+    }
     const out = await this.run([...args, '--json'], opts);
     // Windows consoles can start the output with a byte order mark, and a tool can print a notice around the
     // JSON: parse the JSON itself, and log anything else.
