@@ -47,11 +47,11 @@ The VS Code extension for IzzyBlazor, an SSR-compatible component library for .N
 
 Mostly built in a sandbox without VS Code or a real izzy, tested with Node harnesses (the compiled `out/*.js` with a stubbed `vscode` module, webviews driven by Playwright) and unit checks of pure functions (`themeTag.ts`, `themeFonts.ts`, `warningLines`).
 
-**Since Nov 28, with Israel's setup** (Windows, izzy 0.1.0-alpha.31 global and in SuperCRM's tool manifest, `D:\Development\Dev\SuperCRM`, not under git): `harness/undo-test.js` runs Apply and Undo against the real izzy on a copy of SuperCRM. In VS Code, Israel checked: the app's own izzy answering from a parent folder, Pages for a Model following the model (and keeping choices he changed), Apply with `--expect`, Undo Last Change with its confirmation.
+**Since Nov 28, with Israel's setup** (Windows, izzy 0.1.0-alpha.31 global and in SuperCRM's tool manifest, `D:\Development\Dev\SuperCRM`, not under git): `harness/undo-test.js` runs Apply and Undo against the real izzy on a copy of SuperCRM. In VS Code (alpha.15), Israel checked: the app's own izzy answering from a parent folder; Pages for a Model following the model (and keeping choices he changed); Apply with `--expect`; Undo and Undo Last Change with its confirmation; closing the diffs as Discard; Apply refused when a file changed since the preview (exit 6); Check Setup's F5 row; New Page with the nav link on by default; the Properties view's layout and description pane.
 
-**Not yet seen in VS Code:** closing the diffs as Discard; Apply refused when a file changed since the preview (exit 6); Check Setup's F5 row; New Page; live hot reload; the shell pickers; most other views. I can't drive VS Code's UI from here: Israel runs the checks and pastes the IzzyBlazor log. SuperCRM isn't under git, so after a check that writes, clean it up (see `docs/test-2026-11-28.md`).
+**Not yet seen in VS Code:** live hot reload; the Theme page; the audit; the shell pickers; New App; drag and drop; Wrap/Unwrap/Extract; most other views. I can't drive VS Code's UI from here: Israel runs the checks and pastes the IzzyBlazor log. SuperCRM isn't under git, so after a check that writes, clean it up (see `docs/test-2026-11-28.md`).
 
-## Where things stand (0.1.0-alpha.8, Nov 28)
+## Where things stand (0.1.0-alpha.15, Nov 28)
 
 0.1.0-alpha.N replaced 0.19.0. Since then: bugs 1 to 4 from `docs/test-2026-11-28.md` fixed; Undo Last Change; Check Setup's F5 row; Maintain â€º Generated removed until stage 5; and alpha.31 made the minimum, with the contract-1 code (the extension writing files through Refactor Preview, version checks, the step-by-step Pages for a Model) deleted.
 
