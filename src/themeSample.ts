@@ -39,8 +39,20 @@ export function themedPage(html: string, head: string | undefined, scheme: strin
     out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, `${head}</head>`) : head + out;
   }
   if (scheme === 'light' || scheme === 'dark') { out = out.replace(/<html\b/i, `<html data-ib-color-scheme="${scheme}"`); }
+  out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, `${INERT}</head>`) : INERT + out;
   return withPageScript(out);
 }
+
+/**
+ * The sample is for looking at the theme: its links and forms lead nowhere, and following one left the frame blank.
+ * They keep their hover and focus styles, but don't go anywhere. Only the sample: the app's preview keeps its links.
+ */
+export const INERT = `<script>(() => {
+  const stop = (e) => { if (e.target.closest && e.target.closest('a[href], area[href]')) e.preventDefault(); };
+  document.addEventListener('click', stop, true);
+  document.addEventListener('auxclick', stop, true);
+  document.addEventListener('submit', (e) => e.preventDefault(), true);
+})();</script>`;
 
 export function startSampleServer(): Promise<SampleServer> {
   let html = '<!DOCTYPE html><title>Theme sample</title>';

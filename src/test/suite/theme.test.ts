@@ -4,6 +4,7 @@ import * as assert from 'node:assert';
 import type { SettingSchema } from '../../cli';
 import { themeVarsArgs } from '../../theme';
 import { findThemeTag, resetAllEdit } from '../../themeTag';
+import { INERT, themedPage } from '../../themeSample';
 import { APP, CSPROJ, extension } from './helpers';
 
 const ENUM = (t: string) => ({ type: 'string', 'x-kind': 'enum', 'x-type': t }) as SettingSchema;
@@ -45,5 +46,10 @@ suite('Theme page against the real izzy', () => {
     const lines = ['<head>', '  <IzzyTheme', '    Brand="violet"', '    Gray="@gray"', '    Radius="ThemeRadius.Lg" />', '</head>'].join('\n');
     assert.deepStrictEqual(after(lines), { text: ['<head>', '  <IzzyTheme', '    Gray="@gray" />', '</head>'].join('\n'), kept: ['Gray'] });
     assert.strictEqual(after('<head><IzzyTheme Gray="@gray" /></head>'), undefined);
+  });
+
+  test('the sample’s links and forms go nowhere', () => {
+    const page = themedPage('<html><head><title>x</title></head><body><a href="projects">Projects</a></body></html>', undefined, 'light');
+    assert.ok(page.includes(INERT) && page.indexOf(INERT) < page.indexOf('</head>'), page);
   });
 });

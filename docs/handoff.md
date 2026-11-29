@@ -306,3 +306,10 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Also asked:** a starter or kit writes these from the app's name at `izzy new` (today the kit's own name, "Izzy CRM", stays in a copy named SuperCRM), and `describe app` reports a setting that's half applied (the name in the header but not the titles) in `warnings`.
     - **Why:** what an app is called and how it shows up in a browser tab, a bookmark, a home screen and a shared link are among the first things anyone changes in a new app, and today it means finding five places by hand.
     - **Stopgap:** none. The extension doesn't write app files itself, so the App Settings form waits for this. The Appearance page is built in the meantime.
+
+## The theme sample (Nov 29)
+
+38. **The sample's links leave the page.** `izzy theme sample --base <url>/assets/` writes `<base href="<url>/assets/">`, and its links are `href="#"` (and the skip link `./#ib-theme-sample-main`). With that base, `#` resolves to the assets folder, so clicking a nav item, a tab or a breadcrumb loads `<url>/assets/#`: a blank page. In the extension's Theme tab the frame went white.
+    - **Asked:** links in the sample that don't go anywhere: no `href` on the pretend ones (buttons where they're tabs and toggles), and in-page links that don't depend on `<base>` (the skip link to `#ib-theme-sample-main` included). A form in the sample shouldn't submit.
+    - **Why:** the sample is for looking at the theme. A link that blanks it out looks like a bug, in the extension and for anyone opening `izzy theme sample` in a browser.
+    - **Stopgap:** the extension's sample server adds a small script to the sample that stops clicks on links and form submits (they keep their hover and focus styles). The app's own preview isn't touched.
