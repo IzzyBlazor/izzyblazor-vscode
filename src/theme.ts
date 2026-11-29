@@ -253,6 +253,11 @@ export class ThemeEditor implements vscode.Disposable {
   /** The theme's <head> for the sample: the latest values asked for, and whether izzy is working on some now. */
   private headNext: Record<string, string> | undefined;
   private headBusy = false;
+  /** Each <head> izzy made, by its arguments: going back to a value, or one asked for on hover, shows at once. */
+  private heads = new Map<string, string>();
+  /** A value the pointer rests on (a switch or a dot), asked of izzy ahead of the click. */
+  private prefetchNext: Record<string, string> | undefined;
+  private prefetching = false;
   private headKey: string | undefined;
   /** The theme's <head> being worked out for the values last shown. */
   private headDone: Promise<void> = Promise.resolve();
@@ -291,7 +296,7 @@ export class ThemeEditor implements vscode.Disposable {
       void vscode.window.showWarningMessage(`${project.name} has no App.razor with a <head>, where the app's theme (<IzzyTheme>) goes.`);
       return;
     }
-    if (this.project?.root.fsPath !== project.root.fsPath) { this.started = false; }
+    if (this.project?.root.fsPath !== project.root.fsPath) { this.started = false; this.heads.clear(); }
     this.project = project;
     this.uri = uri;
     this.schemas = { ...FALLBACK };
@@ -351,6 +356,8 @@ export class ThemeEditor implements vscode.Disposable {
       }
       const key = `${project.csproj.fsPath}|${project.izzyVersion ?? ''}`;
       if (this.sample.key === key) { return; }
+      // Another app or library version: the heads izzy made for the last one don't apply.
+      this.heads.clear();
       const r = await this.izzy.json<{ html: string; assets: string; version?: string; source?: string }>(
         ['theme', 'sample', '--base', `${this.sample.url}assets/`, '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
       this.sample.server.setPage(r.html, r.assets);
@@ -383,10 +390,10 @@ export class ThemeEditor implements vscode.Disposable {
         const key = args.join('\0');
         if (key === this.headKey) { continue; }
         try {
-          const r = await this.izzy.json<{ head: string }>(['theme', 'vars', ...args, '--project', this.project.csproj.fsPath], { cwd: this.project.root.fsPath });
+          const head = this.heads.get(key) ?? await this.themeVars(args);
           this.headKey = key;
-          this.sample?.server.setHead(r.head);
-          void this.panel?.webview.postMessage({ type: 'head', head: r.head });
+          this.sample?.server.setHead(head);
+          void this.panel?.webview.postMessage({ type: 'head', head });
         } catch (e) {
           // A value izzy refuses (a hex being typed): the sample keeps the last theme it could show.
           this.izzy.log.info(`Theme: izzy theme vars ${args.join(' ')}: ${e instanceof Error ? e.message : String(e)}`);
@@ -394,6 +401,40 @@ export class ThemeEditor implements vscode.Disposable {
       }
     } finally {
       this.headBusy = false;
+      // The page's "Updating…" ends here, whether the head changed or not.
+      void this.panel?.webview.postMessage({ type: 'headDone' });
+    }
+  }
+
+  /** `izzy theme vars` for these arguments, kept for next time (the last 200). */
+  private async themeVars(args: string[]): Promise<string> {
+    const key = args.join('\0');
+    const kept = this.heads.get(key);
+    if (kept !== undefined) { return kept; }
+    const r = await this.izzy.json<{ head: string }>(['theme', 'vars', ...args, '--project', this.project!.csproj.fsPath], { cwd: this.project!.root.fsPath, quiet: true });
+    if (this.heads.size >= 200) { this.heads.delete(this.heads.keys().next().value!); }
+    this.heads.set(key, r.head);
+    return r.head;
+  }
+
+  /** The <head> for the theme with one value changed, made while the pointer rests on that choice. */
+  private async prefetch(name: string, value: string | undefined) {
+    if (!this.project || !this.sample?.key || this.view !== 'sample') { return; }
+    const read = await this.values();
+    if (!read) { return; }
+    const values = { ...read.values };
+    if (value === undefined) { delete values[name]; } else { values[name] = writtenValue(value, this.schemas[name]); }
+    this.prefetchNext = values;
+    if (this.prefetching) { return; }
+    this.prefetching = true;
+    try {
+      while (this.prefetchNext && this.project) {
+        const args = themeVarsArgs(this.prefetchNext, this.schemas, this.known);
+        this.prefetchNext = undefined;
+        await this.themeVars(args).catch(() => undefined);
+      }
+    } finally {
+      this.prefetching = false;
     }
   }
 
@@ -578,6 +619,7 @@ export class ThemeEditor implements vscode.Disposable {
       return;
     }
     if (m.type === 'output') { this.preview.showOutput(); return; }
+    if (m.type === 'prefetch' && m.name) { void this.prefetch(m.name, m.value || undefined); return; }
     if (m.type === 'tabShown') { this.pendingTab = undefined; return; }
     if (m.type.startsWith('color.') && this.project) { await this.onColor(m); return; }
     if (m.type === 'probes' && m.probes) {
@@ -654,6 +696,8 @@ export class ThemeEditor implements vscode.Disposable {
     if (await this.apply(doc, edit, label)) {
       this.izzy.log.info(`Theme: ${written === undefined ? `removed ${name}` : `${name}="${written}"`} in ${vscode.workspace.asRelativePath(doc.uri, false)}.`);
       this.scheduleSave(doc);
+      clearTimeout(this.refreshTimer);
+      await this.refresh();
     }
   }
 
@@ -884,6 +928,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   .seg[disabled] { opacity: .5; cursor: default; }
   .corner { width: 10px; height: 10px; border: 1.5px solid currentColor; border-right: 0; border-bottom: 0; flex: none; }
   /* One scheme at a time, at a realistic width, centered in the column. */
+  .updating { display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); font-size: .92em; }
+  .updating vscode-progress-ring { width: 14px; height: 14px; }
   .shots.single, #contrast, .look > header, .look > .lookNote, #nosrc { max-width: 1200px; margin-left: auto; margin-right: auto; }
   #contrast summary { cursor: pointer; padding: 6px 0; }
   #contrast summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
@@ -946,7 +992,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     <div class="foot"><button class="link" data-msg="docs">Theming docs</button><button class="link" data-msg="feedback">Feedback</button></div>
   </section>
   <section class="look" aria-label="Your app">
-    <header><h1 id="lookTitle">Sample</h1><span class="tools"><span class="views" role="group" aria-label="Show"><button type="button" class="view" data-view="sample" aria-pressed="true">Sample</button><button type="button" class="view" data-view="app" aria-pressed="false">Your app</button></span><span class="views" role="group" aria-label="Color scheme"><button type="button" class="view scheme" data-scheme="light" aria-pressed="false">Light</button><button type="button" class="view scheme" data-scheme="dark" aria-pressed="false">Dark</button></span></span></header>
+    <header><h1 id="lookTitle">Sample</h1><span id="updating" class="updating" hidden><vscode-progress-ring></vscode-progress-ring>Updating…</span><span class="tools"><span class="views" role="group" aria-label="Show"><button type="button" class="view" data-view="sample" aria-pressed="true">Sample</button><button type="button" class="view" data-view="app" aria-pressed="false">Your app</button></span><span class="views" role="group" aria-label="Color scheme"><button type="button" class="view scheme" data-scheme="light" aria-pressed="false">Light</button><button type="button" class="view scheme" data-scheme="dark" aria-pressed="false">Dark</button></span></span></header>
     <p id="lookNote" class="muted lookNote"></p>
     <div id="nosrc" class="msg" hidden></div>
     <div id="shots" class="shots" hidden>
@@ -1136,7 +1182,32 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   };
 
   // ---- Controls ----
-  const post = (type, name, value) => vscode.postMessage({ type, name, value });
+  // From a change until the sample has the new theme: "Updating…" by the title (izzy makes the theme's <head>).
+  let updatingTimer;
+  const updating = (on) => {
+    const el = document.getElementById('updating');
+    clearTimeout(updatingTimer);
+    el.hidden = !on;
+    if (on) updatingTimer = setTimeout(() => { el.hidden = true; }, 10000);
+  };
+  const post = (type, name, value) => { if (type === 'set' || type === 'unset' || type === 'live') updating(true); vscode.postMessage({ type, name, value }); };
+  // The pointer resting on a choice: ask izzy for its theme now, so the click shows at once.
+  let hovered = '';
+  document.addEventListener('mouseover', (e) => {
+    const t = e.target.closest && e.target.closest('.seg[data-set], .sw[data-value], .sw[data-reset]');
+    const key = t ? (t.dataset.set || t.dataset.name || t.dataset.reset) + '=' + (t.dataset.value || '') : '';
+    if (!t || t.disabled || key === hovered) return;
+    hovered = key;
+    vscode.postMessage({ type: 'prefetch', name: t.dataset.set || t.dataset.name || t.dataset.reset, value: t.dataset.value || '' });
+  });
+  // The choice shows as picked at once; the column is drawn again when the change is in.
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('.seg[data-set], .sw[data-value], .sw[data-reset]');
+    if (!t || t.disabled) return;
+    const group = t.parentElement;
+    for (const b of group.querySelectorAll('[aria-pressed]')) { b.setAttribute('aria-pressed', 'false'); b.classList.remove('on'); }
+    t.setAttribute('aria-pressed', 'true'); if (t.classList.contains('sw')) t.classList.add('on');
+  }, true);
   const valueOf = (el) => String(el.value ?? '').trim();
   document.addEventListener('change', (e) => {
     const el = e.target.closest && e.target.closest('[data-name]');
@@ -1287,6 +1358,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
         if (again) { restoring = true; again.focus(); restoring = false; }
       }
       live = data.live; links = data.links || []; fonts = data.fonts || {}; send('light'); send('dark');
+      // Your app takes the theme from the column's values (no head from izzy): it's in now.
+      if (view !== 'sample') updating(false);
       // A font field switched to text (or back) stays that way while the page is open.
       for (const [f, mode] of Object.entries(fontModes)) setFontMode(f, mode);
       autoPick();
@@ -1294,6 +1367,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     }
     if (data.type === 'live') { live = data.live; links = data.links || links; send('light'); send('dark'); }
     if (data.type === 'head') { head = data.head; send('light'); send('dark'); }
+    if (data.type === 'headDone' && view === 'sample') updating(false);
     if (data.type === 'scale') { displayScale = data.os || null; zoomSetting = data.level || 0; autoPick(); fit(); }
     // Hot reload applied a change (the Preview reloads too): load the pages again.
     if (data.type === 'reload') { for (const f of Object.values(frames)) { const src = f.getAttribute('src'); if (src) { name(f.dataset.scheme); f.setAttribute('src', src); } } }
