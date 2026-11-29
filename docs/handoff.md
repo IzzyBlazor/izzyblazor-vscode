@@ -313,3 +313,11 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** links in the sample that don't go anywhere: no `href` on the pretend ones (buttons where they're tabs and toggles), and in-page links that don't depend on `<base>` (the skip link to `#ib-theme-sample-main` included). A form in the sample shouldn't submit.
     - **Why:** the sample is for looking at the theme. A link that blanks it out looks like a bug, in the extension and for anyone opening `izzy theme sample` in a browser.
     - **Stopgap:** the extension's sample server adds a small script to the sample that stops clicks on links and form submits (they keep their hover and focus styles). The app's own preview isn't touched.
+
+## The app's colors in the editor (Nov 29)
+
+39. **A summary on the members `add token` writes, and what a color is for.** Hovering `Accent.Robin` in a page shows only `Accent AccentExtensions.extension(Accent).Robin { get; }`, where IzzyBlazor's own show `Accent Accent.Primary { get; }` and "The brand color, for the main action." The C# hover reads the member's `/// <summary>`, and izzy writes `public static Accent Promo => Accent.Token("promo");` in `Theme/AppTokens.cs` without one.
+    - **Asked:** a `/// <summary>` on each `Accent` and `Color` member izzy writes, saying what it is: "Promo, a color of the app's own: #c2410c in light mode, #fb923c in dark." Updated when `add token` changes the colors or `rename token` renames it, and added to a member that has none whenever izzy writes that color.
+    - **Asked:** an optional `--description "<what it's for>"` on `add token` (kept by `rename token`), which becomes the summary's first sentence ("For promotions and sale badges."), as the library's members say what each color is for. Show it in `describe token --json` (item 33) and in `list tokens --json` as `description` (item 31), and fill inspect's `choices` `summary` for the app's own from it (today `null`).
+    - **Why:** the app's colors should read like IzzyBlazor's wherever they show: the C# hover, completion, the Properties view's list, and the Colors tab.
+    - **Stopgap:** none; the extension doesn't write the app's C#. Once `--description` is there, the Colors tab gets a "What it's for" field, sent with Add and with each change.
