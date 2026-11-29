@@ -71,6 +71,7 @@ The first public version of IzzyBlazor for VS Code.
 - The **Project** view groups what acts on your app under Run, Add, Check and Maintain.
 - **Check Setup** checks the .NET SDK, izzy, your app's IzzyBlazor version, your account, the audit's browser, the editor and whether F5 can run your app (it needs the C# extension, and offers C# Dev Kit), adds izzy's own checks, and offers a fix for each problem.
 - **Write Agent Files** sets up instructions for coding agents. izzy's MCP server is registered with VS Code, so agent mode can use IzzyBlazor's catalog and commands.
+- Names IzzyBlazor renamed or removed show as warnings where your app uses them, in `.razor`, `.cs` and CSS files (CSS variables too), checked again each time you save. A renamed one changes to its new name from the light bulb (Ctrl+.), a component's closing tag included; **Change All** does every one in the app. **Check for IzzyBlazor Renames** is under **Project › Maintain**.
 - Uses the app's own `dotnet izzy` when the app pins one, and **Update izzy** updates that one. **Update the App to izzy's Version** moves the app's IzzyBlazor package to match.
 - A first-run walkthrough, **Get Started**, covers five steps from installing izzy to connecting your coding agent.
 - The status bar shows your plan, and clicking it lets you sign in, sign out or manage your account.

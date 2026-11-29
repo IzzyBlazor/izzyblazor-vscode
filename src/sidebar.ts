@@ -1,6 +1,7 @@
 // Three sidebar sections beside the catalog: Get started (a checklist until it's done), Your app (the
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
 import * as vscode from 'vscode';
+import { F, has } from './capabilities';
 import { isOlder } from './cli';
 import { findProjects, ProjectInfo } from './project';
 
@@ -17,6 +18,8 @@ export const status = {
   runningUrl: undefined as string | undefined,
   /** The last change Undo Last Change would take back ("Note pages"), if any. */
   undo: undefined as string | undefined,
+  /** Uses of renamed or removed IzzyBlazor names izzy check found (undefined until it has looked). */
+  renames: undefined as number | undefined,
 };
 
 /** The Preview started or stopped an app: the Project view shows it on Preview with Hot Reload. */
@@ -193,6 +196,9 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
             ? [act('Update the App to izzy\u2019s Version', 'package', 'izzy.doctor.updatePackage', [project.csproj.fsPath, status.cliVersion],
               `${project.izzyVersion} \u2192 ${status.cliVersion}`, 'Updates the app\u2019s IzzyBlazor package to match izzy. Build afterwards: renamed APIs show as errors until izzy upgrade can rewrite them.')]
             : []),
+          ...(has(F.check) ? [act('Check for IzzyBlazor Renames', 'replace-all', 'izzy.check.run', [arg],
+            status.renames ? `${status.renames} ${status.renames === 1 ? 'use' : 'uses'}` : status.renames === 0 ? 'None' : undefined,
+            'Finds names IzzyBlazor renamed or removed that the app still uses. They show in the Problems panel, and a renamed one can be changed for you (Ctrl+.).')] : []),
           act('Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Writes the IzzyBlazor skill and MCP settings for coding agents.'),
           act('Check Setup', 'pulse', 'izzy.checkSetup', [], undefined, '.NET, izzy, the app\u2019s versions, your account and the audit\u2019s browser.'),
         ];
@@ -234,8 +240,9 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     const behind = status.cli === 'outdated'
       || (!!status.cliVersion && !!project.izzyVersion && /^\d/.test(project.izzyVersion) && isOlder(project.izzyVersion, status.cliVersion));
     nodes.push({ type: 'group', label: 'Maintain', icon: 'tools', project,
-      description: behind ? 'Update available' : undefined,
-      tooltip: behind ? (status.cli === 'outdated' ? 'izzy is older than this extension needs.' : `The app uses IzzyBlazor ${project.izzyVersion}; izzy is ${status.cliVersion}.`) : undefined });
+      description: behind ? 'Update available' : status.renames ? `${status.renames} renamed ${status.renames === 1 ? 'name' : 'names'}` : undefined,
+      tooltip: behind ? (status.cli === 'outdated' ? 'izzy is older than this extension needs.' : `The app uses IzzyBlazor ${project.izzyVersion}; izzy is ${status.cliVersion}.`)
+        : status.renames ? 'The app uses names IzzyBlazor renamed or removed. They’re in the Problems panel.' : undefined });
     return nodes;
   }
 
