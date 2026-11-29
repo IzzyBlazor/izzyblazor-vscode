@@ -77,13 +77,14 @@ export const shownText = () => shown.map((s) => `  [${s.kind}] ${s.message}${s.b
 
 // ---- The extension and izzy
 
-let api: { izzy: Izzy } | undefined;
+type Api = { izzy: Izzy; appProvider: vscode.TreeDataProvider<unknown> };
+let api: Api | undefined;
 /** izzy's arguments for every run since the test began. */
 export const izzyRuns: string[][] = [];
 
-export async function extension(): Promise<{ izzy: Izzy }> {
+export async function extension(): Promise<Api> {
   if (api) { return api; }
-  const ext = vscode.extensions.getExtension<{ izzy: Izzy }>('izzyblazor.izzyblazor');
+  const ext = vscode.extensions.getExtension<Api>('izzyblazor.izzyblazor');
   assert.ok(ext, 'The extension isn’t loaded.');
   api = await ext.activate();
   assert.ok(api?.izzy, 'The extension didn’t hand the tests its izzy (IZZY_TEST unset?).');

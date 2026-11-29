@@ -2,7 +2,7 @@
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
 import * as vscode from 'vscode';
 import { F, has } from './capabilities';
-import { isOlder } from './cli';
+import { isOlder, ListItem } from './cli';
 import { findProjects, ProjectInfo } from './project';
 
 // ---------------------------------------------------------------- shared state
@@ -131,16 +131,19 @@ type AppNode =
   | { type: 'app'; project: ProjectInfo; single: boolean }
   | { type: 'group'; label: string; icon: string; project: ProjectInfo; description?: string; tooltip?: string }
   | { type: 'action'; label: string; icon: string; command: vscode.Command; description?: string; tooltip?: string; context?: string }
-  | { type: 'fact'; label: string; value: string; icon: string; tooltip?: string };
+  | { type: 'fact'; label: string; value: string; icon: string; tooltip?: string }
+  | { type: 'generatedList'; project: ProjectInfo; items: GeneratedItem[] }
+  | { type: 'generated'; project: ProjectInfo; item: GeneratedItem; catalog?: ListItem; file?: vscode.Uri };
 
 export class AppProvider implements vscode.TreeDataProvider<AppNode> {
   private readonly emitter = new vscode.EventEmitter<AppNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   private projects: Promise<ProjectInfo[]> | undefined;
 
-  constructor() {
+  /** `catalog` is izzy's list, for the names of generated items. */
+  constructor(private readonly catalog: () => Promise<ListItem[]> = async () => []) {
     sidebarChanged(() => this.refresh());
-    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.csproj,.izzy/audit/*/results.json}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.csproj,.izzy/items.json,.izzy/audit/*/results.json}');
     watcher.onDidChange(() => this.refresh());
     watcher.onDidCreate(() => this.refresh());
     watcher.onDidDelete(() => this.refresh());
@@ -165,7 +168,18 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     }
     if (node.type === 'app') { return this.details(node.project); }
     if (node.type === 'group') { return this.actions(node.label, node.project); }
+    if (node.type === 'generatedList') { return this.generated(node.project, node.items); }
     return [];
+  }
+
+  /** One row per item in .izzy/items.json, named as the catalog names it, opening its main file when one is found. */
+  private async generated(project: ProjectInfo, items: GeneratedItem[]): Promise<AppNode[]> {
+    const catalog = await this.catalog().catch(() => [] as ListItem[]);
+    return Promise.all(items.map(async (item): Promise<AppNode> => ({
+      type: 'generated', project, item,
+      catalog: catalog.find((c) => c.id === item.id),
+      file: await mainFile(project, item),
+    })));
   }
 
   /**
@@ -189,7 +203,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         act('Past Audits', 'history', 'izzy.audit.pastAudits', [], undefined, 'Earlier accessibility checks of this app: show one, open its reports or delete it.'),
       ];
       case 'Maintain': {
-        // izzy's record of generated items (.izzy/items.json) comes back here with upgrades (stage 5), each with Update.
+        const items = await readItems(project);
         return [
           ...(has(F.upgradePlan) ? [act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : 'Pro',
             'What moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, files that need you (global.json, Docker, CI) and the names to change. Then the update, reviewed before it’s written.')] : []),
@@ -204,6 +218,8 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
           // Problems panel, and the group's description counts them. Check for Changed IzzyBlazor Names is in the palette.
           act('Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Writes the IzzyBlazor skill and MCP settings for coding agents.'),
           act('Check Setup', 'pulse', 'izzy.checkSetup', [], undefined, '.NET, izzy, the app\u2019s versions, your account and the audit\u2019s browser.'),
+          // What izzy made here (.izzy/items.json). Update on each item waits for izzy (hand-off item 30).
+          { type: 'generatedList', project, items },
         ];
       }
     }
@@ -284,8 +300,95 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         t.iconPath = new vscode.ThemeIcon(node.icon);
         return t;
       }
+      case 'generatedList': {
+        const n = node.items.length;
+        const t = new vscode.TreeItem('Generated', n ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+        t.id = `${node.project.root.fsPath}#Generated`;
+        t.description = n ? `${n} ${n === 1 ? 'item' : 'items'}` : 'Nothing yet';
+        t.tooltip = 'The app, pages, components and blocks izzy made in this app, with the version and settings each was made with.';
+        t.iconPath = new vscode.ThemeIcon('history', new vscode.ThemeColor('icon.foreground'));
+        return t;
+      }
+      case 'generated': {
+        const row = generatedRow(node.item, node.catalog);
+        const t = new vscode.TreeItem(row.label, vscode.TreeItemCollapsibleState.None);
+        t.description = row.description;
+        const md = new vscode.MarkdownString();
+        md.appendMarkdown('**').appendText(row.label).appendMarkdown('**');
+        if (node.catalog && node.catalog.name !== row.label) { md.appendText(` \u00b7 ${node.catalog.name}`); }
+        const facts = [
+          node.item.version ? `Made with IzzyBlazor ${node.item.version}.` : '',
+          node.file ? `Main file: ${vscode.workspace.asRelativePath(node.file)}` : '',
+        ].filter(Boolean);
+        if (facts.length) { md.appendMarkdown('\n\n').appendText(facts.join(' ')); }
+        if (row.settings.length) { md.appendMarkdown('\n'); }
+        for (const [k, v] of row.settings) { md.appendMarkdown('\n- ').appendText(`${k}: ${v}`); }
+        t.tooltip = md;
+        t.iconPath = new vscode.ThemeIcon(KIND_ICON[node.catalog?.kind ?? ''] ?? 'symbol-misc');
+        t.contextValue = node.catalog ? 'generated:item' : 'generated';
+        t.command = node.file
+          ? { command: 'vscode.open', title: 'Open', arguments: [node.file] }
+          : node.catalog ? { command: 'izzy.openItem', title: 'Show Item Page', arguments: [node.catalog] } : undefined;
+        return t;
+      }
     }
   }
+}
+
+// ---------------------------------------------------------------- Generated (.izzy/items.json)
+
+/** One item izzy recorded in .izzy/items.json: which catalog item, at which version, with which settings. */
+export interface GeneratedItem { id: string; version?: string; settings: Record<string, unknown> }
+
+const KIND_ICON: Record<string, string> = { kit: 'package', starter: 'rocket', block: 'layout', page: 'file', component: 'symbol-class' };
+const KIND_WORD: Record<string, string> = { kit: 'App kit', starter: 'Starter', block: 'Block', page: 'Page', component: 'Component' };
+
+/** .izzy/items.json: `{ items: [{ id, version, settings }] }`. Missing or unreadable is an empty list. */
+export async function readItems(project: ProjectInfo): Promise<GeneratedItem[]> {
+  try {
+    const text = Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(project.root, '.izzy', 'items.json'))).toString('utf8').replace(/^\uFEFF/, '');
+    const raw = JSON.parse(text) as { items?: unknown };
+    const list = Array.isArray(raw?.items) ? raw.items as Record<string, unknown>[] : [];
+    return list.filter((o) => typeof o?.id === 'string').map((o) => ({
+      id: o.id as string,
+      version: typeof o.version === 'string' ? o.version : undefined,
+      settings: o.settings && typeof o.settings === 'object' ? o.settings as Record<string, unknown> : {},
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** Settings izzy picks itself (ports, GUIDs) or that only matter while making the item: not shown. */
+const HIDDEN = /(Port|Guid|Secret)s?$|^(NoRestore|ExcludeLaunchSettings|LocalhostTld)$/i;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * How a generated item reads in the list: its own Name when it has one ("RuleItem", then "Component"), else the
+ * catalog's name ("Izzy CRM", then "App kit"); and the settings worth showing, as text.
+ */
+export function generatedRow(item: GeneratedItem, catalog?: ListItem): { label: string; description: string; settings: [string, string][] } {
+  const name = typeof item.settings.Name === 'string' && item.settings.Name.trim() ? item.settings.Name.trim() : undefined;
+  const label = name ?? catalog?.name ?? item.id;
+  const what = name ? (catalog?.name ?? item.id) : catalog ? (KIND_WORD[catalog.kind] ?? catalog.kind) : undefined;
+  const settings: [string, string][] = [];
+  for (const [k, v] of Object.entries(item.settings)) {
+    const text = Array.isArray(v) ? v.map(String).join(', ') : v === null || v === undefined ? '' : String(v);
+    if (!text.trim() || HIDDEN.test(k) || GUID.test(text)) { continue; }
+    settings.push([k, text]);
+  }
+  return { label, description: [what, item.version].filter(Boolean).join(' \u00b7 '), settings };
+}
+
+/**
+ * The item's main file, until izzy records each item's files (hand-off item 30): for an item with a Name, the one
+ * <Name>.razor in the app. Anything else, or a name found more than once, has none.
+ */
+async function mainFile(project: ProjectInfo, item: GeneratedItem): Promise<vscode.Uri | undefined> {
+  const name = item.settings.Name;
+  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { return undefined; }
+  const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, `**/${name}.razor`), '**/{bin,obj,node_modules,.git}/**', 2);
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /** The newest saved accessibility check (.izzy/audit/<time>/results.json): when, and how many problems. */

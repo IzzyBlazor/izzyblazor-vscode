@@ -102,7 +102,7 @@ export async function activate(context: vscode.ExtensionContext) {
   initSidebarState(context);
   const getStarted = new GetStartedProvider();
   const getStartedView = vscode.window.createTreeView('izzy.getStartedView', { treeDataProvider: getStarted });
-  const appProvider = new AppProvider();
+  const appProvider = new AppProvider(() => catalog.all());
   context.subscriptions.push(
     getStartedView, bindGetStarted(getStartedView, getStarted),
     vscode.window.createTreeView('izzy.app', { treeDataProvider: appProvider }),
@@ -243,6 +243,7 @@ export async function activate(context: vscode.ExtensionContext) {
     lastOpen = { id: item.id, at: now };
     return openItem(item, twice);
   });
+  cmd('izzy.showItemPage', (arg: unknown) => { const item = asItem(arg); return item && openItem(item); });
   cmd('izzy.keepItemOpen', () => keepPreview());
   cmd('izzy.addItem', (arg?: unknown) => addItem(asItem(arg)));
   cmd('izzy.addAtCursor', addAtCursor);
@@ -309,7 +310,7 @@ export async function activate(context: vscode.ExtensionContext) {
   await checkCli();
   await account.refresh();
   // The automated tests (src/test) reach the izzy this window runs; nothing else gets an API.
-  return process.env.IZZY_TEST ? { izzy } : undefined;
+  return process.env.IZZY_TEST ? { izzy, appProvider } : undefined;
 }
 
 export function deactivate() {}
@@ -322,6 +323,9 @@ export function deactivate() {}
 function asItem(arg: unknown): ListItem | undefined {
   const a = arg as { type?: string; item?: ListItem; id?: string } | undefined;
   if (a?.type === 'item' && a.item) { return a.item; }
+  // A row in Project > Maintain > Generated carries its catalog item.
+  const g = arg as { type?: string; catalog?: ListItem } | undefined;
+  if (g?.type === 'generated') { return g.catalog; }
   if (a && typeof a.id === 'string') { return a as ListItem; }
   return undefined;
 }

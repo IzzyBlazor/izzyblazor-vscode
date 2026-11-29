@@ -183,7 +183,7 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 - **Edit Theme.**
 - **Add:** new page, new component, page for a model, block as a page.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
-- **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, and Check Setup. Closed, it says **Update available** when something is behind.
+- **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, Check Setup, and **Generated**: what izzy made in your app, with the version and settings of each. Closed, it says **Update available** when something is behind.
 
 **Renamed IzzyBlazor names.** Before 1.0, IzzyBlazor still renames things now and then. Where your app uses a name a release renamed or removed (a component, an option, a CSS variable), it shows as a warning in the Problems panel, checked again each time you save. For a renamed one, the light bulb (Ctrl+.) offers **Change to** its new name, and **Change All** does every one in the app. A removed one says what to use instead.
 
