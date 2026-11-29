@@ -131,6 +131,23 @@ export function unsetAttrEdit(text: string, tag: ThemeTag, name: string): TextEd
   return { start, end: have.end, text: '' };
 }
 
+/**
+ * Every setting off the tag at once (Reset All), as one edit of the tag's text: what's left is `<IzzyTheme />`, or
+ * the settings written as C# (`@x`), which are code and stay. `kept` names those. Undefined when there's nothing to take off.
+ */
+export function resetAllEdit(text: string, tag: ThemeTag): { edit: TextEdit; removed: string[]; kept: string[] } | undefined {
+  const removed = tag.attrs.filter((a) => !a.expression).map((a) => a.name);
+  if (!removed.length) { return undefined; }
+  let tagText = text.slice(tag.start, tag.end);
+  // From the last attribute back, so the earlier offsets still hold; each as Reset takes it off.
+  for (const a of [...tag.attrs].filter((x) => !x.expression).sort((x, y) => y.start - x.start)) {
+    const one = unsetAttrEdit(text, tag, a.name);
+    if (!one) { continue; }
+    tagText = tagText.slice(0, one.start - tag.start) + tagText.slice(one.end - tag.start);
+  }
+  return { edit: { start: tag.start, end: tag.end, text: tagText }, removed, kept: tag.attrs.filter((a) => a.expression).map((a) => a.name) };
+}
+
 /** Where a new `<IzzyTheme />` (or another head tag) goes: before <HeadOutlet>, else at the end of <head>, on its own line. */
 export function addTagEdit(text: string, tag = '<IzzyTheme />'): TextEdit | undefined {
   const head = headRange(text);

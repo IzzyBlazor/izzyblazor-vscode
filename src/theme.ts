@@ -25,7 +25,7 @@ import { LiveTheme, Preview } from './preview';
 import { pickProject, ProjectInfo } from './project';
 import { SampleServer, startSampleServer } from './themeSample';
 import { ALL_SUGGESTIONS, AppFonts, FONT_FIELDS, FONT_JS, FontField, findAppFonts, fontStatus, googleHref, parseStack, splitStack, suggestionsFor } from './themeFonts';
-import { addTagEdit, findThemeTag, setAttrEdit, TextEdit, ThemeTag, unsetAttrEdit } from './themeTag';
+import { addTagEdit, findThemeTag, resetAllEdit, setAttrEdit, TextEdit, ThemeTag, unsetAttrEdit } from './themeTag';
 
 /** The theme's parameters, in the order the page shows them, with the group each sits in. */
 const PARAMS: { name: string; group: string }[] = [
@@ -469,6 +469,7 @@ export class ThemeEditor implements vscode.Disposable {
     void this.panel.webview.postMessage({
       links: this.fontLinks(values), fonts: this.fontLists(),
       type: 'controls', html: this.controlsHtml(read.tag, read.values, isSignedIn(this.account.state.plan)), live,
+      canReset: !!read.tag?.attrs.some((a) => !a.expression),
       values: Object.fromEntries(Object.entries(read.values).map(([k, v]) => [k, shownValue(v, this.schemas[k])])),
       file: vscode.workspace.asRelativePath(this.uri, false),
       swatches: this.context.globalState.get('izzy.theme.swatches', {}),
@@ -645,6 +646,7 @@ export class ThemeEditor implements vscode.Disposable {
       return;
     }
     if (m.type === 'add') { await this.addTag(); return; }
+    if (m.type === 'resetAll') { await this.resetAll(); return; }
     if (m.type === 'fontlink' && m.value) { await this.addFontLink(m.value); return; }
     if ((m.type === 'set' || m.type === 'unset') && m.name) {
       this.picking = undefined;
@@ -697,6 +699,38 @@ export class ThemeEditor implements vscode.Disposable {
       this.izzy.log.info(`Theme: ${written === undefined ? `removed ${name}` : `${name}="${written}"`} in ${vscode.workspace.asRelativePath(doc.uri, false)}.`);
       this.scheduleSave(doc);
       clearTimeout(this.refreshTimer);
+      await this.refresh();
+    }
+  }
+
+  /** Reset All: every setting off the tag in one change, with Undo (the tag as it was). Settings in C# stay. */
+  private async resetAll() {
+    if (!isSignedIn(this.account.state.plan)) { void vscode.commands.executeCommand('izzy.showGate', 'account', 'Editing the theme'); return; }
+    const doc = await this.doc();
+    if (!doc) { return; }
+    const text = doc.getText();
+    const tag = findThemeTag(text);
+    const reset = tag && resetAllEdit(text, tag);
+    if (!tag || !reset) { await this.refresh(); return; }
+    const before = text.slice(tag.start, tag.end);
+    if (!(await this.apply(doc, reset.edit, 'Reset the theme'))) { return; }
+    this.picking = undefined;
+    this.izzy.log.info(`Theme: reset ${reset.removed.join(', ')} in ${vscode.workspace.asRelativePath(doc.uri, false)}.`);
+    this.scheduleSave(doc);
+    clearTimeout(this.refreshTimer);
+    await this.refresh();
+    const kept = reset.kept.length ? ` ${reset.kept.join(', ')} ${reset.kept.length === 1 ? 'is' : 'are'} set in code, so ${reset.kept.length === 1 ? 'it stays' : 'they stay'}.` : '';
+    const choice = await vscode.window.showInformationMessage(`The theme is back to its defaults.${kept}`, 'Undo');
+    if (choice !== 'Undo') { return; }
+    // Put the tag back as it was, if it's still as the reset left it.
+    const now = doc.getText();
+    const tagNow = findThemeTag(now);
+    if (!tagNow || now.slice(tagNow.start, tagNow.end) !== reset.edit.text) {
+      void vscode.window.showInformationMessage('The theme changed since the reset, so it wasn\u2019t put back. Ctrl+Z in App.razor still can.');
+      return;
+    }
+    if (await this.apply(doc, { start: tagNow.start, end: tagNow.end, text: before }, 'Put the theme back')) {
+      this.scheduleSave(doc);
       await this.refresh();
     }
   }
@@ -916,6 +950,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
         background: transparent; color: var(--vscode-foreground); font: inherit; cursor: pointer; }
   .sw .dot { width: 20px; height: 20px; }
   .lab .now { color: var(--vscode-descriptionForeground); font-weight: normal; }
+  #resetAll { margin-left: auto; }
   /* A switch of a few choices (Preset, Color scheme, Radius, Density): VS Code's segmented look. */
   .segs { display: flex; border: 1px solid var(--vscode-widget-border, #8886); border-radius: 4px; overflow: hidden; }
   .seg { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: inherit; background: transparent;
@@ -987,7 +1022,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
 <vscode-tab-panel>
 <div class="page">
   <section class="side" aria-label="Theme settings">
-    <header><h1>Theme</h1><button class="link file" data-msg="openFile" title="Open the file the theme is in"></button></header>
+    <header><h1>Theme</h1><button class="link file" data-msg="openFile" title="Open the file the theme is in"></button><button class="link" id="resetAll" data-msg="resetAll" title="Take every setting off the IzzyTheme tag, so the defaults apply" hidden>Reset All</button></header>
     <div id="controls"></div>
     <div class="foot"><button class="link" data-msg="docs">Theming docs</button><button class="link" data-msg="feedback">Feedback</button></div>
   </section>
@@ -1350,6 +1385,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       const key = active ? (active.dataset.name || active.dataset.font || active.dataset.fb || '') + '|' + (active.dataset.value || active.dataset.reset || '') + '|' + active.tagName : '';
       controls.innerHTML = data.html;
       document.querySelector('header .file').textContent = data.file;
+      document.getElementById('resetAll').hidden = !data.canReset;
       values = data.values || {};
       for (const [k, c] of Object.entries(data.swatches || {})) if (!probes[k]) probes[k] = c;
       paintProbes();

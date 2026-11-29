@@ -53,7 +53,7 @@ if (themeFile) {
   const ed2 = Object.create(ThemeEditor.prototype);
   ed2.schemas = desc.parameters.properties; ed2.appFonts = { families: [], googleHrefs: [] };
   const values = { Brand: 'violet' };
-  controls = JSON.stringify({ type: 'controls', html: ed2.controlsHtml({}, values, true), values, file: 'Components/App.razor', live: { attrs: {}, vars: {} }, links: [], fonts: {}, swatches: {} });
+  controls = JSON.stringify({ type: 'controls', html: ed2.controlsHtml({ attrs: [{ name: 'Brand', value: 'violet', expression: false }] }, values, true), values, file: 'Components/App.razor', canReset: true, live: { attrs: {}, vars: {} }, links: [], fonts: {}, swatches: {} });
 }
 const after = `<script>setTimeout(()=>{${controls ? 'window.postMessage(' + controls + ",'*');window.postMessage({type:'src',view:'sample',canSample:true,src:'/frame?page=1'},'*');" : ''}window.postMessage(${JSON.stringify(data)},'*');setTimeout(()=>{libColors=${JSON.stringify(lib)};renderLibrary();},200);},500);</script>`;
 html = html.replace('</body>', after + '</body>');

@@ -3,6 +3,7 @@
 import * as assert from 'node:assert';
 import type { SettingSchema } from '../../cli';
 import { themeVarsArgs } from '../../theme';
+import { findThemeTag, resetAllEdit } from '../../themeTag';
 import { APP, CSPROJ, extension } from './helpers';
 
 const ENUM = (t: string) => ({ type: 'string', 'x-kind': 'enum', 'x-type': t }) as SettingSchema;
@@ -35,5 +36,14 @@ suite('Theme page against the real izzy', () => {
     assert.strictEqual(meta['ib-radius'], 'full');
     assert.strictEqual(meta['ib-chart-palette'], 'okabe-ito');
     assert.ok(/<style data-ib-theme-style/.test(r.head), `The head should have the theme's style: ${r.head.slice(0, 200)}`);
+  });
+
+  test('Reset All takes every setting off the tag, and leaves the ones set in code', () => {
+    const after = (t: string) => { const tag = findThemeTag(t)!; const r = resetAllEdit(t, tag); return r && { text: t.slice(0, r.edit.start) + r.edit.text + t.slice(r.edit.end), kept: r.kept }; };
+    const one = ['<head>', '  <IzzyTheme Brand="violet" Radius="ThemeRadius.Lg" />', '</head>'].join('\n');
+    assert.deepStrictEqual(after(one), { text: ['<head>', '  <IzzyTheme />', '</head>'].join('\n'), kept: [] });
+    const lines = ['<head>', '  <IzzyTheme', '    Brand="violet"', '    Gray="@gray"', '    Radius="ThemeRadius.Lg" />', '</head>'].join('\n');
+    assert.deepStrictEqual(after(lines), { text: ['<head>', '  <IzzyTheme', '    Gray="@gray" />', '</head>'].join('\n'), kept: ['Gray'] });
+    assert.strictEqual(after('<head><IzzyTheme Gray="@gray" /></head>'), undefined);
   });
 });
