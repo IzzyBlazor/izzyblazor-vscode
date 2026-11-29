@@ -9,7 +9,8 @@ import { colorNameError, colorOnLine, hexError, usesInRefusal } from '../../colo
 import { colorsInCss, membersInCs } from '../../appColors';
 import { readAppColors } from '../../appColorFiles';
 import { pickProject } from '../../project';
-import { answer, APP, differences, extension, file, izzyRuns, read, reset, shownMessage, shownText, wait } from './helpers';
+import { lastChangeLabel, undoLastChange } from '../../review';
+import { answer, APP, differences, extension, file, izzyRuns, read, reset, shown, shownMessage, shownText, wait } from './helpers';
 
 const CSS = 'wwwroot/tokens-test.css';
 const THEME = 'wwwroot/tokens-own.css';
@@ -166,7 +167,8 @@ suite('New Color', () => {
     await shownMessage(/^Undid /);
     const run = izzyRuns.find((a) => a[0] === 'add' && a[1] === 'token' && a.includes('--expect'));
     assert.ok(run && run.includes('--light') && run.includes('#c2410c') && run.includes('--dark') && run.includes('#fb923c'), `Apply should run izzy with the colors and --expect: ${JSON.stringify(izzyRuns)}`);
-    assert.ok(applied.includes('added wwwroot/theme.css') && applied.includes('added Theme/AppTokens.cs'), `${applied.join(', ')}\n${shownText()}`);
+    // Added, or changed when the copy of SuperCRM already has colors of its own.
+    assert.ok(['wwwroot/theme.css', 'Theme/AppTokens.cs'].every((p) => applied.includes(`added ${p}`) || applied.includes(`changed ${p}`)), `${applied.join(', ')}\n${shownText()}`);
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
   });
 });
@@ -251,7 +253,7 @@ suite('Rename and Remove Color', () => {
     await shownMessage(/^Undid /);
     assert.ok(!/promo/i.test(after['Theme/AppTokens.cs'] ?? '') && !/promo/.test(after['wwwroot/theme.css'] ?? ''), `${JSON.stringify(after)}\n${shownText()}`);
   });
-  test('the Colors tab reads the app’s colors, and changing one is izzy’s add token on the same name', async function () {
+  test('the Colors tab reads the app’s colors, and adds, changes and renames them at once with Undo', async function () {
     if (!has(F.tokenEdit)) { this.skip(); }
     const library = new Set(['primary', 'on-primary', 'danger']);
     const css = ':root {\n  /* --ib-color-old: #000; */\n  --ib-color-primary: #123456;\n  --ib-color-promo: light-dark(#c2410c, #fb923c);\n  --ib-color-on-promo: light-dark(#ffffff, #1c0a00);\n  --ib-color-flat: #0e7490;\n  --ib-color-ref: var(--ib-color-primary);\n}\n';
@@ -269,13 +271,29 @@ suite('Rename and Remove Color', () => {
     assert.deepStrictEqual(own.map((c) => [c.name, c.light, c.dark, c.members.map((m) => `${m.write} ${m.path}:${m.line}`)]),
       [['promo', '#c2410c', '#fb923c', ['Accent.Promo Theme/AppTokens.cs:9', 'Color.Promo Theme/AppTokens.cs:17']]]);
 
-    // Review Changes on a changed row: the same name with new colors, applied with --expect, then undone.
-    let after: string | undefined;
-    answer([/: .*\. Apply\?$/, 'Apply'], [/^(Created|Changed) /, () => { after = read('wwwroot/theme.css'); return 'Undo'; }]);
-    await vscode.commands.executeCommand('izzy.newColor', { color: { name: 'promo', light: '#1d4ed8', dark: '#93c5fd' }, project });
-    await shownMessage(/^Undid /);
-    assert.match(after ?? '', /--ib-color-promo:\s*light-dark\(#1d4ed8, #93c5fd\)/, shownText());
-    assert.ok(izzyRuns.some((a) => a.join(' ').startsWith('add token promo --light #1d4ed8 --dark #93c5fd') && a.includes('--expect')), JSON.stringify(izzyRuns));
-    assert.match(read('wwwroot/theme.css') ?? '', /light-dark\(#c2410c, #fb923c\)/, 'Undo puts the colors back.');
+    // The Colors tab writes at once (direct): no diffs and no prompts, and Undo Last Change takes each back.
+    type Outcome = { result?: string; warnings?: string[]; error?: string };
+    answer();
+    const changed = await vscode.commands.executeCommand<Outcome>('izzy.newColor', { color: { name: 'promo', light: '#1d4ed8', dark: '#93c5fd' }, project, direct: true });
+    assert.strictEqual(changed?.result, 'applied', shownText());
+    assert.deepStrictEqual(changed?.warnings, [], 'izzy’s "already has" warning is what was asked for, so it isn’t passed on.');
+    assert.match(read('wwwroot/theme.css') ?? '', /--ib-color-promo:\s*light-dark\(#1d4ed8, #93c5fd\)/);
+    assert.ok(izzyRuns.some((x) => x.join(' ').startsWith('add token promo --light #1d4ed8 --dark #93c5fd') && x.includes('--expect')), JSON.stringify(izzyRuns));
+    // Two new colors in a row, then a rename: each written as it's made.
+    for (const [name, light] of [['sale', '#15803d'], ['plan-gold', '#a16207']]) {
+      const out: Outcome | undefined = await vscode.commands.executeCommand<Outcome>('izzy.newColor', { color: { name, light }, project, direct: true });
+      assert.strictEqual(out?.result, 'applied', `${name}: ${JSON.stringify(out)} ${shownText()}`);
+    }
+    const renamed = await vscode.commands.executeCommand<Outcome>('izzy.renameColor', { name: 'sale', to: 'sale-green', project, direct: true });
+    assert.strictEqual(renamed?.result, 'applied', JSON.stringify(renamed));
+    assert.deepStrictEqual((await readAppColors(project, library)).map((c) => c.name).sort(), ['plan-gold', 'promo', 'sale-green']);
+    // A name izzy refuses comes back to the tab, not as a popup.
+    const refused = await vscode.commands.executeCommand<Outcome>('izzy.renameColor', { name: 'promo', to: 'plan-gold', project, direct: true });
+    assert.match(refused?.error ?? '', /already has/, JSON.stringify(refused));
+    assert.ok(!shown.some((m) => m.kind === 'error'), shownText());
+    assert.ok(!shown.some((m) => /Apply\?$|^Before you review/.test(m.message)), `Nothing asked to review: ${shownText()}`);
+    assert.strictEqual(lastChangeLabel(), 'the rename of sale to sale-green');
+    await undoLastChange(false);
+    assert.deepStrictEqual((await readAppColors(project, library)).map((c) => c.name).sort(), ['plan-gold', 'promo', 'sale']);
   });
 });

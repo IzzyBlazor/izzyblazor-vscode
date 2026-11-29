@@ -24,6 +24,11 @@ export interface ReviewOptions {
   apply: (cs: ChangeSet, overwrite: boolean) => Promise<'written' | 'stale' | 'failed'>;
   /** False: don't offer the build after Apply, because another change follows (an update's renames). */
   build?: boolean;
+  /**
+   * Written at once, without the diffs or a notification (the Appearance page's Colors tab, where the page shows
+   * the change and its own Undo). Undo Last Change still takes it back. Warnings are the caller's to show.
+   */
+  direct?: boolean;
 }
 
 // The proposed text of a changed file, shown as a diff against the file as it is.
@@ -77,7 +82,7 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
     }
   }
 
-  if (cs.warnings.length && !opts.shown) {
+  if (cs.warnings.length && !opts.shown && !opts.direct) {
     const go = await vscode.window.showWarningMessage(
       `Before you review ${opts.label}`,
       { modal: true, detail: groupWarnings(cs.warnings) },
@@ -109,7 +114,7 @@ export function registerReviewCommands(context: vscode.ExtensionContext) {
 async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace: boolean): Promise<ReviewResult> {
   const changed = [...new Set(cs.inserts.map((i) => i.path))];
   const onlyNew = !changed.length && !cs.packages.length && !replace && !!opts.shown;
-  if (!onlyNew) {
+  if (!onlyNew && !opts.direct) {
     const ok = await askToApply(cs, opts, changed);
     if (!ok) { return 'cancelled'; }
   }
@@ -139,9 +144,9 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
     try { written.set(rel, await vscode.workspace.fs.readFile(vscode.Uri.joinPath(opts.root, rel))); } catch { written.set(rel, undefined); }
   }
   const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
-  await openMainFile(created, opts.root);
-  void offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed);
-  if ((cs.inserts.length || cs.packages.length) && opts.build !== false) { await afterApply(opts.root); }
+  if (!opts.direct) { await openMainFile(created, opts.root); }
+  void offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct);
+  if ((cs.inserts.length || cs.packages.length) && opts.build !== false && !opts.direct) { await afterApply(opts.root); }
   return 'applied';
 }
 
@@ -238,6 +243,9 @@ function setLastChange(change: typeof lastChange) {
  * Undo Last Change, from the Command Palette and the Project view, asks first: it may be long after the change.
  * The notification's Undo, clicked right after it, doesn't (`confirm` false).
  */
+/** What Undo Last Change would take back now ("the color promo"), or undefined. */
+export function lastChangeLabel(): string | undefined { return lastChange?.label; }
+
 export async function undoLastChange(confirm = true) {
   if (undoing) { return; }
   const change = lastChange;
@@ -257,7 +265,7 @@ export async function undoLastChange(confirm = true) {
  * is kept unless the person says to put it back anyway.
  */
 async function offerUndo(label: string, created: ChangeSet['creates'], root: vscode.Uri, folders: string[] = [],
-  files?: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> }, changedPaths: string[] = []) {
+  files?: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> }, changedPaths: string[] = [], quiet = false) {
   const names = created.map((c) => c.path);
   // The files the change edits, as the review showed them; not the project files kept only for added packages.
   const changedFiles = changedPaths;
@@ -267,6 +275,7 @@ async function offerUndo(label: string, created: ChangeSet['creates'], root: vsc
     ? `Created ${count(names.length)} and changed ${changedFiles.length}`
     : names.length ? `Created ${fileList(names)}` : changedFiles.length ? `Changed ${fileList(changedFiles)}` : `Added ${label} to the app`;
   setLastChange({ label, run: (confirm) => undo(label, created, root, folders, files, changedFiles, confirm) });
+  if (quiet) { return; }
   const choice = await vscode.window.showInformationMessage(`${what}.`, 'Undo');
   if (choice === 'Undo') { await undoLastChange(false); }
 }

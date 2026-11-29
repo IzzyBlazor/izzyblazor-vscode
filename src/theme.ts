@@ -7,6 +7,7 @@
 // (exactly what IzzyTheme will write); in the app, data-ib-* attributes the preview relay's page script puts
 // on <html>.
 import { readAppColors } from './appColorFiles';
+import { lastChangeLabel, undoLastChange } from './review';
 import { COLOR_GROUPS, COLORS_CSS, COLORS_HTML, COLORS_JS } from './colorsTab';
 import type { Token } from './tokenText';
 import { F, has } from './capabilities';
@@ -494,26 +495,52 @@ export class ThemeEditor implements vscode.Disposable {
     this.colorWatcher.onDidChange(later); this.colorWatcher.onDidCreate(later); this.colorWatcher.onDidDelete(later);
   }
 
-  /** The Colors tab's actions: each a command that asks izzy and shows the change to review. */
-  private async onColor(m: { type: string; name?: string; value?: string; line?: number; light?: string; dark?: string }) {
+  /** The last change the Colors tab made, which its Undo takes back while it's still the last change. */
+  private colorUndo: string | undefined;
+
+  /**
+   * The Colors tab's actions, each written by izzy at once (`direct`): the page shows what happened, with Undo.
+   * Undo Last Change takes them back too.
+   */
+  private async onColor(m: { type: string; name?: string; to?: string; value?: string; line?: number; light?: string; dark?: string; isNew?: boolean }) {
     const project = this.project!;
     if (m.type === 'color.open' && m.value) {
       const at = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
       await vscode.window.showTextDocument(vscode.Uri.file(path.isAbsolute(m.value) ? m.value : path.join(project.root.fsPath, m.value)), { selection: new vscode.Range(at, at), viewColumn: vscode.ViewColumn.Beside });
       return;
     }
+    const done = (what: string, outcome: { result?: string; warnings?: string[]; error?: string } | undefined, label?: string) => {
+      const ok = outcome?.result === 'applied';
+      this.colorUndo = ok ? label : this.colorUndo;
+      void this.panel?.webview.postMessage({ type: 'colorDone', what, name: m.name, to: m.to, ok, error: outcome?.error, warnings: outcome?.warnings ?? [], undo: ok && lastChangeLabel() === label });
+    };
+    if (m.type === 'color.undo') {
+      // Only while the tab's change is still the last one: otherwise Undo Last Change says what it would take back.
+      if (this.colorUndo && lastChangeLabel() === this.colorUndo) { await undoLastChange(false); }
+      else { await undoLastChange(true); }
+      this.colorUndo = undefined;
+      await this.sendColors();
+      void this.panel?.webview.postMessage({ type: 'colorDone', what: 'undone', ok: true, warnings: [] });
+      return;
+    }
     if (!m.name) { return; }
     if (m.type === 'color.save' && m.light) {
-      await vscode.commands.executeCommand('izzy.newColor', { color: { name: m.name, light: m.light, dark: m.dark }, project });
-    } else if (m.type === 'color.rename') {
-      await vscode.commands.executeCommand('izzy.renameColor', { name: m.name, project });
+      const out = await vscode.commands.executeCommand<{ result?: string; warnings?: string[]; error?: string }>('izzy.newColor',
+        { color: { name: m.name, light: m.light, dark: m.dark }, project, direct: true });
+      done(m.isNew ? 'added' : 'changed', out, `the color ${m.name}`);
+    } else if (m.type === 'color.rename' && m.to) {
+      const out = await vscode.commands.executeCommand<{ result?: string; warnings?: string[]; error?: string }>('izzy.renameColor', { name: m.name, to: m.to, project, direct: true });
+      done('renamed', out, `the rename of ${m.name} to ${m.to}`);
     } else if (m.type === 'color.remove') {
-      await vscode.commands.executeCommand('izzy.removeColor', { name: m.name, project });
+      const out = await vscode.commands.executeCommand<{ result?: string; warnings?: string[]; error?: string }>('izzy.removeColor', { name: m.name, project, direct: true });
+      if (out?.result || out?.error) { done('removed', out, `the removal of ${m.name}`); }
+      else { void this.panel?.webview.postMessage({ type: 'colorDone', what: 'cancelled', ok: false, warnings: [] }); }
     }
     await this.sendColors();
   }
 
-  private async onMessage(m: { type: string; name?: string; value?: string; probes?: Record<string, number[]>; line?: number; light?: string; dark?: string }) {
+
+  private async onMessage(m: { type: string; name?: string; to?: string; value?: string; probes?: Record<string, number[]>; line?: number; light?: string; dark?: string; isNew?: boolean }) {
     if (m.type === 'ready') {
       // The page is listening now: anything sent before this was lost, the sample's <head> too.
       this.lastSrc = undefined;

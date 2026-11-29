@@ -451,7 +451,9 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
  * error of izzy's preview the caller explains itself (true when it did).
  */
 async function dryRunAndReview(args: string[], project: ProjectInfo, label: string,
-  { item, build = true, refused, expected }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp } = {}): Promise<ReviewResult | undefined> {
+  { item, build = true, refused, expected, direct, warnings }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+    /** Written at once, with Undo but no diffs (the Colors tab); its warnings go to `warnings`. */
+    direct?: boolean; warnings?: (w: string[]) => void } = {}): Promise<ReviewResult | undefined> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let cs: ChangeSet;
     try {
@@ -466,10 +468,12 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
     }
     // A warning that only says what the person asked for (a color's colors changed): not worth a stop.
     if (expected) { cs = { ...cs, warnings: cs.warnings.filter((w) => !expected.test(w)) }; }
+    warnings?.(cs.warnings);
     const result = await reviewChanges(cs, {
       root: project.root,
       label,
-      build,
+      build: build && !direct,
+      direct,
       shown: formJustSubmitted(),
       rerunWithOverwrite: () => izzy.dryRun([...args, '--overwrite'], project.root.fsPath),
       // izzy writes the previewed changes, adds the packages and records the item.
@@ -899,9 +903,30 @@ async function newColor(arg?: unknown) {
   // Without the color: the Appearance page's Colors tab, with a new row to fill in.
   if (!isNewColor(arg)) { await themeEditorRef?.open('colors', true, project); return; }
   const color = arg.color;
-  // The same name again changes its colors (the Colors tab's Review Changes): izzy says so, which is the point.
-  await dryRunAndReview(newColorArgs(color, project.csproj.fsPath), project, `the color ${color.name}`,
-    { expected: /already has --ib-color-[a-z0-9-]+: its colors are set to these/i });
+  // The same name again changes its colors (the Colors tab): izzy says so, which is the point.
+  const out: ColorOutcome = {};
+  out.result = await dryRunAndReview(newColorArgs(color, project.csproj.fsPath), project, `the color ${color.name}`, {
+    expected: /already has --ib-color-[a-z0-9-]+: its colors are set to these/i,
+    ...direct(arg, out),
+  });
+  return out;
+}
+
+/** What a color command did, for the Colors tab: izzy's result, its warnings, or why it refused. */
+interface ColorOutcome { result?: ReviewResult; warnings?: string[]; error?: string; }
+
+/** `{ direct: true }` (the Colors tab): written at once with Undo, and izzy's warnings and refusals go back to the tab. */
+function direct(arg: unknown, out: ColorOutcome) {
+  if (!(arg as { direct?: boolean } | undefined)?.direct) { return {}; }
+  return {
+    direct: true,
+    warnings: (w: string[]) => { out.warnings = w; },
+    refused: async (e: unknown) => {
+      if (!(e instanceof CliError) || e.needsAccount || e.needsPro || e.code === -1) { return false; }
+      out.error = e.message;
+      return true;
+    },
+  };
 }
 
 /** An izzy that can change the app's colors; else says to update it. */
@@ -930,14 +955,25 @@ async function renameColor(arg?: unknown) {
   if (!c) { return; }
   const to = c.to ?? await askColorRename(c.name, await tokenHelp!.libraryColors(c.project));
   if (!to) { return; }
-  await dryRunAndReview(renameColorArgs(c.name, to, c.project.csproj.fsPath), c.project, `the rename of ${c.name} to ${to}`);
+  const out: ColorOutcome = {};
+  out.result = await dryRunAndReview(renameColorArgs(c.name, to, c.project.csproj.fsPath), c.project, `the rename of ${c.name} to ${to}`, direct(arg, out));
+  return out;
 }
 
 async function removeColor(arg?: unknown) {
   if (!(await canEditColors())) { return; }
   const c = await colorFrom(arg);
   if (!c) { return; }
-  await dryRunAndReview(removeColorArgs(c.name, c.project.csproj.fsPath), c.project, `the removal of ${c.name}`, {
+  const isDirect = !!(arg as { direct?: boolean } | undefined)?.direct;
+  if (isDirect) {
+    // Written at once from the Colors tab, so it asks first.
+    const go = await vscode.window.showWarningMessage(`Remove ${c.name}?`,
+      { modal: true, detail: `izzy takes it out of your theme and its Accent and Color members. Undo puts it back.` }, 'Remove');
+    if (go !== 'Remove') { return {}; }
+  }
+  const out: ColorOutcome = {};
+  out.result = await dryRunAndReview(removeColorArgs(c.name, c.project.csproj.fsPath), c.project, `the removal of ${c.name}`, {
+    direct: isDirect,
     // izzy won't remove a color the app still uses, and names where.
     refused: async (e) => {
       const uses = e instanceof CliError ? usesInRefusal(e.message) : undefined;
@@ -957,6 +993,7 @@ async function removeColor(arg?: unknown) {
       return true;
     },
   });
+  return out;
 }
 
 async function newComponent(arg?: unknown) {
