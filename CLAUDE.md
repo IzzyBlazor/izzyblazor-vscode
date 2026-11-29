@@ -118,7 +118,7 @@ IZZY_TEST_SOURCE=<path> npm test      # another copy of SuperCRM (default D:\Dev
 
 ## Docs here
 
-- `docs/handoff.md`: the hand-off to the CLI agent (items 1 to 35 and their stopgaps). Add new items at the end. It reaches the CLI agent as a published page with Copy as Markdown, one per round: items 1 to 20 were https://claude.ai/artifact/S4fGKmxMCku5ndqeJa9BTW (answered by the Nov 28 answers below); items 21 to 33 are https://claude.ai/artifact/1wr9WtNrnJiWz7W8K68own (Nov 28). New items after 33 (34 and 35 so far) go in the file and on the next round's page.
+- `docs/handoff.md`: the hand-off to the CLI agent (items 1 to 35 and their stopgaps). Add new items at the end. It reaches the CLI agent as a published page with Copy as Markdown, one per round: items 1 to 20 were https://claude.ai/artifact/S4fGKmxMCku5ndqeJa9BTW (answered by the Nov 28 answers below); items 21 to 35 are https://claude.ai/artifact/1wr9WtNrnJiWz7W8K68own (Nov 28, 34 and 35 added Nov 29). New items go in the file and on that page, until the CLI agent answers it; after that, on a new page for the next round.
 - `docs/cli-answers-2026-11-28.md`: the CLI agent's answers for alpha.31. **Export it** from https://claude.ai/artifact/REagvvEMnMjKiAUpEa9K4M (its Copy as Markdown button) if it isn't here yet.
 - `docs/test-2026-11-28.md`: the first run against real alpha.31: what broke (bugs 1 to 4 fixed in alpha.1, 5 decided in alpha.9), what worked, what's still untested.
 - `docs/theme-plan.md`: the theme, versions and upgrades plan (customers, phases, CLI vs extension). Export from https://claude.ai/artifact/WULS4WYPrtWi68DqDHTSxr (Export â€º Markdown) if it isn't here yet.
