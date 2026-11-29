@@ -6,6 +6,10 @@
 // is being picked, the change is shown on the page first: in the sample, the <head> `izzy theme vars` gives
 // (exactly what IzzyTheme will write); in the app, data-ib-* attributes the preview relay's page script puts
 // on <html>.
+import { readAppColors } from './appColorFiles';
+import { COLOR_GROUPS, COLORS_CSS, COLORS_HTML, COLORS_JS } from './colorsTab';
+import type { Token } from './tokenText';
+import { F, has } from './capabilities';
 import { execFile } from 'node:child_process';
 import * as http from 'node:http';
 import * as https from 'node:https';
@@ -198,6 +202,12 @@ async function findAppPage(project: ProjectInfo): Promise<vscode.Uri | undefined
   return undefined;
 }
 
+/** What the Colors tab reads: the library's CSS variables and color names (`describe tokens`, through TokenHelp). */
+export interface ColorSource {
+  libraryTokens(project: ProjectInfo): Promise<Token[]>;
+  libraryColors(project: ProjectInfo): Promise<Set<string>>;
+}
+
 export class ThemeEditor implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private project: ProjectInfo | undefined;
@@ -227,9 +237,11 @@ export class ThemeEditor implements vscode.Disposable {
   private headKey: string | undefined;
   /** The theme's <head> being worked out for the values last shown. */
   private headDone: Promise<void> = Promise.resolve();
+  private colorsTimer: NodeJS.Timeout | undefined;
+  private colorWatcher: vscode.FileSystemWatcher | undefined;
 
   constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: Pick<Izzy, 'log' | 'json'>, private readonly account: Account,
-    private readonly data: ComponentData, private readonly preview: Preview) {
+    private readonly data: ComponentData, private readonly preview: Preview, private readonly colorSource?: ColorSource) {
     this.subs.push(
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (this.uri && e.document.uri.toString() === this.uri.toString()) { this.scheduleRefresh(); }
@@ -241,13 +253,19 @@ export class ThemeEditor implements vscode.Disposable {
   }
 
   dispose() {
+    clearTimeout(this.colorsTimer);
+    this.colorWatcher?.dispose();
     this.sample?.server.close();
     this.panel?.dispose();
     this.subs.forEach((d) => d.dispose());
   }
 
-  async open() {
-    const project = await pickProject({ requireIzzy: true, uri: vscode.window.activeTextEditor?.document.uri });
+  /**
+   * The Appearance page: Theme, Colors and Icons tabs. `tab` opens it on one; `add` starts a new color there
+   * (New Color…).
+   */
+  async open(tab?: 'theme' | 'colors' | 'icons', add = false, projectArg?: ProjectInfo) {
+    const project = projectArg ?? await pickProject({ requireIzzy: true, uri: vscode.window.activeTextEditor?.document.uri });
     if (!project) { return; }
     const uri = await findAppPage(project);
     if (!uri) {
@@ -273,11 +291,13 @@ export class ThemeEditor implements vscode.Disposable {
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.Active);
     } else {
-      this.panel = vscode.window.createWebviewPanel('izzy.theme', 'Theme', vscode.ViewColumn.Active,
+      this.panel = vscode.window.createWebviewPanel('izzy.theme', 'Appearance', vscode.ViewColumn.Active,
         { ...elementsOptions(), retainContextWhenHidden: true });
       this.panel.iconPath = tabIcon();
       this.panel.onDidDispose(() => {
         this.panel = undefined;
+        this.colorWatcher?.dispose();
+        this.colorWatcher = undefined;
         this.started = false;
         this.lastSrc = undefined;
         this.preview.applyTheme(undefined);
@@ -285,7 +305,10 @@ export class ThemeEditor implements vscode.Disposable {
       this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
       this.panel.webview.html = this.html(this.panel.webview);
     }
-    this.panel.title = `Theme: ${project.name}`;
+    this.panel.title = `Appearance: ${project.name}`;
+    this.watchColors(project);
+    void this.sendColors();
+    if (tab) { this.pendingTab = { tab, add }; void this.panel.webview.postMessage({ type: 'tab', tab, add }); }
     // The page shows "Preparing the sample" until izzy has made it (about a second), then the sample.
     void this.sendSrc(true);
     await this.prepareSample();
@@ -443,11 +466,60 @@ export class ThemeEditor implements vscode.Disposable {
     void this.panel.webview.postMessage(state);
   }
 
-  private async onMessage(m: { type: string; name?: string; value?: string; probes?: Record<string, number[]> }) {
+  private pendingTab: { tab: string; add: boolean } | undefined;
+
+  /** The Colors tab's list: the app's own colors (read from its files) and the library's, by group. */
+  private async sendColors() {
+    const project = this.project;
+    if (!project || !this.panel) { return; }
+    const tokens = await this.colorSource?.libraryTokens(project).catch(() => []) ?? [];
+    const library = await this.colorSource?.libraryColors(project).catch(() => new Set<string>()) ?? new Set<string>();
+    const own = await readAppColors(project, library);
+    const groups = COLOR_GROUPS.map((name) => ({
+      name,
+      colors: tokens.filter((t) => t.public && t.type === 'color' && t.group === name).map((t) => ({ name: t.name, description: t.description })),
+    })).filter((g) => g.colors.length);
+    void this.panel.webview.postMessage({ type: 'colors', own, groups, library: [...library], canEdit: has(F.tokenEdit) });
+  }
+
+  /** theme.css and the app's C# change (izzy wrote a color, or the person did): read the colors again. */
+  private watchColors(project: ProjectInfo) {
+    this.colorWatcher?.dispose();
+    this.colorWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(project.root, '**/{*.css,*.cs}'));
+    const later = (u: vscode.Uri) => {
+      if (/[\\/](bin|obj|node_modules)[\\/]|[\\/]wwwroot[\\/]lib[\\/]/i.test(u.fsPath)) { return; }
+      clearTimeout(this.colorsTimer);
+      this.colorsTimer = setTimeout(() => void this.sendColors(), 300);
+    };
+    this.colorWatcher.onDidChange(later); this.colorWatcher.onDidCreate(later); this.colorWatcher.onDidDelete(later);
+  }
+
+  /** The Colors tab's actions: each a command that asks izzy and shows the change to review. */
+  private async onColor(m: { type: string; name?: string; value?: string; line?: number; light?: string; dark?: string }) {
+    const project = this.project!;
+    if (m.type === 'color.open' && m.value) {
+      const at = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
+      await vscode.window.showTextDocument(vscode.Uri.file(path.isAbsolute(m.value) ? m.value : path.join(project.root.fsPath, m.value)), { selection: new vscode.Range(at, at), viewColumn: vscode.ViewColumn.Beside });
+      return;
+    }
+    if (!m.name) { return; }
+    if (m.type === 'color.save' && m.light) {
+      await vscode.commands.executeCommand('izzy.newColor', { color: { name: m.name, light: m.light, dark: m.dark }, project });
+    } else if (m.type === 'color.rename') {
+      await vscode.commands.executeCommand('izzy.renameColor', { name: m.name, project });
+    } else if (m.type === 'color.remove') {
+      await vscode.commands.executeCommand('izzy.removeColor', { name: m.name, project });
+    }
+    await this.sendColors();
+  }
+
+  private async onMessage(m: { type: string; name?: string; value?: string; probes?: Record<string, number[]>; line?: number; light?: string; dark?: string }) {
     if (m.type === 'ready') {
       // The page is listening now: anything sent before this was lost, the sample's <head> too.
       this.lastSrc = undefined;
       this.headKey = undefined;
+      await this.sendColors();
+      if (this.pendingTab) { void this.panel?.webview.postMessage({ type: 'tab', ...this.pendingTab }); }
       await this.refresh();
       await this.sendSrc(true);
       if (this.view === 'app') { void this.ensureApp(); }
@@ -461,6 +533,8 @@ export class ThemeEditor implements vscode.Disposable {
       return;
     }
     if (m.type === 'output') { this.preview.showOutput(); return; }
+    if (m.type === 'tabShown') { this.pendingTab = undefined; return; }
+    if (m.type.startsWith('color.') && this.project) { await this.onColor(m); return; }
     if (m.type === 'probes' && m.probes) {
       // The built-in colors as the app draws them, kept so the swatches show them at once next time.
       void this.context.globalState.update('izzy.theme.swatches', { ...this.context.globalState.get('izzy.theme.swatches', {}), ...m.probes });
@@ -699,7 +773,15 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   body { margin: 0; padding: 0; }
   /* Two columns that scroll on their own, so the sample stays in view while you go down the settings. */
   html, body { height: 100%; }
-  .page { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; height: 100vh; }
+  .page { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; height: calc(100vh - var(--tabs-top, 36px)); }
+  /* The Appearance page's tabs: Theme fills the height under them; Colors and Icons scroll as pages. */
+  #tabs { display: block; }
+  vscode-tab-panel { padding: 0; }
+  .icons { padding: 12px 20px 32px; max-width: 760px; line-height: 1.5; }
+  .icons h1 { font-size: 1.25em; font-weight: 600; margin: 4px 0 8px; }
+  .icons dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0; }
+  .icons dt { font-weight: 600; } .icons dd { margin: 0; }
+  ${COLORS_CSS}
   .side { padding: 12px 16px 24px; border-right: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); overflow-y: auto; }
   .look { padding: 12px 16px 24px; min-width: 0; overflow-y: auto; }
   /* Narrow: one column, the sample first, scrolling as one page. */
@@ -782,6 +864,11 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   .tip { margin-top: 8px; }
   .foot { margin-top: 18px; display: flex; gap: 14px; flex-wrap: wrap; }
 </style></head><body>
+<vscode-tabs id="tabs" selected-index="0">
+<vscode-tab-header slot="header">Theme</vscode-tab-header>
+<vscode-tab-header slot="header">Colors</vscode-tab-header>
+<vscode-tab-header slot="header">Icons</vscode-tab-header>
+<vscode-tab-panel>
 <div class="page">
   <section class="side" aria-label="Theme settings">
     <header><h1>Theme</h1><button class="link file" data-msg="openFile" title="Open the file the theme is in"></button></header>
@@ -800,6 +887,18 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     <div id="contrast" class="muted">Contrast is checked on the theme's real colors, in light and dark, once they show above.</div>
   </section>
 </div>
+</vscode-tab-panel>
+<vscode-tab-panel>${COLORS_HTML}</vscode-tab-panel>
+<vscode-tab-panel>
+<section class="icons" aria-label="Icons">
+  <h1>Icons</h1>
+  <p>The icons your pages and IzzyBlazor's components draw come from one icon set.</p>
+  <dl><dt>Icon set</dt><dd>Lucide: 1,890 icons, ISC License. The only set IzzyBlazor has today. Browse them at <a href="https://lucide.dev/icons">lucide.dev/icons</a>.</dd>
+  <dt>Using one</dt><dd>Write its name in an icon option, such as <code>StartIcon="Lucide.Pencil"</code>, or <code>&lt;Icon Name="Lucide.House" /&gt;</code>.</dd></dl>
+  <p class="muted">Coming: choosing another set here when IzzyBlazor has more than one, and picking icons from a list with pictures in the Properties view.</p>
+</section>
+</vscode-tab-panel>
+</vscode-tabs>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const PAIRS = ${JSON.stringify(PAIRS)};
@@ -809,6 +908,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   let live = { attrs: {}, vars: {} }, head = null, links = [], fonts = {}, fontModes = {}, view = 'sample', probes = {}, results = {}, values = {}, lastProbes = '';
 
   ${CONTRAST_JS}
+  ${COLORS_JS}
 
   // ---- Frames: the running app's page, forced light and dark, shown at 1024 wide and scaled to fit ----
   // Light, Dark or Both. One scheme fills the column at up to full size; Both shows them side by side.
@@ -897,7 +997,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     name(scheme);
     if (!f.getAttribute('src') || !f.contentWindow) return;
     const theme = themeFor(scheme);
-    f.contentWindow.postMessage({ izzy: 'theme', keep: true, scheme, theme, measure: { pairs: PAIRS, probes: scheme === 'light' ? PROBES : [] } }, '*');
+    f.contentWindow.postMessage({ izzy: 'theme', keep: true, scheme, theme, measure: { pairs: PAIRS, probes: scheme === 'light' ? PROBES : [], colors: libTokens } }, '*');
   };
   for (const f of Object.values(frames)) f.addEventListener('load', () => setTimeout(() => send(f.dataset.scheme), 150));
   window.addEventListener('message', (e) => {
@@ -905,6 +1005,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     if (d && d.izzy === 'measured' && (e.source === frames.light.contentWindow || e.source === frames.dark.contentWindow)) {
       if (d.error) { console.warn(d.error); return; }
       results[d.scheme] = d.pairs;
+      if (d.colors && Object.keys(d.colors).length) { libColors[d.scheme] = d.colors; renderLibrary(); }
       const found = {};
       const now = {};
       for (const p of d.probes || []) if (p.attr === 'data-izzy-now' && p.color) now[p.value] = p.color.join();
@@ -1166,6 +1267,22 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     vscode.postMessage({ type: 'view', value: b.dataset.view });
   });
   if (chosen) showScheme(chosen);
+  // The tab shown is kept; the Theme tab's columns fill the height under the tab bar, and its frames fit again.
+  const tabs = document.getElementById('tabs');
+  const placeTabs = () => {
+    const p = document.querySelector('vscode-tab-panel:not([hidden])');
+    const top = p ? Math.round(p.getBoundingClientRect().top) : 0;
+    if (top > 0) document.documentElement.style.setProperty('--tabs-top', top + 'px');
+  };
+  try { const t = (vscode.getState() || {}).tab; if (typeof t === 'number') tabs.selectedIndex = t; } catch {}
+  tabs.addEventListener('vsc-tabs-select', (e) => {
+    const i = e.detail && typeof e.detail.selectedIndex === 'number' ? e.detail.selectedIndex : tabs.selectedIndex;
+    try { vscode.setState(Object.assign({}, vscode.getState() || {}, { tab: i })); } catch {}
+    vscode.postMessage({ type: 'tabShown' });
+    setTimeout(() => { placeTabs(); fit(); }, 0);
+  });
+  window.addEventListener('resize', placeTabs);
+  setTimeout(placeTabs, 100);
   // Everything sent before this point was lost: ask for it now.
   vscode.postMessage({ type: 'ready' });
 </script></body></html>`;

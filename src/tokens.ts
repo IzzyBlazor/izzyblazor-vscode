@@ -71,6 +71,12 @@ export class TokenHelp implements vscode.Disposable, vscode.CompletionItemProvid
     return new Set((ctx?.loaded.list.tokens ?? []).filter((t) => t.name.startsWith('--ib-color-')).map((t) => t.name.slice('--ib-color-'.length)));
   }
 
+  /** The library's CSS variables for an app (describe tokens), or none outside an IzzyBlazor app. */
+  async libraryTokens(project: ProjectInfo): Promise<Token[]> {
+    const ctx = await this.context(project.csproj);
+    return ctx?.loaded.list.tokens ?? [];
+  }
+
   private lintOpen() { for (const d of vscode.workspace.textDocuments) { this.later(d, 0); } }
 
   private later(doc: vscode.TextDocument, ms: number) {

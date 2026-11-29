@@ -91,7 +91,7 @@ export const PAGE_SCRIPT = `(() => {
     const d = cx.getImageData(0, 0, 1, 1).data;
     return [d[0], d[1], d[2]];
   };
-  const measure = (pairs, probes) => {
+  const measure = (pairs, probes, colors) => {
     const box = document.createElement('div');
     box.setAttribute('aria-hidden', 'true');
     box.style.cssText = 'position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden';
@@ -105,7 +105,9 @@ export const PAGE_SCRIPT = `(() => {
       d.remove();
       return c === NONE ? null : c;
     };
-    const out = { pairs: [], probes: [] };
+    const out = { pairs: [], probes: [], colors: {} };
+    // Colors by name, as the page draws them (the Appearance page's Colors tab).
+    for (const t of colors || []) { const c = read(t); out.colors[t] = c ? rgb(c) : null; }
     for (const p of pairs || []) {
       const fg = read(p.fg), bg = read(p.bg);
       if (!fg || !bg) continue;
@@ -136,7 +138,7 @@ export const PAGE_SCRIPT = `(() => {
       // getComputedStyle brings the styles up to date. (Not requestAnimationFrame: it doesn't run in a frame
       // that's scrolled out of view.)
       setTimeout(() => {
-        try { window.parent.postMessage({ izzy: 'measured', scheme: e.data.scheme, ...measure(e.data.measure.pairs, e.data.measure.probes) }, '*'); }
+        try { window.parent.postMessage({ izzy: 'measured', scheme: e.data.scheme, ...measure(e.data.measure.pairs, e.data.measure.probes, e.data.measure.colors) }, '*'); }
         catch (err) { window.parent.postMessage({ izzy: 'measured', scheme: e.data.scheme, error: String(err) }, '*'); }
       }, 0);
     }

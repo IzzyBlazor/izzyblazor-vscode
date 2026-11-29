@@ -196,7 +196,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       case 'Add': return [
         act('New Page\u2026', 'file-add', 'izzy.newPage', [arg], undefined, 'A .razor page with a route, render mode and layout, optionally added to the app\u2019s navigation.'),
         act('New Component\u2026', 'symbol-class', 'izzy.newComponent', [arg], undefined, 'A .razor component without a route.'),
-        act('New Color\u2026', 'symbol-color', 'izzy.newColor', [arg], undefined, 'A color of your app\u2019s own, for Accent and Color options and as a CSS variable.'),
         act('Pages for a Model\u2026', 'table', 'izzy.addCrud', [], undefined, 'Pages that list and edit a model class\u2019s records.'),
         act('Block as a Page\u2026', 'layout', 'izzy.addBlockAsPage', [arg], undefined, 'A block from the catalog, as its own page.'),
       ];
@@ -244,9 +243,9 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       tooltip: running ? `Running with hot reload${status.runningUrl ? ` at ${status.runningUrl}` : ''}. Click to show the page; the stop button ends the app.`
         : 'Runs the app with dotnet watch and shows the page you\u2019re editing beside the code, at phone, tablet or desktop width.',
       command: { command: 'izzy.preview', title: 'Preview with Hot Reload' } });
-    nodes.push({ type: 'action', label: 'Edit Theme', icon: 'symbol-color',
-      tooltip: 'The app\u2019s brand color, grays, shape, density and fonts, with the app shown in light and dark and its contrast checked.',
-      command: { command: 'izzy.editTheme', title: 'Edit Theme' } });
+    nodes.push({ type: 'action', label: 'Appearance', icon: 'symbol-color',
+      tooltip: 'How the app looks: its theme (brand color, grays, shape, density and fonts, shown in light and dark with contrast checked), its own colors, and its icons.',
+      command: { command: 'izzy.editTheme', title: 'Appearance' } });
     if (status.undo) {
       nodes.push({ type: 'action', label: 'Undo Last Change', icon: 'discard', description: status.undo,
         tooltip: `Takes back ${status.undo}: removes the files it made and puts back the files it changed. Files you edited since are kept unless you say otherwise.`,

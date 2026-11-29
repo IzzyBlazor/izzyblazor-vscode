@@ -76,7 +76,6 @@ Make new files from **Project › Add**, or right-click a folder › **IzzyBlazo
 
 - **New Page…** makes a page with a route, render mode, layout and a link in the navigation. Leave the route empty for one made from the name. WebAssembly and Auto pages go in the app's .Client project.
 - **New Component…** makes a component with no route: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
-- **New Color…** adds a color of your app's own: a name (such as `promo`), its color in light mode and, if you like, in dark mode. Pages then use it as `Accent.Promo` or `Color.Promo`, and it shows in the Properties view's color lists; CSS uses it as `var(--ib-color-promo)`. To rename or remove one, pick it in the Properties view and use the icons beside its name, or put the cursor on it in `AppTokens.cs` or `theme.css` and press Ctrl+. (Cmd+. on Mac). You see every change before it's made.
 
 Right-click a folder in the Explorer to put the new page or component there.
 - **Pages for a Model…** makes pages that list and edit a model's records, on the server, in WebAssembly or Auto. A model is a C# class or record with an `Id` property; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.
@@ -145,9 +144,15 @@ Changes reach the app when the file is saved. Turn on `izzyblazor.inspector.save
 
 ---
 
-## Edit the theme
+## Appearance
 
-**Edit Theme** (in the Project view, or right-click › IzzyBlazor) opens your app's look on one page. It edits the `<IzzyTheme>` tag in `App.razor`'s `<head>`, and adds the tag if the app has none.
+**Appearance** (in the Project view, or right-click › IzzyBlazor) is one page for how your app looks, with three tabs.
+
+**Colors.** Your app's own colors, beside IzzyBlazor's: for things its colors don't cover, such as a promotion, a plan or a category. Each row has the color in light and dark mode (pick it, or type a hex color), the text on it with its contrast, and how pages use it: `Accent.Promo` or `Color.Promo` in a component's options, `var(--ib-color-promo)` in CSS. Change a color and **Review Changes** shows izzy's changes before they're made; **Add Color** adds a row for a new one. **Rename** (which changes the pages that use it too) and **Remove** are on each row; a color your app still uses isn't removed, and you're told where it's used. They're also beside an own color's name in the Properties view, and on the light bulb (Ctrl+., Cmd+. on Mac) where `AppTokens.cs` or `theme.css` defines one. Under your colors, IzzyBlazor's, by group, as your theme draws them in light and dark.
+
+**Icons.** The icon set your pages and IzzyBlazor's components draw from: Lucide, the only one today.
+
+**Theme.** It edits the `<IzzyTheme>` tag in `App.razor`'s `<head>`, and adds the tag if the app has none.
 
 - **Settings.** Preset, brand color (the built-in colors, or any color from the picker or as hex), grays, color scheme, radius, density, the body, heading and mono fonts, and heading weight. **Reset** removes a setting, so the preset's default applies.
 - **Fonts.** Pick a font, or type one, and a fallback style (**Sans**, **Serif** or **Mono**); the extension writes the full font list. The suggestions are shown in their own fonts, with the fonts your app already loads first. If you pick a web font your app doesn't load, the page says so and **Add it to App.razor** adds its Google Fonts link; the sample loads it meanwhile so you can see it. **Edit as text** takes any font list, and a list in some other shape opens as text, unchanged.
@@ -182,8 +187,8 @@ Right-click a page and choose **Check Page Accessibility**, or use the icon in t
 The **Project** view shows the IzzyBlazor version your app uses, and warns when it doesn't match izzy. Under it:
 
 - **Preview with Hot Reload**, which says when the app is running and has a stop button beside it.
-- **Edit Theme.**
-- **Add:** new page, new component, new color, page for a model, block as a page.
+- **Appearance:** theme, colors and icons.
+- **Add:** new page, new component, page for a model, block as a page.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
 - **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, Check Setup, and **Generated**: what izzy made in your app, each with a page showing the version and settings it was made with. Closed, it says **Update available** when something is behind.
 
@@ -224,8 +229,8 @@ Reserving the founding price gives you Pro free while Pro is in preview. See [iz
 | Setting | What it does |
 | --- | --- |
 | `izzyblazor.inspector.open` | When Properties opens by itself: on a `doubleClick` (default), any `click`, or `manual`. |
-| `izzyblazor.theme.startApp` | On the Theme page's **Your app** view, start the app if it isn't running. On by default. |
-| `izzyblazor.theme.saveAfterChange` | Save `App.razor` after each change on the Theme page, so the running app picks it up. On by default. |
+| `izzyblazor.theme.startApp` | On the Appearance page's **Your app** view, start the app if it isn't running. On by default. |
+| `izzyblazor.theme.saveAfterChange` | Save `App.razor` after each change on the Appearance page's Theme tab, so the running app picks it up. On by default. |
 | `izzyblazor.inspector.saveAfterChange` | Save the page after each change in Properties, so the preview shows it right away. Off by default. |
 | `izzyblazor.itemPages.reuseTab` | Show catalog and component pages in one reused tab. On by default. |
 | `izzyblazor.formStyle` | How settings are asked for: `auto`, `quickPick` or `panel`. |

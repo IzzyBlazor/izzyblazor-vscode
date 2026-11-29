@@ -21,7 +21,7 @@ import { Upgrades } from './upgrade';
 import { Audit } from './audit';
 import { LibraryCheck } from './check';
 import { TokenHelp } from './tokens';
-import { askColorRename, askNewColor, ColorActions, isNewColor, newColorArgs, openUse, removeColorArgs, renameColorArgs, usesInRefusal } from './colors';
+import { askColorRename, ColorActions, isNewColor, newColorArgs, openUse, removeColorArgs, renameColorArgs, usesInRefusal } from './colors';
 import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
 import { reportText, runChecks, showSetupCheck } from './doctor';
 import { Preview } from './preview';
@@ -39,6 +39,7 @@ let recent: RecentComponents;
 let extContext: vscode.ExtensionContext;
 let libraryCheck: LibraryCheck | undefined;
 let tokenHelp: TokenHelp | undefined;
+let themeEditorRef: ThemeEditor | undefined;
 
 export async function activate(context: vscode.ExtensionContext) {
   extContext = context;
@@ -266,9 +267,10 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(preview);
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   cmd('izzy.stopPreview', () => preview.stop());
-  const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview);
+  const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, tokenHelp);
   context.subscriptions.push(themeEditor);
-  cmd('izzy.editTheme', () => themeEditor.open());
+  themeEditorRef = themeEditor;
+  cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons' }) => themeEditor.open(arg?.tab));
   cmd('izzy.newPage', (arg?: unknown) => newPage(arg));
   cmd('izzy.newComponent', (arg?: unknown) => newComponent(arg));
   cmd('izzy.newColor', (arg?: unknown) => newColor(arg));
@@ -449,7 +451,7 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
  * error of izzy's preview the caller explains itself (true when it did).
  */
 async function dryRunAndReview(args: string[], project: ProjectInfo, label: string,
-  { item, build = true, refused }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean> } = {}): Promise<ReviewResult | undefined> {
+  { item, build = true, refused, expected }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp } = {}): Promise<ReviewResult | undefined> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let cs: ChangeSet;
     try {
@@ -462,6 +464,8 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
       if (await handleCliError(account, e, item)) { continue; } // signed in; try again
       return undefined;
     }
+    // A warning that only says what the person asked for (a color's colors changed): not worth a stop.
+    if (expected) { cs = { ...cs, warnings: cs.warnings.filter((w) => !expected.test(w)) }; }
     const result = await reviewChanges(cs, {
       root: project.root,
       label,
@@ -892,9 +896,12 @@ async function newColor(arg?: unknown) {
   }
   const project = await projectFrom(arg);
   if (!project) { return; }
-  const color = isNewColor(arg) ? arg.color : await askNewColor(await tokenHelp!.libraryColors(project));
-  if (!color) { return; }
-  await dryRunAndReview(newColorArgs(color, project.csproj.fsPath), project, `the color ${color.name}`);
+  // Without the color: the Appearance page's Colors tab, with a new row to fill in.
+  if (!isNewColor(arg)) { await themeEditorRef?.open('colors', true, project); return; }
+  const color = arg.color;
+  // The same name again changes its colors (the Colors tab's Review Changes): izzy says so, which is the point.
+  await dryRunAndReview(newColorArgs(color, project.csproj.fsPath), project, `the color ${color.name}`,
+    { expected: /already has --ib-color-[a-z0-9-]+: its colors are set to these/i });
 }
 
 /** An izzy that can change the app's colors; else says to update it. */

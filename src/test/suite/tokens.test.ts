@@ -6,6 +6,9 @@ import * as vscode from 'vscode';
 import { F, has } from '../../capabilities';
 import { choiceEntries, ChoiceEntry } from '../../inspector';
 import { colorNameError, colorOnLine, hexError, usesInRefusal } from '../../colors';
+import { colorsInCss, membersInCs } from '../../appColors';
+import { readAppColors } from '../../appColorFiles';
+import { pickProject } from '../../project';
 import { answer, APP, differences, extension, file, izzyRuns, read, reset, shownMessage, shownText, wait } from './helpers';
 
 const CSS = 'wwwroot/tokens-test.css';
@@ -247,5 +250,32 @@ suite('Rename and Remove Color', () => {
     await vscode.commands.executeCommand('izzy.removeColor', { name: 'promo', uri: vscode.Uri.file(file('Theme/AppTokens.cs')) });
     await shownMessage(/^Undid /);
     assert.ok(!/promo/i.test(after['Theme/AppTokens.cs'] ?? '') && !/promo/.test(after['wwwroot/theme.css'] ?? ''), `${JSON.stringify(after)}\n${shownText()}`);
+  });
+  test('the Colors tab reads the app’s colors, and changing one is izzy’s add token on the same name', async function () {
+    if (!has(F.tokenEdit)) { this.skip(); }
+    const library = new Set(['primary', 'on-primary', 'danger']);
+    const css = ':root {\n  /* --ib-color-old: #000; */\n  --ib-color-primary: #123456;\n  --ib-color-promo: light-dark(#c2410c, #fb923c);\n  --ib-color-on-promo: light-dark(#ffffff, #1c0a00);\n  --ib-color-flat: #0e7490;\n  --ib-color-ref: var(--ib-color-primary);\n}\n';
+    assert.deepStrictEqual(colorsInCss(css, library), [
+      { name: 'promo', light: '#c2410c', dark: '#fb923c', on: { light: '#ffffff', dark: '#1c0a00' }, line: 4 },
+      { name: 'flat', light: '#0e7490', dark: '#0e7490', line: 6 },
+    ]);
+    assert.deepStrictEqual(membersInCs('    extension(Accent)\n    {\n        public static Accent SaleGreen => Accent.Token("sale-green");\n'),
+      [{ name: 'sale-green', type: 'Accent', member: 'SaleGreen', line: 3 }]);
+
+    withPromo();
+    const project = await pickProject({ requireIzzy: true, uri: vscode.Uri.file(file(PAGE)), quiet: true });
+    assert.ok(project);
+    const own = await readAppColors(project, library);
+    assert.deepStrictEqual(own.map((c) => [c.name, c.light, c.dark, c.members.map((m) => `${m.write} ${m.path}:${m.line}`)]),
+      [['promo', '#c2410c', '#fb923c', ['Accent.Promo Theme/AppTokens.cs:9', 'Color.Promo Theme/AppTokens.cs:17']]]);
+
+    // Review Changes on a changed row: the same name with new colors, applied with --expect, then undone.
+    let after: string | undefined;
+    answer([/: .*\. Apply\?$/, 'Apply'], [/^(Created|Changed) /, () => { after = read('wwwroot/theme.css'); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.newColor', { color: { name: 'promo', light: '#1d4ed8', dark: '#93c5fd' }, project });
+    await shownMessage(/^Undid /);
+    assert.match(after ?? '', /--ib-color-promo:\s*light-dark\(#1d4ed8, #93c5fd\)/, shownText());
+    assert.ok(izzyRuns.some((a) => a.join(' ').startsWith('add token promo --light #1d4ed8 --dark #93c5fd') && a.includes('--expect')), JSON.stringify(izzyRuns));
+    assert.match(read('wwwroot/theme.css') ?? '', /light-dark\(#c2410c, #fb923c\)/, 'Undo puts the colors back.');
   });
 });

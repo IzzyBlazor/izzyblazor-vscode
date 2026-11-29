@@ -16,7 +16,6 @@ The first public version of IzzyBlazor for VS Code.
 
 - **New App…** from a starter or app kit, in a form that lists the files it will create as you fill it in.
 - **New Page…** makes a page with a route, render mode, layout and a link in the navigation. The link is on by default when the app has a navigation menu (an app shell or NavMenu), off when it hasn't. **New Component…** makes a component with no route, with its parameters (a name for each, and a type chosen from a list that includes your type parameters and your app's models, or typed in), content between its tags, a type parameter, its C# in a code-behind file, and its own CSS file. Both are under **Project › Add**, or right-click a folder.
-- **New Color…** adds a color of your app's own, with its light and dark colors, for Accent and Color options and as a CSS variable. It's under **Project › Add**. **Rename** and **Remove** a color of your own from the Properties view (beside its name when it's picked) or from the light bulb (Ctrl+.) where `AppTokens.cs` or `theme.css` defines it. Renaming changes the pages that use it too. A color your app still uses isn't removed: you're told where it's used.
 - **Pages for a Model…** generates pages that list and edit a model's records, run on the server, in WebAssembly or Auto.
 - **Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
 - Insert a component or block at the cursor three ways: the **+** button, dragging it into the page (hold Shift as you drop), or **Ctrl+Alt+I** (Cmd+Alt+I on Mac).
@@ -52,9 +51,12 @@ The first public version of IzzyBlazor for VS Code.
 - Pages for a Model fills its names, route, store and other choices from what izzy would pick for the chosen model, and they follow when you choose another model. Choices you changed yourself stay.
 - Search matches an item's other names (CRUD, admin pages). Item pages show a note on render modes, and components show their picture.
 
-### Theme
+### Appearance
 
-- **Edit Theme** (in the Project view) edits the app's `<IzzyTheme>`: preset, brand color, grays, color scheme, radius, density and fonts, with swatches and a color picker. It adds the tag when the app has none.
+- **Appearance** (in the Project view) is one page for how the app looks, with three tabs: **Theme**, **Colors** and **Icons**.
+- **Colors** lists your app's own colors, for Accent and Color options and as CSS variables: each with its light and dark color (a picker or hex), the text on it and its contrast, and how pages use it (`Accent.Promo`). Change a color, or **Add Color**, and **Review Changes** shows what changes before it's made. **Rename** and **Remove** are on each row, and also in the Properties view (beside an own color's name when it's picked) and on the light bulb (Ctrl+.) where `AppTokens.cs` or `theme.css` defines one. Renaming changes the pages that use it too. A color your app still uses isn't removed: you're told where it's used. Under them, IzzyBlazor's colors by group, as your theme draws them in light and dark.
+- **Icons** names the icon set your pages and IzzyBlazor's components use (Lucide) and how to use one.
+- **Theme** edits the app's `<IzzyTheme>`: preset, brand color, grays, color scheme, radius, density and fonts, with swatches and a color picker. It adds the tag when the app has none.
 - A sample page made to show the theme off opens at once, large, in light, dark or both side by side (both by default when the app follows the device and there's room): IzzyBlazor's own components in a small project tracker, drawn by your app's IzzyBlazor version with your theme exactly as your app will show it, custom hex colors included, at the size a browser shows it whatever VS Code's zoom. **Your app** shows the running app instead. A color shows while you pick it.
 - Fonts are picked as a font and a fallback style, from suggestions shown in their own fonts (the app's own fonts first), with a warning and **Add it to App.razor** when the app doesn't load a web font. **Edit as text** takes any font list. Heading weight is a list of weights.
 - Contrast is measured from the colors the app really uses, in both schemes, against WCAG AA, with the nearest passing brand color offered when text on a custom one falls short.
