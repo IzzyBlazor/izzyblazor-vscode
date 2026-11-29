@@ -1,5 +1,5 @@
 // Three sidebar sections beside the catalog: Get started (a checklist until it's done), Your app (the
-// open IzzyBlazor app and what was generated into it) and Help and Feedback.
+// open IzzyBlazor app and what to do with it) and Help and Feedback.
 import * as vscode from 'vscode';
 import { isOlder, Izzy } from './cli';
 import { findProjects, ProjectInfo } from './project';
@@ -15,6 +15,8 @@ export const status = {
   /** The app running with hot reload (its folder), and its address. */
   running: undefined as string | undefined,
   runningUrl: undefined as string | undefined,
+  /** The last change Undo Last Change would take back ("Note pages"), if any. */
+  undo: undefined as string | undefined,
 };
 
 /** The Preview started or stopped an app: the Project view shows it on Preview with Hot Reload. */
@@ -120,16 +122,11 @@ export async function showGetStartedAgain() {
 
 // ---------------------------------------------------------------- Project (was Your App)
 
-/** One generated item from .izzy/items.json: which catalog item, at which version, with which settings. */
-interface GeneratedItem { id: string; kind?: string; version?: string; settings?: Record<string, unknown>; at?: string }
-
 type AppNode =
   | { type: 'app'; project: ProjectInfo; single: boolean }
   | { type: 'group'; label: string; icon: string; project: ProjectInfo; description?: string; tooltip?: string }
   | { type: 'action'; label: string; icon: string; command: vscode.Command; description?: string; tooltip?: string; context?: string }
-  | { type: 'fact'; label: string; value: string; icon: string; tooltip?: string }
-  | { type: 'items'; project: ProjectInfo; items: GeneratedItem[] }
-  | { type: 'item'; item: GeneratedItem; project: ProjectInfo };
+  | { type: 'fact'; label: string; value: string; icon: string; tooltip?: string };
 
 export class AppProvider implements vscode.TreeDataProvider<AppNode> {
   private readonly emitter = new vscode.EventEmitter<AppNode | undefined>();
@@ -138,7 +135,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
 
   constructor() {
     sidebarChanged(() => this.refresh());
-    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.csproj,.izzy/items.json,.izzy/audit/*/results.json}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.csproj,.izzy/audit/*/results.json}');
     watcher.onDidChange(() => this.refresh());
     watcher.onDidCreate(() => this.refresh());
     watcher.onDidDelete(() => this.refresh());
@@ -162,7 +159,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       return apps.map((project) => ({ type: 'app', project, single: false }));
     }
     if (node.type === 'app') { return this.details(node.project); }
-    if (node.type === 'items') { return node.items.map((item) => ({ type: 'item', item, project: node.project })); }
     if (node.type === 'group') { return this.actions(node.label, node.project); }
     return [];
   }
@@ -188,7 +184,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         act('Past Audits', 'history', 'izzy.audit.pastAudits', [], undefined, 'Earlier accessibility checks of this app: show one, open its reports or delete it.'),
       ];
       case 'Maintain': {
-        const items = await readItems(project);
+        // izzy's record of generated items (.izzy/items.json) comes back here with upgrades (stage 5), each with Update.
         return [
           act('Update izzy', 'cloud-download', 'izzy.installCli', [], status.cli === 'outdated' ? `${status.cliVersion ?? ''} \u00b7 too old for this extension`.trim() : status.cliVersion,
             'Updates the izzy tool to its newest version: this app\u2019s own when it pins one in .config/dotnet-tools.json, else the global one.'),
@@ -199,7 +195,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
             : []),
           act('Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Writes the IzzyBlazor skill and MCP settings for coding agents.'),
           act('Check Setup', 'pulse', 'izzy.checkSetup', [], undefined, '.NET, izzy, the app\u2019s versions, your account and the audit\u2019s browser.'),
-          { type: 'items', project, items },
         ];
       }
     }
@@ -225,6 +220,11 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     nodes.push({ type: 'action', label: 'Edit Theme', icon: 'symbol-color',
       tooltip: 'The app\u2019s brand color, grays, shape, density and fonts, with the app shown in light and dark and its contrast checked.',
       command: { command: 'izzy.editTheme', title: 'Edit Theme' } });
+    if (status.undo) {
+      nodes.push({ type: 'action', label: 'Undo Last Change', icon: 'discard', description: status.undo,
+        tooltip: `Takes back ${status.undo}: removes the files it made and puts back the files it changed. Files you edited since are kept unless you say otherwise.`,
+        command: { command: 'izzy.undoLastChange', title: 'Undo Last Change' } });
+    }
     nodes.push({ type: 'group', label: 'Add', icon: 'add', project });
     // Closed groups say why to open them.
     const audit = await latestAudit(project);
@@ -274,27 +274,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         t.iconPath = new vscode.ThemeIcon(node.icon);
         return t;
       }
-      case 'items': {
-        const n = node.items.length;
-        const t = new vscode.TreeItem('Generated', n ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
-        t.description = n ? `${n} ${n === 1 ? 'item' : 'items'}` : 'Nothing yet';
-        t.tooltip = 'Starters, blocks and pages izzy generated into this app, from .izzy/items.json. Upgrades use this list.';
-        t.iconPath = new vscode.ThemeIcon('history');
-        return t;
-      }
-      case 'item': {
-        const t = new vscode.TreeItem(node.item.id, vscode.TreeItemCollapsibleState.None);
-        t.description = [node.item.kind, node.item.version].filter(Boolean).join(' · ');
-        const settings = Object.entries(node.item.settings ?? {});
-        t.tooltip = new vscode.MarkdownString(settings.length
-          ? `**${node.item.id}**\n\n${settings.map(([k, v]) => `- ${k}: \`${String(v)}\``).join('\n')}`
-          : `**${node.item.id}**`);
-        t.iconPath = new vscode.ThemeIcon('symbol-structure');
-        if (node.item.at) {
-          t.command = { command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.joinPath(node.project.root, node.item.at)] };
-        }
-        return t;
-      }
     }
   }
 }
@@ -316,27 +295,6 @@ async function latestAudit(project: ProjectInfo): Promise<{ at: Date; problems: 
     } catch { continue; }
   }
   return undefined;
-}
-
-/** .izzy/items.json, whatever its exact shape: an array, { items: [...] }, or a map keyed by id. */
-async function readItems(project: ProjectInfo): Promise<GeneratedItem[]> {
-  try {
-    const raw = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(project.root, '.izzy', 'items.json'))).toString('utf8').replace(/^\uFEFF/, ''));
-    const list: unknown[] = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items
-      : Object.entries(raw ?? {}).map(([id, v]) => ({ id, ...(v as object) }));
-    return list.map((x) => {
-      const o = (x ?? {}) as Record<string, unknown>;
-      return {
-        id: String(o.id ?? o.item ?? o.name ?? '?'),
-        kind: o.kind as string | undefined,
-        version: (o.version ?? o.itemVersion) as string | undefined,
-        settings: (o.settings ?? o.values) as Record<string, unknown> | undefined,
-        at: (o.path ?? o.file ?? o.at) as string | undefined,
-      };
-    });
-  } catch {
-    return [];
-  }
 }
 
 // ---------------------------------------------------------------- Help and Feedback

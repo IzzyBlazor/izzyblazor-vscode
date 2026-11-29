@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, tierLabel } from './catalog';
 import { F, has, loadCapabilities } from './capabilities';
-import { applyArgs, ChangeSet, CliError, commandLine, EXIT_STALE, setCommandPrefix, hasKindWords, isOlder, itemCommand, ItemDescription, itemWords, Izzy, KIND_WORDS_SINCE, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
+import { applyArgs, ChangeSet, CliError, commandLine, EXIT_STALE, findToolManifest, setCommandPrefix, hasKindWords, isOlder, itemCommand, ItemDescription, itemWords, Izzy, KIND_WORDS_SINCE, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, Step, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, insertComponent, noteMoved, pickExample, razorEditor, safeLine, trackRazorEditors } from './components';
@@ -283,8 +283,10 @@ export async function activate(context: vscode.ExtensionContext) {
     void vscode.commands.executeCommand('workbench.action.openWalkthrough', walkthrough, false);
   }
 
+  // The app first: its folder decides which izzy the checks below ask.
+  await updateProjectContext();
   await checkCli();
-  await Promise.all([account.refresh(), updateProjectContext()]);
+  await account.refresh();
 }
 
 export function deactivate() {}
@@ -303,7 +305,9 @@ function asItem(arg: unknown): ListItem | undefined {
 
 // ---------------------------------------------------------------- setup
 
+let cliChecked = false;
 async function checkCli() {
+  cliChecked = true;
   const version = await izzy.version();
   setInstalledVersion(version);
   await loadCapabilities(izzy, version, extContext.globalState);
@@ -320,6 +324,11 @@ async function updateProjectContext() {
   await vscode.commands.executeCommand('setContext', 'izzy.hasProject', projects.some((p) => p.izzyVersion));
   status.hasProject = projects.some((p) => p.izzyVersion); changed();
   catalog.setHasProject(status.hasProject);
+  // izzy runs from the app's folder, so the app's own izzy (its tool manifest) answers. With several apps,
+  // one that pins izzy comes first.
+  const apps = projects.filter((p) => p.izzyVersion);
+  const app = apps.find((p) => findToolManifest(p.root.fsPath)) ?? apps[0];
+  if (izzy.setAppDir(app?.root.fsPath) && cliChecked) { await checkCli(); }
 }
 
 async function installCli() {
@@ -376,7 +385,7 @@ async function reaches(item: ListItem): Promise<boolean> {
 }
 
 async function collect(desc: ItemDescription, title: string, buildArgs: (v: Values) => string[], cwd: string | undefined, extra?: Parameters<typeof collectWithQuickPick>[1]['before'], submitLabel?: string,
-  panel?: Pick<PanelOptions, 'placeholders' | 'actions'>) {
+  panel?: Pick<PanelOptions, 'placeholders' | 'actions' | 'defaults'>) {
   if (useQuickPick(desc) && !panel) {
     return collectWithQuickPick(desc, { title, plan: account.state.plan, before: extra });
   }
@@ -696,25 +705,36 @@ async function addCrud(uri?: vscode.Uri) {
       // Names that follow the model show as placeholders, so they change with it and stay izzy's when left empty.
       .map(([k, p]: [string, SettingSchema]) => [k, forModel && typeof p.default === 'string' && !p.enum ? { ...p, default: undefined } : p]));
     const withModel = { ...crud, parameters: { ...crud.parameters, properties: { ...own, ...rest } } } as ItemDescription;
+    // Each model's settings as izzy describes them for it: its defaults differ (a model with no DbSet gets the
+    // Memory store, the others Ef), so the form follows the chosen model and the command leaves out only that
+    // model's defaults.
+    const described = new Map<string, ItemDescription>([[model, crud]]);
+    const asking = new Map<string, Promise<ItemDescription>>([[model, Promise.resolve(crud)]]);
+    const describeModel = (m: string) => {
+      if (!asking.has(m)) { asking.set(m, describeFor(m).then((d) => { described.set(m, d); return d; })); }
+      return asking.get(m)!;
+    };
+    const settingsOnly = (d: ItemDescription) => Object.entries(d.parameters.properties).filter(([k]) => k.toLowerCase() !== 'model');
     const build = (v: Values) => {
       const { Model, ...rest } = v;
-      return ['add', 'crud', String(Model ?? model), ...settingFlags({ ...crud, parameters: { ...crud.parameters, properties: Object.fromEntries(Object.entries(crud.parameters.properties).filter(([k]) => k.toLowerCase() !== 'model')) } }, rest), '--project', project.csproj.fsPath];
+      const m = String(Model ?? model);
+      // Until izzy has described this model, every value is sent, so none is left to another model's default.
+      const d = forModel ? described.get(m) : crud;
+      const props = Object.fromEntries(settingsOnly(d ?? crud).map(([k, p]) => [k, d ? p : { ...p, default: undefined }]));
+      return ['add', 'crud', m, ...settingFlags({ ...crud, parameters: { ...crud.parameters, properties: props } }, rest), '--project', project.csproj.fsPath];
     };
     // Names follow the chosen model (Activity: Activities, activity, /activities), so the fields show what
     // izzy will use when they're left empty.
     const key = (re: RegExp) => Object.keys(rest).find((k) => re.test(k));
-    const cache = new Map<string, Promise<Record<string, string>>>();
-    const fromIzzy = (m: string) => {
-      if (!cache.has(m)) {
-        cache.set(m, (m === model ? Promise.resolve(crud) : describeFor(m)).then((d) => Object.fromEntries(
-          Object.entries(d.parameters.properties).filter(([k, p]) => k.toLowerCase() !== 'model' && typeof p.default === 'string' && !p.enum && p.default)
-            .map(([k, p]) => [k, String(p.default)]))));
-      }
-      return cache.get(m)!;
-    };
+    const defaultsOf = async (m: string, choices: boolean) => Object.fromEntries(settingsOnly(await describeModel(m))
+      // An empty text default is kept, so a placeholder from the last model is cleared.
+      .filter(([, p]) => p.default !== undefined && p.default !== null
+        && (choices ? (!!p.enum || p.type === 'boolean') && p.default !== '' : typeof p.default === 'string' && !p.enum))
+      .map(([k, p]) => [k, choices ? p.default as string | boolean | number : String(p.default)]));
+    const defaults = forModel ? (v: Values) => defaultsOf(String(v.Model ?? model), true) : undefined;
     const placeholders = (v: Values) => {
       const m = String(v.Model ?? model);
-      if (forModel) { return fromIzzy(m).catch(() => ({})); }
+      if (forModel) { return defaultsOf(m, false).then((x) => x as Record<string, string>).catch(() => ({})); }
       const out: Record<string, string> = {};
       const plural = pluralOf(m), words = wordsOf(m);
       for (const [re, val] of [[/^name$/i, plural], [/^plural$/i, wordsOf(plural)], [/^singular$/i, words], [/^(route|path)$/i, `/${wordsOf(plural).replace(/ /g, '-')}`]] as const) {
@@ -728,8 +748,9 @@ async function addCrud(uri?: vscode.Uri) {
       if (made) { names.push(made.name); }
       return made?.name;
     } } };
-    const chosen = await collect(withModel, 'Pages for a Model', build, project.root.fsPath, undefined, 'Review Changes', { placeholders, actions });
+    const chosen = await collect(withModel, 'Pages for a Model', build, project.root.fsPath, undefined, 'Review Changes', { placeholders, actions, defaults });
     if (!chosen) { return; }
+    if (forModel) { await describeModel(String(chosen.Model ?? model)).catch(() => undefined); }
     await dryRunAndReview(build(chosen), project, `${chosen.Model ?? model} pages`);
     return;
   }

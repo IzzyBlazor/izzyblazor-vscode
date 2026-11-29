@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet } from './cli';
+import { changed, status } from './sidebar';
 
 export type ReviewResult = 'applied' | 'cancelled' | 'stale' | 'empty';
 
@@ -119,6 +120,7 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
   }
 
   if (cs.inserts.length) { await showFirstChange(cs, opts.root); }
+  const folders = onlyNew ? await newFolders(opts.root, cs.creates.map((c) => c.path)) : [];
   let applied: boolean;
   try {
     applied = cs.creates.length || cs.inserts.length ? await vscode.workspace.applyEdit(edit, { isRefactoring: !onlyNew }) : true;
@@ -129,7 +131,7 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
 
   const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
   await openMainFile(created, opts.root);
-  if (onlyNew) { void offerUndo(created, opts.root); }
+  if (onlyNew) { void offerUndo(opts.label, created, opts.root, folders); }
 
   // TODO(cli): the extension applied the edits itself, so .izzy/items.json isn't updated and the
   // item's packages aren't added (Gaps: "No way to record an item the extension applied itself").
@@ -149,6 +151,7 @@ export function registerReviewCommands(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('izzy.review.apply', () => decide?.(true)),
     vscode.commands.registerCommand('izzy.review.discard', () => decide?.(false)),
+    vscode.commands.registerCommand('izzy.undoLastChange', () => undoLastChange()),
   );
 }
 
@@ -176,16 +179,22 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
     for (const p of await vscode.workspace.findFiles(new vscode.RelativePattern(opts.root, '*.csproj'))) { await keep(path.relative(opts.root.fsPath, p.fsPath).split(path.sep).join('/')); }
   }
   await vscode.workspace.saveAll(false);
+  const folders = await newFolders(opts.root, cs.creates.map((c) => c.path));
   const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Applying ${opts.label}…` },
     () => opts.applyWithIzzy!(cs, replace));
   if (result === 'stale') {
-    void vscode.window.showInformationMessage(`A file ${opts.label} changes was edited since the preview, so nothing was written. Here are the changes again.`);
+    void vscode.window.showInformationMessage(`Since the preview, a file was edited that ${opts.label} also changes, so nothing was written. Here are the changes again.`);
     return 'stale';
   }
   if (result === 'failed') { return 'cancelled'; }
+  // What izzy wrote, so Undo can tell which files were edited after.
+  const written = new Map<string, Uint8Array | undefined>();
+  for (const rel of snapshot.keys()) {
+    try { written.set(rel, await vscode.workspace.fs.readFile(vscode.Uri.joinPath(opts.root, rel))); } catch { written.set(rel, undefined); }
+  }
   const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
   await openMainFile(created, opts.root);
-  void offerUndo(created, opts.root, snapshot);
+  void offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written });
   if (cs.inserts.length || cs.packages.length) { await afterApply(opts.root); }
   return 'applied';
 }
@@ -254,21 +263,135 @@ async function openMainFile(created: ChangeSet['creates'], root: vscode.Uri) {
   try { await vscode.window.showTextDocument(vscode.Uri.joinPath(root, main.path), { preview: false }); } catch { /* not a text file */ }
 }
 
-/** "Created SuperPage.razor." with Undo, which removes the new files that are still as they were made. */
-async function offerUndo(created: ChangeSet['creates'], root: vscode.Uri, snapshot?: Map<string, Uint8Array | undefined>) {
-  const names = created.map((c) => c.path);
-  const changedFiles = [...(snapshot?.keys() ?? [])].filter((k) => k !== '.izzy/items.json' && !k.endsWith('.csproj'));
-  const what = names.length
-    ? (names.length === 1 ? `Created ${path.basename(names[0])}` : `Created ${path.basename(names[0])} and ${names.length - 1} more ${names.length === 2 ? 'file' : 'files'}`)
-    : `Changed ${changedFiles.length === 1 ? path.basename(changedFiles[0]) : `${changedFiles.length} files`}`;
-  const choice = await vscode.window.showInformationMessage(`${what}.`, 'Undo');
-  if (choice !== 'Undo') { return; }
-  // Put back what was there before: changed files, the project files and izzy's record of items.
-  for (const [rel, bytes] of snapshot ?? []) {
-    const uri = vscode.Uri.joinPath(root, rel);
-    try { if (bytes) { await vscode.workspace.fs.writeFile(uri, bytes); } else { await vscode.workspace.fs.delete(uri); } } catch { /* leave it */ }
+/** The folders that writing these files (relative to root) would make, deepest first. */
+async function newFolders(root: vscode.Uri, files: string[]): Promise<string[]> {
+  const out = new Set<string>();
+  for (const f of files) {
+    for (let dir = path.posix.dirname(f); dir && dir !== '.' && !out.has(dir); dir = path.posix.dirname(dir)) {
+      const exists = await vscode.workspace.fs.stat(vscode.Uri.joinPath(root, dir)).then(() => true, () => false);
+      if (exists) { break; }
+      out.add(dir);
+    }
   }
+  return [...out].sort((a, b) => b.split('/').length - a.split('/').length);
+}
+
+/** A file's text as the person sees it: the open editor's, saved or not, else the disk's. */
+async function currentBytes(uri: vscode.Uri): Promise<Uint8Array | undefined> {
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  if (open?.isDirty) { return Buffer.from(open.getText(), 'utf8'); }
+  try { return await vscode.workspace.fs.readFile(uri); } catch { return undefined; }
+}
+
+function same(a: Uint8Array | undefined, b: Uint8Array | undefined): boolean {
+  return a === undefined || b === undefined ? a === b : Buffer.from(a).equals(Buffer.from(b));
+}
+
+/** "SuperPage.razor"; "Hero.razor and 2 more files". */
+function fileList(paths: string[]): string {
+  return paths.length === 1 ? path.basename(paths[0]) : `${path.basename(paths[0])} and ${paths.length - 1} more ${paths.length === 2 ? 'file' : 'files'}`;
+}
+
+/**
+ * The last change made through the extension, which Undo Last Change takes back. It stays until it's undone or
+ * another change replaces it, so dismissing the notification doesn't lose it.
+ */
+let lastChange: { label: string; run: (confirm: boolean) => Promise<boolean> } | undefined;
+let undoing = false;
+
+function setLastChange(change: typeof lastChange) {
+  lastChange = change;
+  status.undo = change?.label;
+  void vscode.commands.executeCommand('setContext', 'izzy.canUndo', !!change);
+  changed();
+}
+
+/**
+ * Undo Last Change, from the Command Palette and the Project view, asks first: it may be long after the change.
+ * The notification's Undo, clicked right after it, doesn't (`confirm` false).
+ */
+export async function undoLastChange(confirm = true) {
+  if (undoing) { return; }
+  const change = lastChange;
+  if (!change) { void vscode.window.showInformationMessage('There’s no change to undo.'); return; }
+  undoing = true;
+  try {
+    const done = await change.run(confirm);
+    if (done && lastChange === change) { setLastChange(undefined); }
+  } finally {
+    undoing = false;
+  }
+}
+
+/**
+ * "Created SuperPage.razor." with Undo, which removes the new files that are still as they were made, puts back
+ * the changed files, and removes the folders the change made once they're empty. A file edited after the change
+ * is kept unless the person says to put it back anyway.
+ */
+async function offerUndo(label: string, created: ChangeSet['creates'], root: vscode.Uri, folders: string[] = [],
+  files?: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> }) {
+  const names = created.map((c) => c.path);
+  const changedFiles = [...(files?.before.keys() ?? [])].filter((k) => k !== '.izzy/items.json' && !k.endsWith('.csproj'));
+  const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+  // "Created Hero.razor." "Changed Reports.razor." "Created 2 files and changed 2."
+  const what = names.length && changedFiles.length
+    ? `Created ${count(names.length)} and changed ${changedFiles.length}`
+    : names.length ? `Created ${fileList(names)}` : `Changed ${fileList(changedFiles)}`;
+  setLastChange({ label, run: (confirm) => undo(label, created, root, folders, files, changedFiles, confirm) });
+  const choice = await vscode.window.showInformationMessage(`${what}.`, 'Undo');
+  if (choice === 'Undo') { await undoLastChange(false); }
+}
+
+/** Takes a change back. False when the person cancelled, so it can still be undone later. */
+async function undo(label: string, created: ChangeSet['creates'], root: vscode.Uri, folders: string[],
+  files: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> } | undefined, changedFiles: string[],
+  confirm: boolean): Promise<boolean> {
+  // Changed files edited since: Undo would lose those edits, so ask.
+  const edited: string[] = [];
+  for (const rel of files?.before.keys() ?? []) {
+    if (!same(await currentBytes(vscode.Uri.joinPath(root, rel)), files!.written.get(rel))) { edited.push(rel); }
+  }
+  let restoreEdited = false;
+  if (edited.length) {
+    const shown = edited.filter((e) => changedFiles.includes(e));
+    const one = edited.length === 1;
+    const pick = await vscode.window.showWarningMessage(
+      `${shown.length ? fileList(shown) : fileList(edited)} ${one ? 'was' : 'were'} edited after the change.`,
+      { modal: true, detail: `Undo can put ${one ? 'it' : 'them'} back as before the change, which loses those edits, or keep ${one ? 'it' : 'them'} as ${one ? 'it is' : 'they are'} and undo the rest.` },
+      'Keep My Edits', 'Put Back Anyway');
+    if (!pick) { return false; }
+    restoreEdited = pick === 'Put Back Anyway';
+  } else if (confirm) {
+    // Say exactly what it does: "Deletes the 4 files it made and puts back Program.cs and MainLayout.razor as they were."
+    const made: string[] = [];
+    for (const c of created) { if (await vscode.workspace.fs.stat(vscode.Uri.joinPath(root, c.path)).then(() => true, () => false)) { made.push(c.path); } }
+    const names = (list: string[]) => list.length <= 3
+      ? list.map((p) => path.basename(p)).join(list.length === 2 ? ' and ' : ', ').replace(/, ([^,]*)$/, ' and $1')
+      : `${list.length} files`;
+    const parts = [
+      made.length ? `deletes ${made.length === 1 ? `${path.basename(made[0])}, which it made` : `the ${made.length} files it made`}` : '',
+      changedFiles.length ? `puts back ${names(changedFiles)} as ${changedFiles.length === 1 ? 'it was' : 'they were'}` : '',
+    ].filter(Boolean);
+    const detail = parts.length ? `${parts.join(' and ').replace(/^./, (c) => c.toUpperCase())}.` : undefined;
+    const go = await vscode.window.showWarningMessage(`Undo ${label}?`, { modal: true, detail }, 'Undo');
+    if (go !== 'Undo') { return false; }
+  }
+
+  // Put back what was there before: changed files, the project files and izzy's record of items.
   const kept: string[] = [];
+  for (const [rel, bytes] of files?.before ?? []) {
+    if (edited.includes(rel) && !restoreEdited) { continue; }
+    const uri = vscode.Uri.joinPath(root, rel);
+    try {
+      if (bytes) { await vscode.workspace.fs.writeFile(uri, bytes); } else { await vscode.workspace.fs.delete(uri); }
+      // An open editor with unsaved edits doesn't reload from disk: revert it to what was just put back.
+      const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+      if (open?.isDirty) {
+        await vscode.window.showTextDocument(open, { preview: false });
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+      }
+    } catch { /* leave it */ }
+  }
   for (const c of created) {
     const uri = vscode.Uri.joinPath(root, c.path);
     const original = c.base64 !== undefined ? Buffer.from(c.base64, 'base64') : Buffer.from(c.text ?? '', 'utf8');
@@ -281,9 +404,19 @@ async function offerUndo(created: ChangeSet['creates'], root: vscode.Uri, snapsh
     if (tabs.length) { await vscode.window.tabGroups.close(tabs, true); }
     try { await vscode.workspace.fs.delete(uri, { useTrash: true }); } catch { kept.push(c.path); }
   }
-  if (kept.length) {
-    void vscode.window.showInformationMessage(`Kept ${kept.length === 1 ? kept[0] : `${kept.length} files`}: ${kept.length === 1 ? 'it was' : 'they were'} changed after being created.`);
+  // The folders the change made, if nothing else is in them now.
+  for (const dir of folders) {
+    const uri = vscode.Uri.joinPath(root, dir);
+    try { if (!(await vscode.workspace.fs.readDirectory(uri)).length) { await vscode.workspace.fs.delete(uri); } } catch { /* gone or not empty */ }
   }
+  const yours = restoreEdited ? [] : edited.filter((e) => changedFiles.includes(e));
+  void vscode.window.showInformationMessage([
+    `Undid ${label}`,
+    kept.length ? `, except ${kept.length === 1 ? kept[0] : `${kept.length} new files`}, edited after the change` : '',
+    yours.length ? `${kept.length ? ', and' : ','} keeping your edits to ${fileList(yours)}` : '',
+    '.',
+  ].join(''));
+  return true;
 }
 
 /** Assumed algorithm: SHA-256 of the UTF-8 text, hex. TODO(cli): document originalHash's algorithm. */

@@ -43,10 +43,10 @@ The first public version of IzzyBlazor for VS Code.
 
 ### izzy 0.1.0-alpha.31
 
-- The extension reads `izzy capabilities` once per izzy version and turns features on by what izzy says it has, not by its version number.
-- With alpha.31, izzy writes what you review: Apply runs the previewed command with its hash, so izzy adds the packages and records the item, and refuses if a file changed since the preview (the changes then show again). Changes to existing files open as diffs with **Apply** and **Discard** on them; it's all or nothing. **Undo** puts back the files, the project file and izzy's record.
+- The extension reads `izzy capabilities` once per izzy version and turns features on by what izzy says it has, not by its version number. It asks the app's own izzy (from its tool manifest), even when you open a folder above the app.
+- With alpha.31, izzy writes what you review: Apply runs the previewed command with its hash, so izzy adds the packages and records the item, and refuses if a file changed since the preview (the changes then show again). Changes to existing files open as diffs with **Apply** and **Discard** on them; it's all or nothing. **Undo** puts back the files, the project file and izzy's record, and removes folders the change made. If you edited a changed file after applying, Undo asks before putting it back, so your edits aren't lost. Dismissed the message? **Undo Last Change** stays in the Project view and the Command Palette until your next change, and says what it will do before doing it.
 - A new app keeps the ports shown in its preview.
-- Pages for a Model fills its names, route and store from what izzy would pick for the chosen model.
+- Pages for a Model fills its names, route, store and other choices from what izzy would pick for the chosen model, and they follow when you choose another model. Choices you changed yourself stay.
 - Search matches an item's other names (CRUD, admin pages). Item pages show a note on render modes, and components show their picture.
 
 ### Theme
@@ -67,7 +67,7 @@ The first public version of IzzyBlazor for VS Code.
 ### Project and setup
 
 - The **Project** view groups what acts on your app under Run, Add, Check and Maintain.
-- **Check Setup** checks the .NET SDK, izzy, your app's IzzyBlazor version, your account, the audit's browser and the editor, adds izzy's own checks, and offers a fix for each problem.
+- **Check Setup** checks the .NET SDK, izzy, your app's IzzyBlazor version, your account, the audit's browser, the editor and whether F5 can run your app (it needs the C# extension, and offers C# Dev Kit), adds izzy's own checks, and offers a fix for each problem.
 - **Write Agent Files** sets up instructions for coding agents. izzy's MCP server is registered with VS Code, so agent mode can use IzzyBlazor's catalog and commands.
 - Uses the app's own `dotnet izzy` when the app pins one, and **Update izzy** updates that one. **Update the App to izzy's Version** moves the app's IzzyBlazor package to match.
 - A first-run walkthrough, **Get Started**, covers five steps from installing izzy to connecting your coding agent.

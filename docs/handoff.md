@@ -102,3 +102,64 @@ The extension has a stopgap for each. In the order the extension will need them:
     - **`describe razor --json`** (and `describe page`) listing them, so the form builds itself from izzy's settings as the other forms do. Until then the form has Name and Folder only.
     - **Summaries:** the Component item's ends "…ready to use on a page: izzy add razor --name OrderSummary." Item pages now show the command on its own line (`dotnet izzy add razor --name <Name>`), so please end summaries before the command, here and on the Page item, as in item 19.
     - **`x-format` on path settings,** in every `describe`: `"folder"` or `"file"`, plus whether it's relative to the app (`"x-relative": true`) or anywhere (a new app's location). The extension now gives any path setting a Browse button, but it has to guess which settings are paths from their names (Folder, Dir, Path, Location, Output, File). Marking them removes the guess.
+
+## From the first run against alpha.31 (Nov 28)
+
+21. **`x-format` on a block's `Into`.** Item 20's answer marks `Folder` in razor, page and crud as paths, but every block's `Into` (the page it goes on, `Components/Pages/Home.razor`) is a path too and has no `x-format`. Please give it `"x-format": "file"`, `"x-relative": true`, so Browse opens a file picker in the app. Stopgap: the extension still guesses from the setting's name for settings without `x-format`.
+22. **Which models Pages for a Model can use.** The extension finds models by reading the app's `.cs` files for classes with an `Id` (`project.ts`, `modelsIn`). In SuperCRM it lists `UserRow` (in `Admin/UserAdmin.cs`), and izzy refuses it only after the form: "UserRow's key Id is typed by people, and the grid can't ask for a key only when adding. Let the database make the key, or use --mode pages (Pro)." Asked: `izzy describe crud --json` (with `--project`) lists the models izzy would accept, as `models: [{ name, path, line, modes: ["Grid", "Pages"], note }]`, where `note` says why a mode isn't possible (null when both are). The extension would use the list for the Model dropdown and explain a mode that's left out, rather than guess and fail after the form. Stopgap: the extension's own search, with izzy's error shown after submitting.
+23. **A `.vscode/launch.json` in new apps, so F5 runs them.** In SuperCRM, F5 asks which debugger to use and none of the choices runs the app: the app has no `.vscode/launch.json` (its `.vscode` folder has only `mcp.json`). Without C# Dev Kit, which finds the project itself, F5 does nothing useful.
+    - **Only VS Code needs it.** Visual Studio and Rider run an app from `Properties/launchSettings.json`, which every new app already has (SuperCRM's has `http` and `https` profiles), and so does VS Code with C# Dev Kit. VS Code with only the C# extension, and VS Code forks (Cursor, VSCodium) where Dev Kit isn't available, don't read it unless `.vscode/launch.json` points at it. The other IDEs ignore the `.vscode` folder, so no IDE option is needed: it's one more editor file, like the `.vscode/mcp.json`, `.cursor`, `.claude` and `.agents` izzy already writes.
+    - **Asked:** every starter and kit writes `.vscode/launch.json` and the `tasks.json` it needs, using launchSettings.json's profile rather than repeating its ports and environment, so every IDE runs the same profile and a port change can't make them disagree:
+      ```json
+      {
+        "version": "0.2.0",
+        "configurations": [
+          {
+            "name": "<AppName>",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/bin/Debug/<tfm>/<AppName>.dll",
+            "cwd": "${workspaceFolder}",
+            "launchSettingsProfile": "https",
+            "serverReadyAction": { "action": "openExternally", "pattern": "\\bNow listening on:\\s+(https?://\\S+)" }
+          }
+        ]
+      }
+      ```
+      with a `build` task (`dotnet build`, problem matcher `$msCompile`) in `tasks.json`. A Blazor WebAssembly or Auto app may want a `"type": "blazorwasm"` configuration as well, to debug the browser side.
+    - **`izzy init`** (setting IzzyBlazor up in an existing app): add the files only when the app has no `.vscode/launch.json`, and never change one that's there.
+    - **Optional:** a way to leave editor files out (such as `--no-editor-files`) for people who don't want them in the repo, covering `mcp.json` and the agent folders too.
+    - **Why:** F5 is how people expect to run an app in VS Code, and a new IzzyBlazor app should work with it straight away. Running the app belongs to the C# extension, so the IzzyBlazor extension won't add its own way to run or debug apps.
+    - **Stopgap:** the extension's Check Setup lists **Run and debug (F5)** and offers to install C# Dev Kit when it's missing. Preview with Hot Reload (`dotnet watch`) runs the app without a debugger.
+24. **Pages for a Model, a second time for the same model.** In SuperCRM, with Note pages already made (`add crud Note`), `add crud Note --store memory --name Notes2` says: "These files exist with other content, so nothing was written: Data/NoteExport.cs." Pages, routes and nav follow `--name`, but the files shared by a model's pages (`Data/<Model>Export.cs`, `I<Model>Store.cs`, `Ef<Model>Store.cs`, `Memory<Model>Store.cs`) are named after the model, so a second set always collides with the first, whatever Name says.
+    - **Asked:** one of these, and say which so the form can match:
+      - name the shared files after Name when it isn't the default (`Notes2Export.cs`, `INotes2Store.cs`), so two sets can live side by side; or
+      - one set of pages per model: say so before writing, in one sentence that names the existing pages ("Note already has pages: Components/Pages/Notes. Change them with --overwrite."), rather than a conflict on a file the person didn't name. The extension would then show that note in the form.
+    - **Smaller:** the memory-store note builds a phrase from Name: "The notes 2 are kept in memory until the app stops" for `--name Notes2`. Use the model's plural ("The notes are kept in memory…"), or the store's class name alone.
+    - **Stopgap:** none needed. The form shows the conflict, and Review Changes asks whether to skip or replace the file.
+25. **Blocks go into the page as markup, not as a shared component.** Today `add block hero --headline "Sales at a glance" --into Components/Pages/Reports.razor` writes `Components/Blocks/Hero.razor`, with the headline, the sample text, the two buttons and their links in its markup, adds `@using <App>.Components.Blocks` to `_Imports.razor`, and puts a bare `<Hero />` on the page.
+    - **What goes wrong:**
+      - **The page doesn't say what it shows.** `<Hero />` gives no sign of the sample sentence ("SuperCRM gives your team one place to plan, track and ship work…") or of buttons linking to `get-started` and `about`, pages the app may not have. In the extension's review, the page's diff shows only `<Hero />`, so the person approves text they never saw.
+      - **A block can't be used twice.** With Hero.razor already in the app, `add block hero --into Components/Pages/Search.razor --headline "A different headline"` says "These files exist with other content, so nothing was written: Components/Blocks/Hero.razor." The choices are to keep the file (the new headline is silently dropped and both pages say the same thing) or `--overwrite` (the first page changes too).
+      - **The settings promise more than the file keeps.** The form asks for one use's words, then writes them into a file every use shares.
+    - **Asked:** a block is a ready-made arrangement of primitives. Adding it puts that markup into the page at `--into`/`--at`, with the settings filled in:
+      ```razor
+      <Section Spacing="SectionSpacing.None" … aria-labelledby="hero-title">
+          <Container Size="ContainerSize.Lg" …>
+              <Heading Level="1" id="hero-title" …>Sales at a glance</Heading>
+              <TextBlock …>One or two sentences on why it matters.</TextBlock>
+              <Button Href="get-started" …>Get started</Button>
+              …
+      ```
+      - **No `Components/Blocks/<Block>.razor`** and no `@using` for it. Reuse is adding the block again: each use is its own copy with its own words, so adding it twice is never a conflict.
+      - **Unique ids per use.** The markup has ids (`id="Hero-title"` with `aria-labelledby="Hero-title"`). Two heroes on one page, or a hero and another block, must not repeat them: make each use's ids unique (`hero-title`, then `hero-2-title`), and keep `aria-labelledby` pointing at its own heading.
+      - **A comment at the top** saying where it came from and that it's the page's to change, as Hero.razor has today: `@* Hero, from izzy add block hero. Change the words, buttons and image here. *@`.
+      - **Shared files stay shared:** the placeholder image (`wwwroot/images/hero-screenshot.svg`) is written once and reused when it's already there with the same content.
+      - **Block as a Page** and kits that include blocks: the same, the block's markup in the page.
+      - **The per-use warnings fit better:** "Reports.razor already has a level-1 heading" now applies to the markup it's about, and `HeadingLevel` changes that heading only.
+      - **`.izzy/items.json`:** record each use (block, version, file) if izzy needs it, though a copied block isn't upgraded as a unit.
+    - **Why:** that's what inserting a block means in block libraries (Tailwind UI, shadcn/ui's blocks, Flowbite): the section's markup in your page, yours to rewrite. The page then shows what it displays, the review shows the real text, and each primitive (`Heading`, `Button`, `Image`) can be edited in the extension's Properties view, which already handles library components.
+    - **For the extension:** nothing new is needed. Reuse is the **+** button (insert again). A person who wants one shared section makes it a component of their own: **New Component…** and the block inserted into it, or **Extract to a Component** on markup already in a page, then adds the `[Parameter]`s they want. So please make sure `--into`/`--at` take any `.razor` file, including a component with no `@page`, and say so in the block's description of `Into`.
+    - **Not asked, considered:** a shared `Hero.razor` with a `[Parameter]` for each setting and the values on each tag (`<Hero Headline="…" />`). It would keep pages shorter, but it needs a parameter design per block and `inspect` support for the app's own components, and Extract to a Component already gives that when someone wants it.
+    - **Stopgap:** none in the extension: it can't change what izzy generates. Until then, a block's content is visible only in `Components/Blocks/<Block>.razor`, which the extension opens after Apply.

@@ -121,6 +121,15 @@ export async function runChecks(izzy: Izzy, account: Account): Promise<Check[]> 
   checks.push({ title: 'VS Code', level: right ? 'ok' : 'info', found: vscode.version,
     detail: right ? undefined : 'Properties opens in the IzzyBlazor side bar. VS Code 1.106 or later puts it on the right, beside your code.' });
 
+  // Running and debugging the app (F5) is the C# extension's job, not IzzyBlazor's: say when it's missing.
+  const devKit = vscode.extensions.getExtension('ms-dotnettools.csdevkit');
+  const csharp = vscode.extensions.getExtension('ms-dotnettools.csharp');
+  checks.push(devKit
+    ? { title: 'Run and debug (F5)', level: 'ok', found: 'C# Dev Kit' }
+    : csharp
+      ? { title: 'Run and debug (F5)', level: 'info', found: 'C# extension', detail: 'F5 runs the app once the app has a .vscode/launch.json. C# Dev Kit finds the app for you without one.', fix: { label: 'Install C# Dev Kit', command: 'workbench.extensions.installExtension', args: ['ms-dotnettools.csdevkit'] } }
+      : { title: 'Run and debug (F5)', level: 'info', found: 'No C# extension', detail: 'To run and debug the app with F5, install C# Dev Kit. Preview with Hot Reload runs the app without it.', fix: { label: 'Install C# Dev Kit', command: 'workbench.extensions.installExtension', args: ['ms-dotnettools.csdevkit'] } });
+
   // izzy's own checks (alpha.30): only the ones the extension doesn't already make, so nothing is listed twice.
   checks.push(...await izzyChecks(izzy, cwd, checks));
   return checks;

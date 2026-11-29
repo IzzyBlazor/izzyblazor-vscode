@@ -34,6 +34,11 @@ export interface PanelOptions {
   /** Placeholders that follow the other values (Pages for a Model: names from the chosen model). */
   placeholders?: (values: Values) => Record<string, string> | Promise<Record<string, string>>;
   /**
+   * Values for choices and checkboxes that follow the other values (Pages for a Model: the store izzy picks for
+   * the chosen model). Fields the person has changed keep their value.
+   */
+  defaults?: (values: Values) => Promise<Record<string, string | boolean | number>>;
+  /**
    * Extra entries at the end of a dropdown that do something rather than pick a value (New model…). `run`
    * returns the value to add to the list and select, or undefined to leave it as it was.
    */
@@ -79,20 +84,37 @@ export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Pro
   let values: Values = { ...(opts.initial ?? {}) };
   let pending: vscode.CancellationTokenSource | undefined;
   let timer: NodeJS.Timeout | undefined;
+  /** Resolves when the form has taken the defaults: whether any field moved. */
+  let defaultsTaken: ((moved: boolean) => void) | undefined;
+  /** The values the last preview asked izzy about. */
+  let previewed: string | undefined;
 
   const preview = () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       pending?.cancel();
-      pending = new vscode.CancellationTokenSource();
+      const mine = pending = new vscode.CancellationTokenSource();
+      if (opts.placeholders) { void Promise.resolve(opts.placeholders(values)).then((map) => panel.webview.postMessage({ type: 'placeholders', map }), () => undefined); }
+      // Defaults first (another model's store, say): previewing before they're in the form would show the
+      // last model's choices. If a field moves, the form reports the change and that preview runs instead.
+      if (opts.defaults) {
+        const map = await opts.defaults(values).catch(() => ({}));
+        if (mine.token.isCancellationRequested) { return; }
+        const moved = await new Promise<boolean>((resolve) => {
+          defaultsTaken?.(true); // an earlier preview still waiting: it stops, this one runs
+          defaultsTaken = resolve;
+          void panel.webview.postMessage({ type: 'defaults', map });
+        });
+        if (moved || mine.token.isCancellationRequested) { return; }
+      }
       const args = opts.args(values);
       void panel.webview.postMessage({ type: 'command', text: displayCommand(args, opts.cwd) });
-      if (opts.placeholders) { void Promise.resolve(opts.placeholders(values)).then((map) => panel.webview.postMessage({ type: 'placeholders', map }), () => undefined); }
       if (opts.intent) { void panel.webview.postMessage({ type: 'intent', text: opts.intent(values) }); }
       const missing = opts.ready?.(values);
       if (missing) { void panel.webview.postMessage({ type: 'wait', message: missing }); return; }
+      previewed = JSON.stringify(values);
       try {
-        const cs = await opts.dryRun(args, pending.token);
+        const cs = await opts.dryRun(args, mine.token);
         void panel.webview.postMessage({
           type: 'summary',
           creates: cs.creates.length,
@@ -113,7 +135,13 @@ export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Pro
 
   return new Promise((resolve) => {
     panel.webview.onDidReceiveMessage((msg) => {
-      if (msg.type === 'change') { values = msg.values; preview(); }
+      // A text field reports the same values twice (as you type, then on leaving it): preview once.
+      if (msg.type === 'change') {
+        const same = JSON.stringify(msg.values) === JSON.stringify(values) && previewed === JSON.stringify(values);
+        values = msg.values;
+        if (!same) { preview(); }
+      }
+      if (msg.type === 'defaultsTaken') { const r = defaultsTaken; defaultsTaken = undefined; r?.(!!msg.moved); }
       if (msg.type === 'proChoice') { void vscode.commands.executeCommand('izzy.showGate', 'pro', msg.label); }
       if (msg.type === 'copy') { void copyText(commandLine(opts.args(values), opts.cwd)); }
       if (msg.type === 'browse' && typeof msg.name === 'string') {
@@ -267,6 +295,7 @@ ${elementsHead(webview, nonce)}
   const vscode = acquireVsCodeApi();
   const types = ${types};
   const form = document.getElementById('form');
+  let applyingDefaults = false;
   // Elements' controls carry their own values: a checkbox's checked, a field's or dropdown's value.
   const read = () => {
     const v = {};
@@ -279,6 +308,7 @@ ${elementsHead(webview, nonce)}
   // Capture: Elements' dropdowns and text fields fire change without bubbling.
   form.addEventListener('change', (e) => {
     const el = e.target;
+    if (!applyingDefaults && el.getAttribute && el.getAttribute('name')) el.dataset.touched = '1';
     // An action entry (New model…): run it, and keep the choice that was there until it says otherwise.
     if (el.tagName === 'VSCODE-SINGLE-SELECT' && String(el.value).startsWith('action:')) {
       e.stopPropagation();
@@ -325,6 +355,21 @@ ${elementsHead(webview, nonce)}
     if (data.type === 'error') { document.getElementById('error').textContent = data.message; document.getElementById('dry').textContent = ''; }
     if (data.type === 'intent') document.getElementById('intent').textContent = data.text;
     if (data.type === 'placeholders') for (const [n, v] of Object.entries(data.map)) { const f = document.getElementById('f-' + n); if (f) f.placeholder = v; }
+    if (data.type === 'defaults') {
+      // Untouched choices and checkboxes take the new defaults; a change is reported only if something moved,
+      // since each report asks for the defaults again.
+      let moved = false;
+      applyingDefaults = true;
+      for (const [n, v] of Object.entries(data.map)) {
+        const f = document.getElementById('f-' + n);
+        if (!f || f.dataset.touched) continue;
+        if (f.tagName === 'VSCODE-CHECKBOX') { if (!!f.checked !== !!v) { f.checked = !!v; moved = true; } }
+        else if (f.tagName === 'VSCODE-SINGLE-SELECT' && String(f.value) !== String(v)) { f.value = String(v); f.dataset.prev = String(v); moved = true; }
+      }
+      setTimeout(() => { applyingDefaults = false; }, 0);
+      vscode.postMessage({ type: 'defaultsTaken', moved });
+      if (moved) vscode.postMessage({ type: 'change', values: read() });
+    }
     if (data.type === 'addOption') {
       const f = document.getElementById('f-' + data.name);
       if (f) {

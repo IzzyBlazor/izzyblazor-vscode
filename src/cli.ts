@@ -266,9 +266,21 @@ export function findToolManifest(dir: string | undefined): string | undefined {
 export class Izzy {
   constructor(readonly log: vscode.LogOutputChannel) {}
 
-  /** The folder to start izzy from when a call names none: the first workspace folder. */
+  /** The IzzyBlazor app's folder, once one is found: its tool manifest decides which izzy answers. */
+  private appDir: string | undefined;
+  /** Sets the app folder; returns whether it changed. */
+  setAppDir(dir: string | undefined): boolean {
+    const changed = dir !== this.appDir;
+    this.appDir = dir;
+    return changed;
+  }
+
+  /**
+   * The folder to start izzy from when a call names none: the IzzyBlazor app's, else the first workspace
+   * folder. A parent folder of the app has no tool manifest, so it would get the global izzy, not the app's.
+   */
   defaultCwd(): string | undefined {
-    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return this.appDir ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   }
 
   /**

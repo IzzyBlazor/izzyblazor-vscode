@@ -1,3 +1,25 @@
+# Dependencies and build output
 node_modules/
 out/
 *.vsix
+*.tsbuildinfo
+
+# VS Code extension tests (@vscode/test-electron downloads VS Code here)
+.vscode-test/
+
+# Editor and local settings: launch.json and tasks.json are shared, the rest is personal
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/extensions.json
+.claude/settings.local.json
+
+# Harness output (screenshots, scratch apps)
+harness/out/
+harness/*.png
+
+# Logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

@@ -180,7 +180,7 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 - **Edit Theme.**
 - **Add:** new page, new component, page for a model, block as a page.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
-- **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, agent files for coding agents, Check Setup, and what izzy generated in the app. Closed, it says **Update available** when something is behind.
+- **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, agent files for coding agents, and Check Setup. Closed, it says **Update available** when something is behind.
 
 The views below are **Components** and **Catalog**, then **Accessibility** (it appears after a check) and **Help and Feedback**. **Get Started** shows until izzy is installed and an app is open; **IzzyBlazor: Get Started** brings it back.
 
@@ -236,7 +236,7 @@ Reserving the founding price gives you Pro free while Pro is in preview. See [iz
 
 ## Help and feedback
 
-If something doesn't work, run **Check Setup** (Project › Check, or Help and Feedback). It checks .NET, izzy, your app's versions, your account, the audit's browser and folder trust, and offers a fix for anything that's off. **Report a Bug** includes the result.
+If something doesn't work, run **Check Setup** (Project › Check, or Help and Feedback). It checks .NET, izzy, your app's versions, your account, the audit's browser, folder trust and whether F5 can run your app (that's the C# extension's job; Check Setup offers C# Dev Kit), and offers a fix for anything that's off. **Report a Bug** includes the result.
 
 - [Documentation](https://izzyblazor.com/docs)
 - [Release notes](https://github.com/IzzyBlazor/izzyblazor/releases)

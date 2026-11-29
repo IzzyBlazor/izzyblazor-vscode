@@ -8,7 +8,8 @@ The VS Code extension for IzzyBlazor, an SSR-compatible component library for .N
 - **izzy is the only source of changes.** The extension never predicts or generates edits to the app. Every change comes from an izzy changeset (`--dry-run --json`). Exceptions, which are direct text edits: the Theme page's `<IzzyTheme>` attributes (`themeTag.ts`), the font `<link>` it adds, and Wrap/Unwrap/Extract and Set, which apply a `--stdin` changeset to the open buffer.
 - **Turn features on by capability, not version** (`src/capabilities.ts`, `has(F.x)`). Version checks (`isOlder`) remain only for izzy older than alpha.31 (contract 1).
 - **Gates are shown and explained, never hidden.** Free / account / Pro items are all listed, labeled, and prompt when used.
-- **Dev builds:** after each change set, bump `version` in package.json (patch for fixes, minor for features), add a CHANGELOG entry, and run `npx @vscode/vsce package --allow-missing-repository --skip-license`. Israel installs the .vsix to try it.
+- **Not released yet, so green field:** no compatibility with older extension versions or their saved state is needed. The first release will be 0.1.0.
+- **Dev builds:** after each change set, bump `version` in package.json to the next `0.1.0-alpha.N`, update the CHANGELOG (it describes the unreleased first release, so edit its descriptions rather than adding fix notes), run `npx @vscode/vsce package --allow-missing-repository --skip-license`, then install it with `code --install-extension izzyblazor-<version>.vsix --force` and delete the old .vsix. Israel reloads the window to try it. The Marketplace rejects pre-release versions like `-alpha.N`, so a release is published as `0.1.0` (with `--pre-release` for a preview).
 - Ask before starting expensive or ambiguous work. Don't start the open items under "Not started, needs a yes" without Israel's go-ahead.
 
 ## Writing for the UI (labels, messages, docs, CHANGELOG)
@@ -51,7 +52,9 @@ Built in a sandbox without VS Code or a real izzy, so each feature was tested wi
 
 **Never run for real:** inside VS Code; against a real izzy (any version); live hot reload; Refactor Preview; the shell pickers; the alpha.31 paths in 0.19.0 (izzy writes on Apply, capabilities, `describe crud --model`). Testing these with Israel's real setup (Windows, izzy 0.1.0-alpha.31, the SuperCRM test app) is the first job. Use the Extension Development Host (F5) rather than packaging for each try.
 
-## Where things stand (0.19.0, Nov 28)
+## Where things stand (0.1.0-alpha.1, Nov 28)
+
+0.1.0-alpha.1 is the former 0.19.0 with bugs 1 to 4 from `docs/test-2026-11-28.md` fixed. The global izzy on Israel's machine is now alpha.31 too.
 
 izzy 0.1.0-alpha.31 (contract 2) answered hand-off items 1 to 5 and 7 to 20. See `docs/cli-answers-2026-11-28.md`. Stage 1 is built; stages 2 to 6 are planned:
 
@@ -59,7 +62,7 @@ izzy 0.1.0-alpha.31 (contract 2) answered hand-off items 1 to 5 and 7 to 20. See
 2. **Forms and item pages (item 20):** New Component form gets `--parameter` (a list field: text rows with Add/Remove, one flag per entry; settings arrays in changesets), `--child-content`, `--typeparam`, `--code-behind`, `--css`; `describe razor`/`describe page` schemas. Browse driven by `x-format` / `x-relative` (drop the guess by name in `pathKind`). New App's Name/Location from the starter schema (`x-option: name|output`), or skip those two if keeping the extension's own fields.
 3. **Theme page (items 9, 16):** use `izzy theme sample --base <webview uri>/ --json` (add `assets` to `localResourceRoots`) and swap `izzy theme vars --json` `head` into it on change (meta `ib-*` tags + `style[data-ib-theme-style]`), so hex brand and gray show exactly as the app will. Scroll to `data-izzy-section` for the setting being changed. Keep `themeSample.ts` as the fallback for older izzy. The relay already applies theme changes to Your app.
 4. **Audit sign-in (item 1):** show "This page needs sign-in" (`signInRequired`) and "The account can't open this page" (`accessDenied`); actions Sign In… (`--sign-in`, show stderr while the window is open), Sign in as the sample user (`--sign-in sample`, when `.izzy/items.json` names `crm`; fall back on exit 1), Sign Out (`--sign-out`); show `signIn.as`; use `signInCommand`.
-5. **Check and upgrade (items 14, 15):** `izzy check --json` uses as diagnostics with quick fixes (replace `length` at `offset` with `to`; rename a component's closing tag too; notes-only uses have no fix). Maintain › Update: `izzy upgrade --plan --json` (Pro) page: packages, requires, needsYou (global.json, docker, ci, package, restore, sdk), unchecked, changes/uses; then `update --to` and `upgrade --apply`.
+5. **Check and upgrade (items 14, 15):** `izzy check --json` uses as diagnostics with quick fixes (replace `length` at `offset` with `to`; rename a component's closing tag too; notes-only uses have no fix). Maintain › Update: `izzy upgrade --plan --json` (Pro) page: packages, requires, needsYou (global.json, docker, ci, package, restore, sdk), unchecked, changes/uses; then `update --to` and `upgrade --apply`. Bring back Maintain › Generated (the list of `.izzy/items.json`, removed in alpha.3; it's in git's first commit, `sidebar.ts`) with catalog names, no internal settings (ports, GUIDs), and Update on each item that has a newer version.
 6. **Tokens (items 10 to 12):** the Variables section and `theme.css` editor help from `describe tokens --json`; New Token / rename / remove through `izzy add|rename|remove token` changesets (drop the AppTokens.cs stopgap); the app's own colors in Properties from `inspect`'s `choices`.
 
 Also: raise `MIN_CLI` toward alpha.31 and delete contract-1 fallbacks once Israel says older izzy no longer matters.
@@ -79,6 +82,7 @@ Also: raise `MIN_CLI` toward alpha.31 and delete contract-1 fallbacks once Israe
 
 - `docs/handoff.md`: the hand-off to the CLI agent (items 1 to 20 and their stopgaps). Add new items at the end.
 - `docs/cli-answers-2026-11-28.md`: the CLI agent's answers for alpha.31. **Export it** from https://claude.ai/artifact/REagvvEMnMjKiAUpEa9K4M (its Copy as Markdown button) if it isn't here yet.
+- `docs/test-2026-11-28.md`: the first run against real alpha.31 (outside VS Code): what broke (5 items, not fixed yet), what worked, what's still untested. Start here.
 - `docs/theme-plan.md`: the theme, versions and upgrades plan (customers, phases, CLI vs extension). Export from https://claude.ai/artifact/WULS4WYPrtWi68DqDHTSxr (Export › Markdown) if it isn't here yet.
 - `README.md` (the Marketplace page) and `CHANGELOG.md` are user-facing; keep them current with each build.
 
@@ -90,4 +94,4 @@ npm run compile        # or: npm run watch
 npx @vscode/vsce package --allow-missing-repository --skip-license
 ```
 
-F5 in VS Code opens an Extension Development Host. The extension runs izzy from the app's tool manifest (`dotnet izzy`) when there is one, else `izzy` on PATH, else `izzyblazor.cliPath`.
+F5 in VS Code compiles and opens an Extension Development Host (`.vscode/launch.json`) with no folder; open the app to test in it. `node harness/undo-test.js <copy of SuperCRM>` tests Apply and Undo against the real izzy, using `harness/vscode-stub.js`. The extension runs izzy from the app's tool manifest (`dotnet izzy`) when there is one, else `izzy` on PATH, else `izzyblazor.cliPath`.
