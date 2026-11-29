@@ -38,7 +38,7 @@ export const COLORS_CSS = String.raw`
   .rowbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 0 6px; }
   .err { color: var(--vscode-errorForeground); }
   .empty { padding: 16px; border: 1px dashed var(--vscode-widget-border, #8886); border-radius: 4px; color: var(--vscode-descriptionForeground); line-height: 1.5; margin-bottom: 8px; }
-  /* IzzyBlazor's colors: the same columns in every group, each group folding on its own. */
+  /* IzzyBlazor's colors: the same columns in every group, each group folding on its own (all open but Made from other colors). */
   .ltable col.l-light, .ltable col.l-dark { width: 52px; } .ltable col.l-name { width: 34%; }
   .ltable th.lsw { text-align: center; }
   .ltable td.lsw { text-align: center; padding: 4px 0; }
@@ -68,7 +68,7 @@ export const COLORS_HTML = String.raw`
 
 /** The tab's script. Uses the page's `vscode`, `ratio` (CONTRAST_JS) and `send`; `libTokens` is measured by `send`. */
 export const COLORS_JS = String.raw`
-  let colorData = null, libColors = {}, libTokens = [], adding = null, renaming = null, busy = null, openGroups = { Brand: true };
+  let colorData = null, libColors = {}, libTokens = [], adding = null, renaming = null, busy = null, openGroups = { 'Made from other colors': false };
   const escH = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const NAME_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
   const full = (h) => { const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(h || '').trim()); return m ? '#' + (m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]).toLowerCase() : null; };
@@ -152,7 +152,7 @@ export const COLORS_JS = String.raw`
     const cols = '<colgroup><col class="l-light"><col class="l-dark"><col class="l-name"><col></colgroup>';
     let html = '<table class="ltable">' + cols + '<thead><tr><th class="lsw">Light</th><th class="lsw">Dark</th><th>Name</th><th>What it’s for</th></tr></thead></table>';
     for (const g of colorData.groups) {
-      html += '<details class="lgroup" data-group="' + escH(g.name) + '"' + (openGroups[g.name] ? ' open' : '') + '><summary>' + escH(g.name) + '<span class="count">' + g.colors.length + '</span></summary><table class="ltable">' + cols + '<tbody>' + g.colors.map((t) =>
+      html += '<details class="lgroup" data-group="' + escH(g.name) + '"' + (openGroups[g.name] !== false ? ' open' : '') + '><summary>' + escH(g.name) + '<span class="count">' + g.colors.length + '</span></summary><table class="ltable">' + cols + '<tbody>' + g.colors.map((t) =>
         '<tr>' + sw((libColors.light || {})[t.name], 'light', t.name) + sw((libColors.dark || {})[t.name], 'dark', t.name)
         + '<td class="n" title="' + escH(t.name) + '">' + escH(words(t.name)) + '<span class="var">' + escH(t.name) + '</span></td><td class="d">' + escH(t.description || '') + '</td></tr>').join('') + '</tbody></table></details>';
     }
