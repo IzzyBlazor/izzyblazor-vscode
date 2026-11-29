@@ -56,6 +56,7 @@ The first public version of IzzyBlazor for VS Code.
 - A sample page made to show the theme off opens at once, large, in light, dark or both side by side (both by default when the app follows the device and there's room): IzzyBlazor's own components in a small project tracker, drawn by your app's IzzyBlazor version with your theme exactly as your app will show it, custom hex colors included, at the size a browser shows it whatever VS Code's zoom. **Your app** shows the running app instead. A color shows while you pick it.
 - Fonts are picked as a font and a fallback style, from suggestions shown in their own fonts (the app's own fonts first), with a warning and **Add it to App.razor** when the app doesn't load a web font. **Edit as text** takes any font list. Heading weight is a list of weights.
 - Contrast is measured from the colors the app really uses, in both schemes, against WCAG AA, with the nearest passing brand color offered when text on a custom one falls short.
+- Help with IzzyBlazor's CSS variables in CSS and `.razor` files, from your app's IzzyBlazor version: `--ib-` completes to the library's variables (and your app's own), hovering one shows what it's for and its light and dark values, with a swatch for colors, and a name the library doesn't have, or one that's internal to it, gets a warning. A typo changes to the close name from the light bulb (Ctrl+.).
 
 ### Accessibility
 

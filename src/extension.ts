@@ -20,6 +20,7 @@ import { registerReviewCommands, reviewChanges, ReviewResult } from './review';
 import { Upgrades } from './upgrade';
 import { Audit } from './audit';
 import { LibraryCheck } from './check';
+import { TokenHelp } from './tokens';
 import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
 import { reportText, runChecks, showSetupCheck } from './doctor';
 import { Preview } from './preview';
@@ -36,6 +37,7 @@ let components: ComponentsProvider;
 let recent: RecentComponents;
 let extContext: vscode.ExtensionContext;
 let libraryCheck: LibraryCheck | undefined;
+let tokenHelp: TokenHelp | undefined;
 
 export async function activate(context: vscode.ExtensionContext) {
   extContext = context;
@@ -147,6 +149,9 @@ export async function activate(context: vscode.ExtensionContext) {
   // Renamed and removed IzzyBlazor names in the app (izzy check): warnings with a quick fix.
   libraryCheck = new LibraryCheck(izzy);
   context.subscriptions.push(libraryCheck);
+  // The library's CSS variables (izzy describe tokens): completion, hover and warnings in .css and .razor files.
+  tokenHelp = new TokenHelp(izzy);
+  context.subscriptions.push(tokenHelp);
   cmd('izzy.check.run', (arg?: { project?: ProjectInfo }) => libraryCheck!.run(arg?.project));
   cmd('izzy.check.fixAll', (root?: string) => libraryCheck!.fixAll(typeof root === 'string' ? root : undefined));
   cmd('izzy.audit', (arg?: { project?: ProjectInfo }) => audit.pick(arg?.project));
@@ -341,7 +346,7 @@ async function checkCli() {
   await vscode.commands.executeCommand('setContext', 'izzy.components', cliReady());
   await vscode.commands.executeCommand('setContext', 'izzy.cli', state);
   status.cli = state; status.cliVersion = version; changed();
-  if (state === 'ok') { catalog.refresh(); components?.refresh(); void libraryCheck?.checkAll(); }
+  if (state === 'ok') { catalog.refresh(); components?.refresh(); void libraryCheck?.checkAll(); tokenHelp?.refresh(); }
 }
 
 async function updateProjectContext() {

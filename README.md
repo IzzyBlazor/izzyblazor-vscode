@@ -187,6 +187,8 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 
 **Renamed IzzyBlazor names.** Before 1.0, IzzyBlazor still renames things now and then. Where your app uses a name a release renamed or removed (a component, an option, a CSS variable), it shows as a warning in the Problems panel, checked again each time you save. For a renamed one, the light bulb (Ctrl+.) offers **Change to** its new name, and **Change All** does every one in the app. A removed one says what to use instead.
 
+**CSS variables.** In CSS and `.razor` files, type `--ib-` for the CSS variables of your app's IzzyBlazor version, and your app's own after them. Hover one to see what it's for and its light and dark values, with a swatch for colors. A name IzzyBlazor doesn't have gets a warning, and so does one that's internal to IzzyBlazor, since it can change in any release. The light bulb (Ctrl+.) changes a typo to the close name. Variables your app sets itself, such as its own colors, are left alone.
+
 The views below are **Components** and **Catalog**, then **Accessibility** (it appears after a check) and **Help and Feedback**. **Get Started** shows until izzy is installed and an app is open; **IzzyBlazor: Get Started** brings it back.
 
 **Write Agent Files** also registers izzy's MCP server with VS Code, so agent mode can use IzzyBlazor's catalog and commands.
