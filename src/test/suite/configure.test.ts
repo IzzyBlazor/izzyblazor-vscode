@@ -58,13 +58,13 @@ suite('Configure', () => {
   test('the rows say what the app has, in the order each builds on the one before', async () => {
     const rows = await configureRows();
     assert.deepStrictEqual(rows.map((r) => [label(r.tree), r.tree.description]), [
+      ['App', 'No name'],
       ['Database', 'SQLite · Data/app.db'],
       ['Sign-in', 'Individual accounts'],
       ['Policies', '4 policies'],
       ['Email', 'Not set up'],
-      ['App', 'No name'],
     ]);
-    const [database, signIn, policies, email, app] = rows.map((r) => r.tree);
+    const [app, database, signIn, policies, email] = rows.map((r) => r.tree);
     assert.strictEqual(app.contextValue, undefined, 'The App row has no check.');
     // Only one that's set up has a check; sign-in with accounts gives a user roles; policies take another.
     assert.strictEqual(database.contextValue, 'configCheck');

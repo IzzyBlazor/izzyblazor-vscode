@@ -1251,7 +1251,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     giveRoles: (p, v) => giveRoles({ project: p, ...v, page: true }),
     addPolicy: (p, values, page) => addPolicy(p, values, page),
   };
-  await showConfigure(project, host, tab ?? 'database');
+  await showConfigure(project, host, tab ?? 'app');
 }
 
 /** `policy add`: the extension's form (izzy has no schema for it yet, hand-off 44), then the change reviewed. */

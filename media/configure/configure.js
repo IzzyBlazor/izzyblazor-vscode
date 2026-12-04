@@ -5,7 +5,7 @@
   const host = acquireVsCodeApi();
   const saved = host.getState() || {};
   let view = null;
-  let tab = saved.tab || 'database';
+  let tab = saved.tab || 'app';
   /** Per tab (Sign-in: per way of signing in): what the person typed, not yet reviewed. */
   const edits = {};
   /** The Sign-in tab's way shown. */
@@ -68,13 +68,13 @@
   // ------------------------------------------------------------ the page
 
   const TABS = [
-    // Each builds on the one before: accounts live in the database, policies use sign-in's roles, email is an add-on.
+    // What the app is first: it needs nothing else. Then each builds on the one before: accounts live in the
+    // database, policies use sign-in's roles, email is an add-on.
+    { id: 'app', label: 'App', icon: 'browser' },
     { id: 'database', label: 'Database', icon: 'database' },
     { id: 'auth', label: 'Sign-in', icon: 'account' },
     { id: 'policies', label: 'Policies', icon: 'shield' },
     { id: 'email', label: 'Email', icon: 'mail' },
-    // What the app is: apart from how it looks (Appearance), and from what it's set up with.
-    { id: 'app', label: 'App', icon: 'browser' },
   ];
 
   function render() {

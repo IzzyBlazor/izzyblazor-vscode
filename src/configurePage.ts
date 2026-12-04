@@ -109,7 +109,7 @@ export const closeConfigure = () => panel?.dispose();
 
 export function initConfigurePage(extensionUri: vscode.Uri) { media = vscode.Uri.joinPath(extensionUri, 'media'); }
 
-export async function showConfigure(project: ProjectInfo, host: ConfigureHost, tab: ConfigTab = 'database') {
+export async function showConfigure(project: ProjectInfo, host: ConfigureHost, tab: ConfigTab = 'app') {
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.configure', 'Configure', vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
