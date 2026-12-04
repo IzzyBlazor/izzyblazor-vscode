@@ -185,3 +185,4 @@ p.sub + .f { margin-top: 16px; }
 /* A warning under the field it's about. */
 .f .fnote { margin: 2px 0 0; display: flex; gap: 6px; align-items: flex-start; font-size: .95em; }
 .f .fnote vscode-icon { flex: none; color: var(--vscode-editorWarning-foreground); }
+.done vscode-progress-ring { width: 16px; height: 16px; }

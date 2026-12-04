@@ -10,6 +10,8 @@ import { pageAccess } from '../../pages';
 import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
 import { status } from '../../sidebar';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { answer, differences, extension, file, izzyRuns, reset, shown, shownMessage, shownText, wait } from './helpers';
 
 const APPLY = /: .*\. Apply\?$/;
@@ -26,7 +28,9 @@ const lastState = () => [...posted].reverse().find((m) => (m as { type: string }
 /** Waits until fn gives something. */
 async function until<T>(fn: () => T | undefined | Promise<T | undefined>, ms = 30_000): Promise<T> {
   const end = Date.now() + ms;
-  for (;;) { const v = await fn(); if (v) { return v; } if (Date.now() > end) { throw new Error('Timed out waiting.'); } await wait(100); }
+  for (;;) { const v = await fn(); if (v) { return v; } if (Date.now() > end) { throw new Error(`Timed out waiting. Posted: ${posted.map((m) => (m as { type: string }).type).join(', ')}
+Shown:
+${shownText()}`); } await wait(100); }
 }
 const label = (t: vscode.TreeItem) => (typeof t.label === 'string' ? t.label : t.label?.label ?? '');
 const byLabel = (rows: Row[], name: string) => rows.find((r) => label(r.tree) === name)!;
@@ -187,8 +191,37 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('App in the page: pictures alone are written on Apply with no review, then undone', async () => {
+    posted.length = 0;
+    await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
+    await until(() => lastState());
+    const logo = path.join(os.tmpdir(), 'izzy-test-logo.svg');
+    fs.writeFileSync(logo, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>');
+    posted.length = 0;
+    await fromPage({ type: 'image', values: { Icons: ['wwwroot/favicon.png', logo] }, what: 'Added izzy-test-logo.svg' });
+    assert.ok(!posted.some((m) => (m as { type: string }).type === 'review'), 'No review for a picture.');
+    const d = posted.find((m) => (m as { type: string }).type === 'imageDone') as { what?: string } | undefined;
+    assert.strictEqual(d?.what, 'Added izzy-test-logo.svg');
+    assert.ok(izzyRuns.some((a) => a[0] === 'app' && a[1] === 'set' && a.includes('--expect')), 'Written with --expect.');
+    assert.ok(fs.existsSync(file('wwwroot/icon.svg')), 'izzy copies the picture into wwwroot (as icon.svg).');
+    await fromPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+    fs.rmSync(logo, { force: true });
+    closeConfigure();
+  });
+
   test('Change Them to AppTitle: reviewed in the page, only the tag names change, then undone', async () => {
-    const denied = 'Components/Account/Pages/AccessDenied.razor';
+    // The app's .razor files on disk (open documents may be stale after reset()).
+    const razors = (dir = file('')): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (/^(bin|obj|node_modules|wwwroot)$/.test(e.name) ? [] : razors(path.join(dir, e.name))) : e.name.endsWith('.razor') ? [path.join(dir, e.name)] : []);
+    const read = () => new Map(razors().map((f) => [f, fs.readFileSync(f, 'utf8')]));
+    // An app already on <AppTitle> (Israel's SuperCRM since Dec 4) gets three pages back on <PageTitle>.
+    if (![...read().values()].some((t) => /<PageTitle\b/.test(t))) {
+      for (const [f, t] of [...read()].filter(([, t]) => /<AppTitle\b/.test(t)).slice(0, 3)) { fs.writeFileSync(f, t.replace(/<(\/?)AppTitle\b/g, '<$1PageTitle')); }
+    }
+    const before = read();
+    const using = [...before].filter(([, t]) => /<PageTitle\b/.test(t)).map(([f]) => f);
+    posted.length = 0;
     await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
     await until(() => lastState());
     const review = async () => {
@@ -197,22 +230,23 @@ suite('Configure', () => {
       const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined);
       return { r, done };
     };
-    // Every page, one line each; Discard writes nothing.
+    const same = (msg: string) => { const now = read(); for (const [f, t] of before) { assert.strictEqual(now.get(f), t, `${msg} (${f})`); } };
+    // Every page on <PageTitle>, one line each; Discard writes nothing.
     let { r, done } = await review();
-    assert.strictEqual(r.files.length, 52);
+    assert.strictEqual(r.files.length, using.length);
     assert.ok(r.files.every((f) => f.kind === 'changed' && f.added === 1 && f.removed === 1), JSON.stringify(r.files.slice(0, 3)));
     await fromPage({ type: 'decide', apply: false });
     await done;
-    assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
-    // Apply: the title kept, the tag changed; Undo puts every page back.
+    same('Discard writes nothing');
+    // Apply: only the tag names change, the titles kept; Undo puts every page back.
     ({ r, done } = await review());
     await fromPage({ type: 'decide', apply: true });
     await done;
     assert.ok(posted.some((m) => (m as { type: string }).type === 'applied'));
-    assert.match(fs.readFileSync(file(denied), 'utf8'), /<AppTitle>Access denied<\/AppTitle>/);
-    assert.strictEqual(differences().length, 52);
+    const now = read();
+    for (const [f, t] of before) { assert.strictEqual(now.get(f), t.replace(/<(\/?)PageTitle\b/g, '<$1AppTitle'), f); }
     await fromPage({ type: 'undo' });
-    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+    same('Undo should leave the pages as they were');
     closeConfigure();
   });
 

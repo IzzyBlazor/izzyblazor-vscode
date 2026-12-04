@@ -1245,6 +1245,11 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
       if (result === 'applied') { izzy.forget(); changed(); }
       return result === 'applied';
     },
+    write: async (p, args, label) => {
+      const result = await dryRunAndReview(args, p, label, { direct: true, build: false });
+      if (result === 'applied') { izzy.forget(); changed(); }
+      return result === 'applied';
+    },
     check: async (p, id) => {
       try { return { check: (await izzy.json<{ check?: ConfigCheck }>([id, 'check', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath })).check }; } catch (e) { return checkFrom(e); }
     },

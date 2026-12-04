@@ -40,6 +40,13 @@
   /** The Sign-in status line's Why? open. */
   let proxyWhy = false;
   const keep = () => host.setState({ tab, policy, way });
+  /** The App tab's pictures: when they're all that changed, Apply writes them at once (a review of a picture shows nothing). */
+  const IMAGES = ['Icons', 'SocialImage'];
+  let imageBusy = false;
+  function saveImage(values, what) {
+    imageBusy = true; delete applied.app; render();
+    host.postMessage({ type: 'image', values, what });
+  }
 
   window.addEventListener('message', (e) => {
     const m = e.data;
@@ -52,6 +59,7 @@
       case 'reviewEnd': delete reviewing[m.tab]; render(); break;
       case 'applied': delete reviewing[m.tab]; applied[m.tab] = m.what; edits[ekey(m.tab)] = {}; preset = null; useString = false; newPolicy = null; render(); break;
       case 'checking': checking[m.tab] = true; render(); break;
+      case 'imageDone': imageBusy = false; if (m.what) { for (const f of m.fields) { delete E(m.tab)[f]; } applied[m.tab] = m.what; } render(); break;
       case 'select': policy = m.name; keep(); render(); break;
       case 'rolesResult': roles.busy = false; roles.result = m; if (m.done) { roles.email = ''; roles.picked = []; roles.more = ''; roles.confirm = false; } render(); break;
       case 'browsed': {
@@ -93,7 +101,7 @@
     const r = reviewing[tab];
     if (r === 'preparing') { return `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>izzy is working out the changes…</span></div>`; }
     if (r) { return reviewHtml(r); }
-    const done = applied[tab] ? doneHtml(tab) : '';
+    const done = tab === 'app' && imageBusy ? `<div class="done" role="status"><vscode-progress-ring></vscode-progress-ring><span class="t">Saving…</span></div>` : applied[tab] ? doneHtml(tab) : '';
     if (tab === 'email') { return done + emailHtml(); }
     if (tab === 'database') { return done + databaseHtml(); }
     if (tab === 'auth') { return done + authHtml(); }
@@ -190,9 +198,12 @@
     return out;
   }
 
-  function barHtml(t, what, ready) {
+  /** `now`: Apply and Cancel, written without a review (the App tab's pictures). */
+  function barHtml(t, what, ready, now = false) {
+    const buttons = now ? btn('applyNow', 'Apply') + btn('revert', 'Cancel', true)
+      : btn('review', 'Review Changes', false, ready ? '' : 'disabled') + (Object.keys(E(t)).length ? btn('revert', 'Undo Edits', true) : '');
     return `<div class="bar" id="bar">
-      <div class="line"><span class="what">${what}</span>${btn('review', 'Review Changes', false, ready ? '' : 'disabled')}${Object.keys(E(t)).length ? btn('revert', 'Undo Edits', true) : ''}</div>
+      <div class="line"><span class="what">${what}</span>${buttons}</div>
       <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands[t] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
@@ -699,7 +710,14 @@
   function appBar() {
     const p = view.app.settings.properties;
     const ch = changes('app', p, APP);
-    return ch.length ? barHtml('app', `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.`, true) : '';
+    return ch.length ? barHtml('app', `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.`, true, imagesOnly()) : '';
+  }
+
+  /** Only the pictures changed on the App tab. */
+  function imagesOnly() {
+    const p = view.app.settings.properties;
+    const mod = Object.keys(p).filter((n) => modified('app', n, p[n]));
+    return mod.length > 0 && mod.every((n) => IMAGES.includes(n));
   }
 
   /** The tabs whose settings are edited in the page: what izzy is sent, and the bar under them. */
@@ -742,6 +760,20 @@
 
   function wireBar() {
     $('review')?.addEventListener('click', () => host.postMessage(formMsg('review')));
+    $('applyNow')?.addEventListener('click', () => {
+      const p = view.app.settings.properties;
+      const was = (n) => p[n].type === 'array' ? (p[n].default || []) : [p[n].default].filter(Boolean);
+      const now = (n) => p[n].type === 'array' ? shownList('app', n, p[n]) : [shownValue('app', n, p[n])].filter(Boolean);
+      const name = (v) => String(v).split(/[\\/]/).pop();
+      const said = [];
+      for (const n of IMAGES.filter((n) => modified('app', n, p[n]))) {
+        const added = now(n).filter((v) => !was(n).includes(v)), gone = was(n).filter((v) => !now(n).includes(v));
+        if (added.length) { said.push(`added ${added.length === 1 ? name(added[0]) : `${added.length} pictures`}`); }
+        if (gone.length) { said.push(`took out ${gone.length === 1 ? name(gone[0]) : `${gone.length} pictures`}`); }
+      }
+      const what = said.join(' and ') || 'saved the pictures';
+      saveImage(formValues('app'), what.charAt(0).toUpperCase() + what.slice(1));
+    });
     $('revert')?.addEventListener('click', () => { edits[ekey(tab)] = {}; if (tab === 'email') { preset = null; } else { useString = false; } render(); });
     $('copy')?.addEventListener('click', () => host.postMessage(formMsg('copy')));
   }

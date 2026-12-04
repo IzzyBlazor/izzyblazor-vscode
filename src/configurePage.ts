@@ -63,6 +63,8 @@ export type PageMessage =
   | { type: 'browse'; tab: ConfigId; field: string; value?: string; accept?: string[]; many?: boolean }
   /** The App tab's pages on <PageTitle>, changed to <AppTitle> by the extension (Israel, Dec 4: no izzy command yet). */
   | { type: 'appTitles' }
+  /** The App tab's pictures (site icons, link preview image): written at once, with Undo, no review (Israel: you either apply or not). `what` is the page's sentence for it. */
+  | { type: 'image'; values: Record<string, unknown>; what: string }
   /** Shows a file or folder of the app in the IDE's file tree. */
   | { type: 'reveal'; path: string }
   /** Copies a command that isn't izzy's (dotnet ef database update). */
@@ -85,6 +87,8 @@ export interface ConfigureHost {
   args: (project: ProjectInfo, id: ConfigId, state: ConfigState, values: Record<string, unknown>, way?: string) => { args: string[]; input?: string; hide: string[]; label?: string };
   /** Preview, review in the page, apply. True when applied. */
   change: (project: ProjectInfo, args: string[], label: string, input: string | undefined, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  /** Preview and write at once, with Undo Last Change; true when written. */
+  write: (project: ProjectInfo, args: string[], label: string) => Promise<boolean>;
   check: (project: ProjectInfo, id: 'email' | 'database') => Promise<{ check?: ConfigCheck; error?: string }>;
   undo: () => Promise<void>;
   build: (project: ProjectInfo) => Promise<void>;
@@ -264,6 +268,15 @@ async function onMessage(m: PageMessage) {
       return;
     }
     case 'appTitles': if (!c.review) { await appTitles(c); } return;
+    case 'image': {
+      const s = state('app');
+      if (!s || c.review) { return; }
+      const a = c.host.args(c.project, 'app', s, m.values);
+      const ok = await c.host.write(c.project, a.args, LABELS.app).catch(() => false);
+      post({ type: 'imageDone', tab: 'app', what: ok ? m.what : undefined, fields: Object.keys(m.values) });
+      await load();
+      return;
+    }
     case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
     case 'copyText': await copyText(m.text); return;
     case 'fix': {
