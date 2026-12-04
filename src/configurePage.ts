@@ -59,7 +59,10 @@ export type PageMessage =
   | { type: 'link'; url: string }
   /** A path field's Browse: the IDE's file picker, the answer relative to the app's folder. */
   /** `accept`: the file types it takes (`.png`). */
-  | { type: 'browse'; tab: ConfigId; field: string; value?: string; accept?: string[] }
+  /** `many`: a list's Browse (the site icons) takes several files at once. */
+  | { type: 'browse'; tab: ConfigId; field: string; value?: string; accept?: string[]; many?: boolean }
+  /** The App tab's pages on <PageTitle>, changed to <AppTitle> by the extension (Israel, Dec 4: no izzy command yet). */
+  | { type: 'appTitles' }
   /** Shows a file or folder of the app in the IDE's file tree. */
   | { type: 'reveal'; path: string }
   /** Copies a command that isn't izzy's (dotnet ef database update). */
@@ -249,16 +252,18 @@ async function onMessage(m: PageMessage) {
       const root = c.project.root;
       const start = m.value ? vscode.Uri.joinPath(root, ...m.value.split('/').slice(0, -1)) : root;
       const types = (m.accept ?? []).map((x) => x.replace(/^\./, ''));
-      const picked = await vscode.window.showOpenDialog({ defaultUri: start, canSelectMany: false, openLabel: 'Use This File',
+      const picked = await vscode.window.showOpenDialog({ defaultUri: start, canSelectMany: !!m.many, openLabel: m.many ? 'Add' : 'Use This File',
         ...(types.length ? { filters: { [types.map((x) => x.toUpperCase()).join(', ')]: types } } : {}) });
-      if (!picked?.[0]) { return; }
-      const rel = path.relative(root.fsPath, picked[0].fsPath).split(path.sep).join('/');
-      const value = rel.startsWith('..') ? picked[0].fsPath : rel;
-      // A picture is shown before it's in the app.
-      const image = types.length ? await imageData(picked[0]) : undefined;
-      post({ type: 'browsed', tab: m.tab, field: m.field, value, image });
+      if (!picked?.length) { return; }
+      // Each relative to the app when it's inside it; a picture shown before it's in the app.
+      const files = await Promise.all(picked.map(async (u) => {
+        const rel = path.relative(root.fsPath, u.fsPath).split(path.sep).join('/');
+        return { value: rel.startsWith('..') ? u.fsPath : rel, image: types.length ? await imageData(u) : undefined };
+      }));
+      post({ type: 'browsed', tab: m.tab, field: m.field, value: files[0].value, image: files[0].image, files });
       return;
     }
+    case 'appTitles': await appTitles(c.project); return;
     case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
     case 'copyText': await copyText(m.text); return;
     case 'fix': {
@@ -275,6 +280,39 @@ async function onMessage(m: PageMessage) {
 }
 
 const LABELS: Record<ConfigId, string> = { email: 'the email settings', database: 'the database settings', auth: 'sign-in', app: 'the app’s settings' };
+
+/**
+ * The app's pages from <PageTitle> to <AppTitle>, so their titles end with the app's name: only the tag names change,
+ * the title inside stays. An exception to "izzy is the only source of changes" (Israel, Dec 4), until izzy has a
+ * command (hand-off 50). Shown in VS Code's Refactor Preview, where each file can be left out; saved once applied.
+ */
+export async function appTitles(project: Pick<ProjectInfo, 'root'>, { confirm = true } = {}) {
+  const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.razor'), '**/{bin,obj,node_modules,wwwroot}/**');
+  const edit = new vscode.WorkspaceEdit();
+  // Saved afterwards; ones with unsaved edits of the person's stay unsaved.
+  const docs: vscode.TextDocument[] = [], open: vscode.TextDocument[] = [];
+  // `confirm: false` (the tests): applied without the Refactor Preview.
+  const meta = { label: 'Use AppTitle', description: 'The title ends with the app’s name', needsConfirmation: confirm };
+  for (const uri of found) {
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const text = doc.getText();
+    let any = false;
+    for (const m of text.matchAll(/<(\/?)PageTitle\b/g)) {
+      const at = m.index! + 1 + m[1].length;
+      edit.replace(uri, new vscode.Range(doc.positionAt(at), doc.positionAt(at + 'PageTitle'.length)), 'AppTitle', meta);
+      any = true;
+    }
+    if (any && !doc.isDirty) { docs.push(doc); } else if (any) { open.push(doc); }
+  }
+  if (!docs.length && !open.length) { void vscode.window.showInformationMessage('No page uses <PageTitle> any more.'); return; }
+  if (!(await vscode.workspace.applyEdit(edit, { isRefactoring: true }))) { return; }
+  await Promise.all(docs.map((d) => (d.isDirty ? d.save() : undefined)));
+  // Files left out in the preview still say <PageTitle>.
+  const saved = await Promise.all(docs.map(async (d) => Buffer.from(await vscode.workspace.fs.readFile(d.uri)).toString('utf8')));
+  const n = [...saved, ...open.map((d) => d.getText())].filter((t) => !/<\/?PageTitle\b/.test(t)).length;
+  if (!n) { return; }
+  void vscode.window.showInformationMessage(`Changed ${n} ${n === 1 ? 'page' : 'pages'} to <AppTitle>.${open.length ? ` ${open.length} with unsaved edits ${open.length === 1 ? 'is' : 'are'} left unsaved.` : ''}`);
+}
 
 const IMAGE_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 /** A picture as a data: address (the page is shared with other IDEs, so no webview addresses), or none past 4 MB. */

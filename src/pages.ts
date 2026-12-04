@@ -96,25 +96,69 @@ export function pageFile(file: string, appRoot: string): string {
   return rel.replace(/^(Components\/)?Pages\//, '').replace(/^Components\//, '');
 }
 
-const AUTHORIZE = /@attribute\s*\[\s*(?:Microsoft\.AspNetCore\.Authorization\.)?Authorize\b/;
 const ANONYMOUS = /@attribute\s*\[\s*(?:Microsoft\.AspNetCore\.Authorization\.)?AllowAnonymous\b/;
 
 /**
- * Whether a page needs sign-in: [Authorize] on the page, or in an _Imports.razor in its folder or one above it
- * inside the app (as Identity's Account/Manage pages have), unless the page says [AllowAnonymous].
- * `read` is the file's text ('' when it can't be read); `imports` caches each folder's answer.
+ * Who may open a page: everyone, anyone signed in, the people a policy lets in, or some roles. `from` is the
+ * _Imports.razor it comes from (its full path) when it isn't the page's own `[Authorize]`.
  */
-export function needsSignIn(file: string, text: string, appRoot: string, imports = new Map<string, boolean>(), read = readOrEmpty): boolean {
-  if (ANONYMOUS.test(text)) { return false; }
-  if (AUTHORIZE.test(text)) { return true; }
+export type PageAccess =
+  | { kind: 'everyone' }
+  | { kind: 'authenticated'; from?: string }
+  | { kind: 'policy'; policy: string; from?: string }
+  | { kind: 'roles'; roles: string[]; from?: string };
+
+/** The access an `@attribute [Authorize…]` line gives, or none when the text has no such line. */
+function authorizeIn(text: string): PageAccess | undefined {
+  const m = /@attribute\s*\[\s*(?:Microsoft\.AspNetCore\.Authorization\.)?Authorize\b\s*(\(([^\]]*)\))?/.exec(text);
+  if (!m) { return undefined; }
+  const args = m[2] ?? '';
+  const policy = /Policy\s*=\s*(?:"([^"]+)"|(?:[\w.]+\.)?(\w+))/.exec(args);
+  if (policy) { return { kind: 'policy', policy: policy[1] ?? policy[2] }; }
+  const roles = /Roles\s*=\s*"([^"]*)"/.exec(args);
+  if (roles) { return { kind: 'roles', roles: roles[1].split(',').map((r) => r.trim()).filter(Boolean) }; }
+  // [Authorize("Name")]: a policy by its name.
+  const named = /^\s*"([^"]+)"\s*$/.exec(args);
+  if (named) { return { kind: 'policy', policy: named[1] }; }
+  return { kind: 'authenticated' };
+}
+
+/**
+ * Who may open a page: its own [Authorize…] or [AllowAnonymous], else an _Imports.razor's [Authorize…] in its folder
+ * or one above it inside the app (as Identity's Account/Manage pages have), else everyone. The extension's reading
+ * until izzy says (hand-off 49). `read` is a file's text ('' when it can't be read); `imports` caches each folder's.
+ */
+export function pageAccess(file: string, text: string, appRoot: string, imports = new Map<string, PageAccess | null>(), read = readOrEmpty): PageAccess {
+  if (ANONYMOUS.test(text)) { return { kind: 'everyone' }; }
+  const own = authorizeIn(text);
+  if (own) { return own; }
   const root = path.resolve(appRoot);
   for (let dir = path.dirname(path.resolve(file)); dir.startsWith(root); dir = path.dirname(dir)) {
     let hit = imports.get(dir);
-    if (hit === undefined) { hit = AUTHORIZE.test(read(path.join(dir, '_Imports.razor'))); imports.set(dir, hit); }
-    if (hit) { return true; }
+    if (hit === undefined) {
+      const at = path.join(dir, '_Imports.razor');
+      const found = authorizeIn(read(at));
+      const inherited: PageAccess | null = found && found.kind !== 'everyone' ? { ...found, from: at } : null;
+      imports.set(dir, inherited);
+      hit = inherited;
+    }
+    if (hit) { return hit; }
     if (dir === root || path.dirname(dir) === dir) { break; }
   }
-  return false;
+  return { kind: 'everyone' };
+}
+
+/** Whether a page needs sign-in (anything but everyone). */
+export function needsSignIn(file: string, text: string, appRoot: string, imports = new Map<string, PageAccess | null>(), read = readOrEmpty): boolean {
+  return pageAccess(file, text, appRoot, imports, read).kind !== 'everyone';
+}
+
+/** Who may open it, in words: "Everyone", "Anyone signed in", "ViewRecords (a policy)", "Admin or Manager". */
+export function accessText(a: PageAccess): string {
+  if (a.kind === 'everyone') { return 'Everyone'; }
+  if (a.kind === 'authenticated') { return 'Anyone signed in'; }
+  if (a.kind === 'policy') { return `People the ${a.policy} policy lets in`; }
+  return a.roles.length < 2 ? `People with the ${a.roles.join('')} role` : `People with the roles ${a.roles.slice(0, -1).join(', ')} or ${a.roles[a.roles.length - 1]}`;
 }
 
 function readOrEmpty(file: string): string {

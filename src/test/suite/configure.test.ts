@@ -6,7 +6,8 @@ import * as vscode from 'vscode';
 import { tierLabel } from '../../catalog';
 import { itemCommand } from '../../cli';
 import { policyArgs } from '../../configure';
-import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
+import { pageAccess } from '../../pages';
+import { appTitles, closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
 import { status } from '../../sidebar';
 import * as fs from 'node:fs';
 import { answer, differences, extension, file, izzyRuns, reset, shown, shownMessage, shownText, wait } from './helpers';
@@ -186,6 +187,17 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('Change Them to AppTitle: only the tag names change, in every page, saved', async () => {
+    const denied = 'Components/Account/Pages/AccessDenied.razor';
+    assert.match(fs.readFileSync(file(denied), 'utf8'), /<PageTitle>Access denied<\/PageTitle>/);
+    await appTitles({ root: vscode.Uri.file(file('')) }, { confirm: false });
+    assert.match(fs.readFileSync(file(denied), 'utf8'), /<AppTitle>Access denied<\/AppTitle>/, 'Saved, the title kept.');
+    const changed = differences();
+    assert.strictEqual(changed.length, 52, changed.join(', '));
+    assert.ok(changed.every((d) => /^changed .*\.razor$/.test(d)), changed.join(', '));
+    await shownMessage(/^Changed 52 pages to <AppTitle>\.$/);
+  });
+
   test('Database in the page: only what changed is sent, reviewed beside it', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     const st = await until(() => lastState());
@@ -323,6 +335,38 @@ suite('Configure', () => {
     await shownMessage(UNDID);
     assert.ok(applied.includes('changed Security/Policies.cs'), `The policy should be added. Differences: ${applied.join(', ')}`);
     assert.ok(izzyRuns.some((a) => a[0] === 'policy' && a[1] === 'add' && a.includes('--expect')));
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+
+  test('Who May Open It: the page’s access read, changed with izzy set --access, then undone', async () => {
+    const tasks = file('Components/Pages/Activities/Tasks.razor');
+    const manage = file('Components/Account/Pages/Manage/ChangePassword.razor');
+    const root = file('');
+    // The extension's reading (hand-off 49): the page's own [Authorize…], else its folder's _Imports.razor.
+    assert.deepStrictEqual(pageAccess(tasks, fs.readFileSync(tasks, 'utf8'), root), { kind: 'policy', policy: 'ViewRecords' });
+    const inherited = pageAccess(manage, fs.readFileSync(manage, 'utf8'), root);
+    assert.strictEqual(inherited.kind, 'authenticated');
+    assert.match((inherited as { from?: string }).from ?? '', /Manage[\\/]_Imports\.razor$/);
+    assert.deepStrictEqual(pageAccess(tasks, '@page "/x"\n@attribute [AllowAnonymous]', root), { kind: 'everyone' });
+    assert.deepStrictEqual(pageAccess(tasks, '@page "/x"\n@attribute [Authorize(Roles = "Admin, Manager")]', root), { kind: 'roles', roles: ['Admin', 'Manager'] });
+
+    // Picking what it has now runs nothing.
+    izzyRuns.length = 0;
+    await vscode.commands.executeCommand('izzy.pageAccess', { uri: vscode.Uri.file(tasks), access: 'ViewRecords' });
+    assert.ok(!izzyRuns.some((a) => a[0] === 'set'), 'Nothing to change.');
+    // Everyone under the folder's [Authorize]: said why, not sent to izzy (which would change nothing).
+    await vscode.commands.executeCommand('izzy.pageAccess', { uri: vscode.Uri.file(manage), access: 'Everyone' });
+    await shownMessage(/^Every page in .*Manage needs sign-in/);
+    assert.ok(!izzyRuns.some((a) => a[0] === 'set'), 'Not sent to izzy.');
+
+    // A policy: the page and its nav link, reviewed, written with --expect, undone.
+    let applied: string[] = [];
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.pageAccess', { uri: vscode.Uri.file(tasks), access: 'EditRecords' });
+    assert.ok(izzyRuns.some((a) => bare(a).slice(0, 4).join(' ') === 'set Components/Pages/Activities/Tasks.razor --access EditRecords' && a.includes('--dry-run')), izzyRuns.map((a) => a.join(' ')).join(' | '));
+    await shownMessage(UNDID);
+    assert.ok(applied.includes('changed Components/Pages/Activities/Tasks.razor'), applied.join(', '));
+    assert.ok(izzyRuns.some((a) => a[0] === 'set' && a.includes('--expect')));
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
   });
 

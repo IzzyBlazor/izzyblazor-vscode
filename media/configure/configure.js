@@ -55,10 +55,11 @@
       case 'select': policy = m.name; keep(); render(); break;
       case 'rolesResult': roles.busy = false; roles.result = m; if (m.done) { roles.email = ''; roles.picked = []; roles.more = ''; roles.confirm = false; } render(); break;
       case 'browsed': {
-        if (m.image) { pics[m.value] = m.image; }
+        const files = m.files || [{ value: m.value, image: m.image }];
+        for (const f of files) { if (f.image) { pics[f.value] = f.image; } }
         // A list (the site icons): the file is added to it.
         const s = view?.[m.tab]?.settings?.properties?.[m.field];
-        if (s?.type === 'array') { const list = shownList(m.tab, m.field, s); if (!list.includes(m.value)) { E(m.tab)[m.field] = [...list, m.value]; } } else { E(m.tab)[m.field] = m.value; }
+        if (s?.type === 'array') { const list = shownList(m.tab, m.field, s); E(m.tab)[m.field] = [...list, ...files.map((f) => f.value).filter((v) => !list.includes(v))]; } else { E(m.tab)[m.field] = m.value; }
         if (tab === m.tab) { render(); askCommand(); }
         break;
       }
@@ -643,7 +644,7 @@
       let m;
       if (/AppName/.test(w) || /no description/.test(w)) { continue; }
       if ((m = /^(.+?):(\d+)'s AppBrand says "(.+?)"/.exec(w))) { (brands[m[1]] ??= []).push({ line: m[2], says: m[3] }); continue; }
-      if ((m = /^(\d+) pages? uses? <PageTitle>/.exec(w))) { add('NameInTitle', `${plural(Number(m[1]), 'page sets its', 'pages set their')} own title with &lt;PageTitle&gt;, which leaves the name off.`); continue; }
+      if ((m = /^(\d+) pages? uses? <PageTitle>/.exec(w))) { add('NameInTitle', `${plural(Number(m[1]), 'page sets its', 'pages set their')} own title with &lt;PageTitle&gt;, which leaves the name off. <button class="link" id="appTitles">Change Them to AppTitle…</button>`); continue; }
       if (/180px PNG/.test(w)) { sizes.push('180 px for an iPhone’s home screen'); continue; }
       if (/192 and 512px PNG/.test(w)) { sizes.push('192 and 512 px for Android and installed apps'); continue; }
       if ((m = /og:image is (\S+?),/.exec(w))) { add('SocialImage', `In production, link previews need the whole address (https://your-site${esc(m[1])}). izzy can only write the path.`); continue; }
@@ -672,7 +673,7 @@
     const f = (n, extra = {}) => (p[n] ? field('app', n, p[n], { ...APP[n], note: notes.html[n], ...extra }) : '');
     const shownName = shownValue('app', 'Name', p.Name) || view.name;
     const left = `<section><h2>Name and description</h2>
-      ${f('Name', { placeholder: view.name })}${f('NameInTitle')}${f('ShortName', { placeholder: shownName.slice(0, 12) })}${f('Description')}${f('Language')}
+      ${f('Name', { placeholder: view.name, note: '' })}${f('NameInTitle', { note: (notes.html.Name || '') + (notes.html.NameInTitle || '') })}${f('ShortName', { placeholder: shownName.slice(0, 12) })}${f('Description')}${f('Language')}
       <h3>Publishing</h3><p class="help dim" style="margin:0 0 4px 12px">Kept in the project file.</p>
       <div class="grid2">${f('Author')}${f('Company')}${f('Copyright')}${f('License')}${f('Repository')}${f('Version')}</div></section>`;
 
@@ -682,7 +683,7 @@
       <vscode-icon name="trash" action-icon data-unicon="${i}" label="Take out ${esc(x)}" title="Take it out"></vscode-icon></li>`).join('');
     const iconsField = `<div class="f ${modified('app', 'Icons', p.Icons) ? 'mod' : ''}" data-field="Icons"><div class="lab"><vscode-label>Site icons</vscode-label></div>
       ${icons.length ? `<ul class="icons">${iconRows}</ul>` : '<p class="dim" style="margin:0">None: the browser shows its own.</p>'}
-      <div><vscode-button secondary data-browse="Icons">Add Icon…</vscode-button></div>
+      <div><vscode-button secondary data-browse="Icons">Add Icons…</vscode-button></div>
       <p class="help">SVG, PNG or ICO, copied into wwwroot. izzy doesn’t resize them: add each size you have.</p>${notes.html.Icons || ''}</div>`;
     const social = shownValue('app', 'SocialImage', p.SocialImage);
     const socialField = `<div class="f ${modified('app', 'SocialImage', p.SocialImage) ? 'mod' : ''}" data-field="SocialImage"><div class="lab"><vscode-label>Link preview image</vscode-label></div>
@@ -809,8 +810,9 @@
       const s = view[tab].settings.properties[b.dataset.browse];
       const accept = s['x-accept'] || s.items?.['x-accept'];
       const value = s.type === 'array' ? shownList(tab, b.dataset.browse, s).slice(-1)[0] : shownValue(tab, b.dataset.browse, s);
-      b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value, ...(accept ? { accept } : {}) }));
+      b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value, ...(accept ? { accept } : {}), ...(s.type === 'array' ? { many: true } : {}) }));
     }
+    $('appTitles')?.addEventListener('click', () => host.postMessage({ type: 'appTitles' }));
     // The App tab: a site icon taken out of the list, the link preview image taken out.
     for (const b of document.querySelectorAll('[data-unicon]')) {
       b.addEventListener('click', () => {

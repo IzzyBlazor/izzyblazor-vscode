@@ -5,7 +5,8 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, AuthState, authForm, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles } from './configure';
+import { appArgs, AppState, AuthState, authForm, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
+import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
@@ -323,6 +324,7 @@ export async function activate(context: vscode.ExtensionContext) {
     const project = arg.project ?? await pickProject({ requireIzzy: true });
     return project && addPolicy(project, arg.values);
   });
+  cmd('izzy.pageAccess', (arg?: PageAccessArg) => pageAccessCommand(arg));
   cmd('izzy.giveRoles', (node?: { command?: vscode.Command } | GiveRoles) => {
     const arg = (node && 'command' in node ? node.command?.arguments?.[0] : node) as GiveRoles | undefined;
     return giveRoles(arg);
@@ -1259,6 +1261,65 @@ async function addPolicy(project: ProjectInfo, values: Record<string, unknown>, 
   const result = await dryRunAndReview([...policyArgs(values), '--project', project.csproj.fsPath], project, `the ${String(values.Name)} policy`, { page, build: !page });
   if (result === 'applied') { izzy.forget(); changed(); }
   return result === 'applied';
+}
+
+/** Who May Open It…'s argument: a Site Map row, a page's file, and (the tests) the answer, which skips the pick. */
+type PageAccessArg = { route?: { uri: vscode.Uri } } | vscode.Uri | { uri: vscode.Uri; access?: string } | undefined;
+
+/**
+ * Who may open a page: Everyone, Anyone signed in or one of the app's policies, as `izzy set <file> --access`, reviewed
+ * like any change. The current one is read by the extension (`pageAccess`, hand-off 49) and marked in the pick. Under a
+ * folder's [Authorize] (an _Imports.razor), Everyone is listed with why it can't be picked: izzy changes nothing there.
+ */
+async function pageAccessCommand(arg: PageAccessArg) {
+  const uri = arg instanceof vscode.Uri ? arg : arg && 'route' in arg && arg.route ? arg.route.uri : arg && 'uri' in arg ? arg.uri : vscode.window.activeTextEditor?.document.uri;
+  const answer = arg && !(arg instanceof vscode.Uri) && 'access' in arg ? arg.access : undefined;
+  if (!uri || !uri.fsPath.endsWith('.razor')) { void vscode.window.showInformationMessage('Open a page (a .razor file with an @page line) to choose who may open it.'); return; }
+  const project = await pickProject({ requireIzzy: true, uri });
+  if (!project) { return; }
+  const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
+  const name = path.basename(uri.fsPath, '.razor');
+  if (!/^\s*@page\s/m.test(text)) { void vscode.window.showInformationMessage(`${name} has no @page line: only a page has an address to keep people from.`); return; }
+  const current = pageAccess(uri.fsPath, text, project.root.fsPath);
+  let auth: AuthState;
+  try { auth = await busy(readConfig(project, 'auth')) as AuthState; } catch (e) { await handleCliError(account, e); return; }
+  if (!auth.providers.length) {
+    const go = await vscode.window.showInformationMessage('Your app has no sign-in yet, so everyone can open every page. Set up sign-in first.', 'Set Up Sign-in…');
+    if (go) { await configurePage('auth', project); }
+    return;
+  }
+  const inherited = current.kind !== 'everyone' && current.from ? current.from : undefined;
+  const folder = inherited ? vscode.workspace.asRelativePath(path.dirname(inherited)) : '';
+  const now = (v: string) => (current.kind === 'everyone' ? v === 'Everyone' : current.kind === 'authenticated' ? v === 'Authenticated' : current.kind === 'policy' && current.policy === v);
+  type Pick = vscode.QuickPickItem & { value?: string; why?: string; newPolicy?: boolean };
+  const mark = (v: string, d: string) => (now(v) ? `Now · ${d}` : d);
+  const picks: Pick[] = [
+    inherited
+      ? { label: 'Everyone', description: 'Not for this page now', detail: `Every page in ${folder} needs sign-in (its _Imports.razor), and izzy can’t open one of them to everyone yet.`, why: 'folder' }
+      : { label: 'Everyone', value: 'Everyone', description: mark('Everyone', 'Signed in or not') },
+    { label: 'Anyone signed in', value: 'Authenticated', description: mark('Authenticated', 'Any account') },
+    { label: 'Policies', kind: vscode.QuickPickItemKind.Separator },
+    ...(auth.policies ?? []).map((p): Pick => ({ label: p.name, value: p.name, description: mark(p.name, policyRule(p)), detail: p.summary ?? undefined })),
+    { label: '', kind: vscode.QuickPickItemKind.Separator },
+    { label: '$(add) New Policy…', description: 'Who gets in by role, claim or sign-in', newPolicy: true },
+  ];
+  let picked: Pick | undefined;
+  if (answer !== undefined) {
+    picked = picks.find((p) => p.value === answer) ?? picks.find((p) => p.label === answer);
+  } else {
+    picked = await vscode.window.showQuickPick(picks, { title: `Who May Open ${pageTitle(uri.fsPath, text)}?`, placeHolder: `Now: ${accessText(current)}`, matchOnDescription: true, ignoreFocusOut: true });
+  }
+  if (!picked) { return; }
+  if (picked.newPolicy) { await configurePage('policies', project); return; }
+  if (picked.why === 'folder') {
+    const open = await vscode.window.showInformationMessage(`Every page in ${folder} needs sign-in: its _Imports.razor says [Authorize]. izzy can’t open one of them to everyone yet.`, 'Open _Imports.razor');
+    if (open) { await vscode.window.showTextDocument(vscode.Uri.file(inherited!)); }
+    return;
+  }
+  if (!picked.value || now(picked.value)) { return; }
+  const file = path.relative(project.root.fsPath, uri.fsPath).split(path.sep).join('/');
+  const result = await dryRunAndReview(['set', file, '--access', picked.value, '--project', project.csproj.fsPath], project, `who may open ${name}`, { build: false });
+  if (result === 'applied') { izzy.forget(); changed(); }
 }
 
 /** Give a User Roles…'s answers, which skip its questions (the tests). */

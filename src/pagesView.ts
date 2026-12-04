@@ -4,11 +4,11 @@
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { findRoutes, matchRoute, Route } from './audit';
-import { folderTitle, needsSignIn, pageFile, PageNode, pageTitle, pageTree, plainAddress, shortAddress } from './pages';
+import { accessText, folderTitle, PageAccess, pageAccess, pageFile, PageNode, pageTitle, pageTree, plainAddress, shortAddress } from './pages';
 import { findProjects, ProjectInfo } from './project';
 
 /** What's known about an app's pages: who may see each one, and its title, by file and line. */
-interface Pages { project: ProjectInfo; routes: Route[]; locked: Set<string>; titles: Map<string, string>; key: string; rows: PageRow[]; byRoute: Map<string, PageRow>; app: PageRow }
+interface Pages { project: ProjectInfo; routes: Route[]; locked: Set<string>; access: Map<string, PageAccess>; titles: Map<string, string>; key: string; rows: PageRow[]; byRoute: Map<string, PageRow>; app: PageRow }
 
 /** A row: an app (with several in the workspace), a folder (an address with no page of its own) or a page. */
 export type PageRow =
@@ -60,16 +60,18 @@ export class PagesProvider implements vscode.TreeDataProvider<PageRow>, vscode.D
 
   private async read(project: ProjectInfo): Promise<Pages> {
     const routes = await findRoutes(project);
-    const imports = new Map<string, boolean>();
-    const locked = new Set<string>(), titles = new Map<string, string>();
+    const imports = new Map<string, PageAccess | null>();
+    const locked = new Set<string>(), titles = new Map<string, string>(), access = new Map<string, PageAccess>();
     for (const r of routes) {
       const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === r.uri.fsPath);
       const text = open ? open.getText() : readText(r.uri.fsPath);
-      if (needsSignIn(r.uri.fsPath, text, project.root.fsPath, imports)) { locked.add(routeKey(r)); }
+      const a = pageAccess(r.uri.fsPath, text, project.root.fsPath, imports);
+      access.set(routeKey(r), a);
+      if (a.kind !== 'everyone') { locked.add(routeKey(r)); }
       titles.set(routeKey(r), pageTitle(r.uri.fsPath, text));
     }
-    const key = routes.map((r) => `${r.template}@${routeKey(r)}${locked.has(routeKey(r)) ? '!' : ''}=${titles.get(routeKey(r))}`).join('|');
-    const pages = { project, routes, locked, titles, key, rows: [], byRoute: new Map() } as unknown as Pages;
+    const key = routes.map((r) => `${r.template}@${routeKey(r)}!${accessText(access.get(routeKey(r))!)}=${titles.get(routeKey(r))}`).join('|');
+    const pages = { project, routes, locked, access, titles, key, rows: [], byRoute: new Map() } as unknown as Pages;
     // A folder for an address with no page of its own, else a row per page there; the first one holds the pages under it.
     const build = (nodes: PageNode<Route>[], parent: PageRow | undefined, at?: string): PageRow[] => nodes.flatMap((node): PageRow[] => {
       if (!node.routes.length) {
@@ -255,8 +257,9 @@ export class PagesProvider implements vscode.TreeDataProvider<PageRow>, vscode.D
     md.appendText(title);
     md.appendMarkdown('**\n\n');
     md.appendText(`${route.template || '/'}\n\n${vscode.workspace.asRelativePath(route.uri)}, line ${route.line + 1}`);
-    if (locked) { md.appendMarkdown('\n\nNeeds sign-in.'); }
-    md.appendMarkdown('\n\nClick to open the file. The preview button shows the page.');
+    const access = row.pages.access.get(routeKey(route)) ?? { kind: 'everyone' };
+    md.appendText(`\n\nWho may open it: ${accessText(access)}${'from' in access && access.from ? ` (set for every page in ${vscode.workspace.asRelativePath(access.from).replace(/\/?_Imports\.razor$/, '/')})` : ''}.`);
+    md.appendMarkdown('\n\nClick to open the file. The preview button shows the page; the shield changes who may open it.');
     t.tooltip = md;
     t.iconPath = new vscode.ThemeIcon(locked ? 'lock' : 'file', new vscode.ThemeColor('icon.foreground'));
     t.contextValue = 'page';
