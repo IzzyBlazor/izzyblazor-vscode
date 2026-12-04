@@ -59,6 +59,12 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .f.mod { border-left-color: var(--vscode-settings-modifiedItemIndicator, var(--vscode-focusBorder)); }
 .f vscode-textfield, .f vscode-single-select { width: 100%; }
 .f .help { margin: 0; color: var(--vscode-descriptionForeground); font-size: .95em; }
+/* The label and its (i), whose text opens under the field */
+.f .lab { display: flex; align-items: center; gap: 2px; min-height: 22px; }
+.f .lab vscode-label { padding-bottom: 0; }
+.f .lab vscode-icon[data-info] { color: var(--vscode-descriptionForeground); }
+.f .lab vscode-icon[aria-expanded="true"] { color: var(--vscode-foreground); }
+.f .help.more { max-width: 560px; }
 .f .bad { margin: 0; color: var(--vscode-errorForeground); }
 .row2 { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 0 12px; max-width: 572px; }
 .row2 .f { max-width: none; }

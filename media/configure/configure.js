@@ -23,6 +23,8 @@
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${plural(Math.round(s / 60), 'minute', 'minutes')} ago` : `${plural(Math.round(s / 3600), 'hour', 'hours')} ago`; };
   const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  /** The fields whose (i) is open, kept while the page is. */
+  const infoOpen = new Set();
   const keep = () => host.setState({ tab, policy });
 
   window.addEventListener('message', (e) => {
@@ -113,7 +115,10 @@
   function field(t, name, s, overlay = {}) {
     const v = shownValue(t, name, s);
     const label = overlay.label || s.title || name;
-    const help = overlay.help ?? s.description ?? '';
+    // Under the field: one short line, only when it changes what you'd type or is about safety. The rest (and izzy's
+    // description when the page has no words of its own) behind the (i) beside the label.
+    const help = overlay.help ?? '';
+    const info = overlay.info ?? (overlay.help === undefined ? s.description ?? '' : '');
     let control;
     if (s.enum) {
       const titles = overlay.titles || s['x-enum-titles'] || [];
@@ -130,8 +135,11 @@
       control = `<vscode-textfield data-f="${esc(name)}" ${s.type === 'integer' ? 'type="number"' : ''} value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textfield>`;
       if (overlay.browse) { control = `<div class="withbtn">${control}<vscode-button secondary data-browse="${esc(name)}">Browse…</vscode-button></div>`; }
     }
-    const lab = s.type === 'boolean' ? '' : `<vscode-label>${esc(label)}</vscode-label>`;
-    return `<div class="f ${modified(t, name, s) ? 'mod' : ''}" data-field="${esc(name)}">${lab}${control}${help ? `<p class="help">${esc(help)}</p>` : ''}</div>`;
+    const key = `${t}.${name}`, open = infoOpen.has(key);
+    const tip = info ? `<vscode-icon name="info" action-icon data-info="${esc(key)}" title="${esc(info)}" label="About ${esc(label)}" aria-expanded="${open}"></vscode-icon>` : '';
+    const lab = s.type === 'boolean' ? (tip ? `<div class="lab">${control}${tip}</div>` : control) : `<div class="lab"><vscode-label>${esc(label)}</vscode-label>${tip}</div>`;
+    const more = info ? `<p class="help more" id="info-${esc(key)}" ${open ? '' : 'hidden'}>${esc(info)}</p>` : '';
+    return `<div class="f ${modified(t, name, s) ? 'mod' : ''}" data-field="${esc(name)}">${lab}${s.type === 'boolean' ? '' : control}${help ? `<p class="help">${esc(help)}</p>` : ''}${more}</div>`;
   }
 
   /** What changed, for the bar: "2 changes: Port and Security." */
@@ -159,13 +167,13 @@
 
   const SECURITY = ['Automatic', 'STARTTLS', 'SSL from the start', 'None (this machine only)'];
   const EMAIL = {
-    Host: { label: 'Server', help: 'The SMTP server, such as smtp.example.com.', placeholder: 'smtp.example.com' },
-    Port: { help: '587 for STARTTLS (most services), 465 for SSL from the start.' },
-    Security: { titles: SECURITY, help: 'Automatic picks SSL on 465 and STARTTLS when the server offers it.' },
-    UserName: { help: 'Empty: no sign-in. API-key services name it (apikey, resend).' },
-    Password: { help: 'Or API key. Goes to user secrets on this machine, never to appsettings.json, never shown.' },
-    From: { label: 'From address', placeholder: 'noreply@example.com', help: 'An address your email service lets you send from.' },
-    FromName: { label: 'From name', help: 'Shown beside the address, such as your app’s name.' },
+    Host: { label: 'Server', placeholder: 'smtp.example.com', help: '', info: 'Your email service’s SMTP server.' },
+    Port: { help: '', info: 'Usually 587. 465 for SSL from the start.' },
+    Security: { titles: SECURITY, help: '', info: 'Automatic uses SSL on port 465, and STARTTLS when the server offers it.' },
+    UserName: { help: 'Leave empty if the server needs no sign-in.', info: 'Services that sign in with an API key use a fixed name: resend for Resend, apikey for SendGrid.' },
+    Password: { help: 'Kept in user secrets on this machine.', info: 'Or the API key. Never written to appsettings.json and never shown.' },
+    From: { label: 'From address', placeholder: 'noreply@example.com', help: '', info: 'An address your email service lets you send from, usually on a domain you verified there.' },
+    FromName: { label: 'From name', help: '', info: 'Shown beside the address in people’s inboxes, such as your app’s name.' },
   };
   // The extension's own list until izzy gives one (hand-off 46).
   const PRESETS = [
@@ -243,16 +251,17 @@
   const PORTS = { sqlserver: '1433', postgres: '5432' };
   const DB = {
     Provider: { label: 'Kind' },
-    File: { help: 'From the app’s folder, such as Data/app.db.', browse: true },
-    Host: { label: 'Server', placeholder: 'localhost', help: 'Its name or address. For SQL Server an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
-    Port: { help: 'Only when it isn’t the usual one.' },
-    Name: { label: 'Database', help: 'Its name on the server.' },
-    Auth: { label: 'Sign-in', help: '', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
-    User: { help: '' },
-    Password: { help: 'Goes to user secrets on this machine, never to appsettings.json, never shown.' },
-    Encrypt: { help: '', unset: 'Yes (the default)', same: 'true', titles: ['Yes', 'Strict (the certificate always checked)', 'No'] },
-    SslMode: { label: 'SSL mode', help: '', unset: 'Prefer (the default)', same: 'prefer', titles: ['Off', 'Allow', 'Prefer', 'Require', 'Check the certificate', 'Check the certificate and host (for production)'] },
-    ConnectionString: { label: 'Connection string', help: 'The whole connection string, in place of the fields. izzy checks it the same way, and its password goes to user secrets on this machine.' },
+    File: { help: '', info: 'The database file, from the app’s folder.', browse: true },
+    Host: { label: 'Server', placeholder: 'localhost', help: '', info: 'The server’s name or address. For SQL Server it can name an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
+    Port: { help: '', info: 'Only when the server doesn’t use the usual port.' },
+    Name: { label: 'Database', help: '', info: 'The database’s name on the server.' },
+    Auth: { label: 'Sign-in', help: '', info: 'How the app signs in to SQL Server.', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
+    User: { help: '', info: 'A SQL Server login or PostgreSQL role. With an app registration, its client id.' },
+    Password: { help: 'Kept in user secrets on this machine.', info: 'Never written to appsettings.json and never shown. With an app registration, its client secret.' },
+    TrustServerCertificate: { help: 'For development only.', info: 'Accepts a certificate nothing vouches for, such as a local SQL Server’s own. Anyone between the app and the server could read the connection.' },
+    Encrypt: { help: '', info: 'Whether the connection to SQL Server is encrypted.', unset: 'Yes (the default)', same: 'true', titles: ['Yes', 'Strict (the certificate always checked)', 'No'] },
+    SslMode: { label: 'SSL mode', help: '', info: 'How the connection to PostgreSQL uses TLS. For production, check the certificate and host.', unset: 'Prefer (the default)', same: 'prefer', titles: ['Off', 'Allow', 'Prefer', 'Require', 'Check the certificate', 'Check the certificate and host (for production)'] },
+    ConnectionString: { label: 'Connection string', help: 'Its password is kept in user secrets on this machine.', info: 'The whole connection string, in place of the fields. izzy checks it the same way.' },
   };
   /** The connection string field in place of the fields. */
   let useString = false;
@@ -548,6 +557,14 @@
     });
     for (const b of document.querySelectorAll('[data-browse]')) {
       b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value: shownValue(tab, b.dataset.browse, view[tab].settings.properties[b.dataset.browse]) }));
+    }
+    for (const b of document.querySelectorAll('[data-info]')) {
+      b.addEventListener('click', () => {
+        const k = b.dataset.info, p = document.getElementById('info-' + k);
+        if (infoOpen.has(k)) { infoOpen.delete(k); } else { infoOpen.add(k); }
+        if (p) { p.hidden = !infoOpen.has(k); }
+        b.setAttribute('aria-expanded', String(infoOpen.has(k)));
+      });
     }
     $('fixProxy')?.addEventListener('click', () => host.postMessage({ type: 'fix', id: 'forwardedHeaders' }));
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }

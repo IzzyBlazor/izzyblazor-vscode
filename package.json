@@ -3,7 +3,7 @@
   "displayName": "IzzyBlazor",
   "description": "Build Blazor apps with IzzyBlazor: browse the catalog, insert blocks and components at the cursor, edit component properties, and check pages for accessibility problems.",
   "publisher": "izzyblazor",
-  "version": "0.1.0-alpha.87",
+  "version": "0.1.0-alpha.88",
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
     "vscode": "^1.101.0"
