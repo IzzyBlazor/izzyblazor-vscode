@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { AuthState, authForm, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles } from './configure';
+import { appArgs, AppState, AuthState, authForm, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles } from './configure';
 import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
@@ -1216,7 +1216,7 @@ export function unwrap(text: string): string {
 
 // ---------------------------------------------------------------- Configure
 
-/** izzy's state of the app's email or database, with the settings its form takes (their defaults: the app's values). */
+/** izzy's state of the app's email, database, sign-in or what it is, with the settings it takes (their defaults: the app's values). */
 async function readConfig(project: ProjectInfo, id: ConfigId): Promise<ConfigState> {
   return izzy.kept<ConfigState>([id, '--project', project.csproj.fsPath], project.root.fsPath);
 }
@@ -1231,6 +1231,8 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
   const host: ConfigureHost = {
     read: readConfig,
     args: (p, id, state, v, way) => {
+      // App: `app set` with what changed, the site icons as the whole new list.
+      if (id === 'app') { return { args: [...appArgs(state as AppState, v), '--project', p.csproj.fsPath], hide: [] }; }
       // Sign-in: `auth add <way>` with that way's settings, as its form would send them.
       const form = id === 'auth' ? authForm(state as AuthState, way ?? 'individual') : formFor(id as 'email' | 'database', state as EmailState | DatabaseState);
       const secret = secretArgs(form.desc, v);

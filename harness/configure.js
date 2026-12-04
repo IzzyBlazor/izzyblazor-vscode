@@ -1,7 +1,8 @@
 // The Configure page outside VS Code, for a look in a browser:
 //   node harness/configure.js <repo> <folder with email.json, database.json, auth.json> [port]
-// The JSON files are `izzy email --json`, `izzy database --json` and `izzy auth --json` for an app. Open
-// http://127.0.0.1:5126/?tab=email (or database, auth, policies); add &state=review, &state=applied, &state=checked,
+// The JSON files are `izzy email --json`, `izzy database --json` and `izzy auth --json` for an app, and app.json
+// (`izzy app --json`) for the App tab, whose pictures are read from the folder it names. Open
+// http://127.0.0.1:5126/?tab=email (or database, auth, policies, app); add &state=review, &state=applied, &state=checked,
 // &state=failed, &state=pending (a migration not applied) or &state=setup (email set up) to see those states, &light for the light theme, &click=<selector> to click something once drawn (repeatable). On Sign-in, &click=[data-way=google] picks a way.
 // Codicons show; VS Code Elements load from media/vendor. Run npm run compile first.
 const path = require('path');
@@ -11,6 +12,13 @@ const [repo, dataDir] = process.argv.slice(2);
 const port = Number(process.argv[4] || 5126);
 const read = (f) => { const t = fs.readFileSync(path.join(dataDir, f), 'utf8'); return JSON.parse(t.slice(t.indexOf('{'))); };
 const email = read('email.json'), database = read('database.json'), auth = read('auth.json');
+const app = fs.existsSync(path.join(dataDir, 'app.json')) ? read('app.json') : null;
+const TYPES = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+const images = {};
+for (const p of app ? [...app.icons.map((i) => i.path), app.settings.properties.SocialImage?.default].filter(Boolean) : []) {
+  const f = path.join(app.project.folder, p);
+  if (fs.existsSync(f)) { images[p] = `data:${TYPES[path.extname(f).toLowerCase()] || 'image/png'};base64,${fs.readFileSync(f).toString('base64')}`; }
+}
 const policies = {
   app: 'SuperCRM', file: 'Security/Policies.cs', signIn: true, roles: ['Admin', 'Manager', 'Viewer'],
   policies: (auth.policies || []).map((p) => ({ name: p.name, summary: p.summary, rule: p.roles.join(' or '), roles: p.roles, claims: p.claims, authenticated: p.authenticated, path: p.path, line: p.line,
@@ -40,7 +48,7 @@ function page(q) {
     : st === 'pending' ? { database: { at: Date.now() - 30000, check: { ok: true, database: 'supercrm', migrations: { applied: [], pending: ['00000000000000_InitialSchema'], notInApp: [] } } } }
     : st === 'failed' ? { email: { at: Date.now(), check: { ok: false, error: { kind: 'auth', message: '535 Authentication failed: the user name or password is wrong.' } } } } : {};
   const signIn = require(path.join(repo, 'out', 'configure.js')).signInView(auth);
-  const view = { app: 'SuperCRM', email: mail, database, auth, policies, signIn, checks, errors: {} };
+  const view = { name: 'SuperCRM', email: mail, database, auth, policies, signIn, app, images, checks, errors: {} };
   const after = st === 'review' ? `post({type:'review',tab:'${tab}',files:[{path:'appsettings.json',kind:'changed',added:9,removed:0},{path:'Program.cs',kind:'changed',added:6,removed:1},{path:'Email/EmailSender.cs',kind:'new',added:48,removed:0}],packages:[],secret:'Email:Password'});`
     : st === 'applied' ? `post({type:'applied',tab:'${tab}',what:'Changed 2 files and created 1'});` : '';
   // &click=<selector> (again for more): clicked in turn once the page is drawn, to show a state a click makes.
@@ -50,7 +58,7 @@ function page(q) {
  if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}});
  if(m.type==='giveRoles')setTimeout(()=>post({type:'rolesResult',error:'izzy found no account for '+m.email+'. They need to sign up first.'}),400);
  if(m.type==='command'&&m.tab==='policies'){const v=m.values;post({type:'command',tab:'policies',text:v.Name?['izzy policy add',v.Name,...v.Roles.map(r=>'--role '+r),v.Authenticated?'--authenticated':'',...v.Claims.map(c=>'--claim '+c),v.Description?'--description "'+v.Description+'"':''].filter(Boolean).join(' '):''});return;}
- if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
+ if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'||m.tab==='app'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
 <link rel="stylesheet" href="/configure/configure.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/configure/configure.js"></script></body></html>`;

@@ -1,4 +1,4 @@
-// Project › Configure as one page: a tab each for Email, Database, Sign-in and Policies, every row in the side bar
+// Project › Configure as one page: a tab each for Database, Sign-in, Policies, Email and App, every row in the side bar
 // opening it on its own tab (the Configure design canvas, concept C). Each tab opens on what the app has, with its
 // settings editable in place; Review Changes turns the tab into its review (the files, Apply, Discard), the diffs
 // opening in VS Code's diff editor beside it.
@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, jsonIn } from './cli';
 import { copyText } from './copy';
-import { policyArgs } from './configure';
+import { appArgs, AppState, policyArgs } from './configure';
 import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SignInWay, signInView } from './configure';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
@@ -22,11 +22,15 @@ export type ConfigTab = ConfigId | 'policies';
 
 /** What the page shows, sent whole: izzy's own answers, as it gave them. */
 export interface ConfigureView {
-  app: string;
+  /** The app's project name. */
+  name: string;
   email?: EmailState | null;
   database?: DatabaseState | null;
   auth?: AuthState | null;
   policies?: PoliciesView | null;
+  app?: AppState | null;
+  /** The App tab's pictures, by path from the app's folder: the site icons and the social image, as data: addresses. */
+  images?: Record<string, string>;
   /** The Sign-in tab: every way, grouped, with its settings and state; the roles the policies ask for. */
   signIn?: { ways: SignInWay[]; roles: string[] } | null;
   /** The last check of each, while this window is open: when, and what izzy found. */
@@ -54,7 +58,8 @@ export type PageMessage =
   | { type: 'giveRoles'; email: string; roles: string[]; confirmEmail: boolean }
   | { type: 'link'; url: string }
   /** A path field's Browse: the IDE's file picker, the answer relative to the app's folder. */
-  | { type: 'browse'; tab: ConfigId; field: string; value?: string }
+  /** `accept`: the file types it takes (`.png`). */
+  | { type: 'browse'; tab: ConfigId; field: string; value?: string; accept?: string[] }
   /** Shows a file or folder of the app in the IDE's file tree. */
   | { type: 'reveal'; path: string }
   /** Copies a command that isn't izzy's (dotnet ef database update). */
@@ -116,7 +121,7 @@ export async function showConfigure(project: ProjectInfo, host: ConfigureHost, t
   }
   const again = current?.project.root.fsPath === project.root.fsPath;
   if (!again) {
-    current = { project, host, tab, ready: false, queue: [], view: { app: project.name, checks: checks.get(project.root.fsPath) ?? {}, errors: {} } };
+    current = { project, host, tab, ready: false, queue: [], view: { name: project.name, checks: checks.get(project.root.fsPath) ?? {}, errors: {} } };
     panel.title = `Configure · ${project.name}`;
     panel.webview.html = html(panel.webview);
     watch(project);
@@ -150,23 +155,24 @@ function watch(project: ProjectInfo) {
   watcher = w;
 }
 
-/** izzy's state of all four, read side by side; a tab izzy couldn't read says why. */
+/** izzy's state of each, read side by side; a tab izzy couldn't read says why. */
 async function load() {
   const c = current;
   if (!c) { return; }
   const read = async <T extends ConfigState>(id: ConfigId): Promise<T | null> => {
     try { const s = await c.host.read(c.project, id) as T; delete c.view.errors[id]; return s; } catch (e) { c.view.errors[id] = e instanceof Error ? e.message : String(e); return null; }
   };
-  const [email, database, auth] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth')]);
+  const [email, database, auth, app] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth'), read<AppState>('app')]);
+  const images = app ? await appImages(c.project, app) : {};
   if (current !== c) { return; }
-  c.view = { ...c.view, email, database, auth, policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
+  c.view = { ...c.view, email, database, auth, app, images, policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });
 }
 
 async function onMessage(m: PageMessage) {
   const c = current;
   if (!c) { return; }
-  const state = (id: ConfigId) => (id === 'email' ? c.view.email : id === 'database' ? c.view.database : c.view.auth) ?? undefined;
+  const state = (id: ConfigId) => ({ email: c.view.email, database: c.view.database, auth: c.view.auth, app: c.view.app }[id]) ?? undefined;
   switch (m.type) {
     case 'ready': {
       c.ready = true;
@@ -242,10 +248,15 @@ async function onMessage(m: PageMessage) {
     case 'browse': {
       const root = c.project.root;
       const start = m.value ? vscode.Uri.joinPath(root, ...m.value.split('/').slice(0, -1)) : root;
-      const picked = await vscode.window.showOpenDialog({ defaultUri: start, canSelectMany: false, openLabel: 'Use This File' });
+      const types = (m.accept ?? []).map((x) => x.replace(/^\./, ''));
+      const picked = await vscode.window.showOpenDialog({ defaultUri: start, canSelectMany: false, openLabel: 'Use This File',
+        ...(types.length ? { filters: { [types.map((x) => x.toUpperCase()).join(', ')]: types } } : {}) });
       if (!picked?.[0]) { return; }
       const rel = path.relative(root.fsPath, picked[0].fsPath).split(path.sep).join('/');
-      post({ type: 'browsed', tab: m.tab, field: m.field, value: rel.startsWith('..') ? picked[0].fsPath : rel });
+      const value = rel.startsWith('..') ? picked[0].fsPath : rel;
+      // A picture is shown before it's in the app.
+      const image = types.length ? await imageData(picked[0]) : undefined;
+      post({ type: 'browsed', tab: m.tab, field: m.field, value, image });
       return;
     }
     case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
@@ -263,7 +274,31 @@ async function onMessage(m: PageMessage) {
   }
 }
 
-const LABELS: Record<ConfigId, string> = { email: 'the email settings', database: 'the database settings', auth: 'sign-in' };
+const LABELS: Record<ConfigId, string> = { email: 'the email settings', database: 'the database settings', auth: 'sign-in', app: 'the app’s settings' };
+
+const IMAGE_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+/** A picture as a data: address (the page is shared with other IDEs, so no webview addresses), or none past 4 MB. */
+async function imageData(uri: vscode.Uri): Promise<string | undefined> {
+  const type = IMAGE_TYPES[path.extname(uri.fsPath).toLowerCase()];
+  if (!type) { return undefined; }
+  try {
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    return bytes.byteLength > 4_000_000 ? undefined : `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
+  } catch { return undefined; }
+}
+
+/** The App tab's pictures: each site icon that exists and the social image, by their paths in izzy's answer. */
+async function appImages(project: ProjectInfo, app: AppState): Promise<Record<string, string>> {
+  const social = app.settings.properties.SocialImage?.default;
+  // Both from the app's folder (izzy gives og:image as wwwroot/og-image.png too).
+  const paths = new Set([...app.icons.filter((i) => i.exists).map((i) => i.path), ...(typeof social === 'string' && social ? [social] : [])]);
+  const out: Record<string, string> = {};
+  for (const p of paths) {
+    const data = await imageData(vscode.Uri.joinPath(project.root, ...p.split('/')));
+    if (data) { out[p] = data; }
+  }
+  return out;
+}
 
 /** The review in the page: izzy's files go to the page, its Apply or Discard comes back. */
 function pageReview(c: NonNullable<typeof current>, tab: ConfigTab) {

@@ -1,13 +1,13 @@
 // Project › Configure: what the app is set up with, from izzy's own state commands (`izzy email --json`,
-// `izzy database --json`, `izzy auth --json`), each row opening a form from the settings izzy gives with its state,
+// `izzy database --json`, `izzy auth --json`, `izzy app --json`), each row opening a form from the settings izzy gives with its state,
 // then the change reviewed like any other. Policies come from `auth --json` too. No vscode here: the sidebar and
 // extension.ts do the showing.
 import type { ItemDescription, SettingSchema } from './cli';
 
-export type ConfigId = 'email' | 'database' | 'auth';
-/** In the order each builds on the one before: accounts live in the database, email is an add-on. */
-export const CONFIG_IDS: ConfigId[] = ['database', 'auth', 'email'];
-export const CONFIG_NAMES: Record<ConfigId, string> = { email: 'Email', database: 'Database', auth: 'Sign-in' };
+export type ConfigId = 'email' | 'database' | 'auth' | 'app';
+/** In the order each builds on the one before: accounts live in the database, email is an add-on; then what the app is. */
+export const CONFIG_IDS: ConfigId[] = ['database', 'auth', 'email', 'app'];
+export const CONFIG_NAMES: Record<ConfigId, string> = { email: 'Email', database: 'Database', auth: 'Sign-in', app: 'App' };
 
 interface Schema { type: 'object'; properties: Record<string, SettingSchema>; required?: string[] }
 
@@ -85,11 +85,23 @@ export interface AuthState {
   warnings: string[];
 }
 
-export type ConfigState = EmailState | DatabaseState | AuthState;
+/** One of `izzy app --json`'s `icons`: a site icon linked in App.razor's head, read from its file. */
+export interface AppIcon { path: string; href: string; rel: string; type?: string; sizes?: string; exists: boolean }
 
-/** Whether a row's thing is set up: a provider (email, database) or a way to sign in. */
+/** `izzy app --json`: what the app is (`app set`'s settings, defaults the app's values), its icons and what's missing. */
+export interface AppState {
+  provider?: undefined;
+  project: { name: string; folder: string };
+  settings: Schema;
+  icons: AppIcon[];
+  warnings: string[];
+}
+
+export type ConfigState = EmailState | DatabaseState | AuthState | AppState;
+
+/** Whether a row's thing is set up: a provider (email, database) or a way to sign in. An app always is. */
 export function isSetUp(state: ConfigState): boolean {
-  return 'providers' in state ? state.providers.length > 0 : !!state.provider;
+  return 'providers' in state ? state.providers.length > 0 : 'icons' in state ? true : !!state.provider;
 }
 
 const PROVIDERS: Record<string, string> = { sqlite: 'SQLite', sqlserver: 'SQL Server', postgres: 'PostgreSQL', smtp: 'SMTP' };
@@ -99,6 +111,21 @@ const value = (s: Schema, name: string) => { const v = s.properties[name]?.defau
 /** A row's label, its short state (the description) and what a tooltip says. */
 export function summary(id: ConfigId, state: ConfigState): { label: string; description: string; tooltip: string[] } {
   if (id === 'auth') { return authSummary(state as AuthState); }
+  if (id === 'app') {
+    const a = state as AppState;
+    const name = value(a.settings, 'Name');
+    const description = value(a.settings, 'Description');
+    return {
+      label: 'App',
+      description: name ?? 'No name',
+      tooltip: [
+        name ? `${name}${value(a.settings, 'ShortName') ? ` (${value(a.settings, 'ShortName')} on a home screen)` : ''}.` : 'The app has no name: page titles don’t end with one.',
+        description ?? '',
+        a.icons.length ? `${a.icons.length} ${a.icons.length === 1 ? 'site icon' : 'site icons'}: ${a.icons.map((i) => i.path).join(', ')}.` : 'No site icon.',
+        ...a.warnings,
+      ].filter(Boolean),
+    };
+  }
   if (id === 'email') {
     const e = state as EmailState;
     if (!e.provider) {
@@ -364,6 +391,26 @@ export function policyUses(files: { path: string; text: string }[], names: strin
   for (const u of out.values()) {
     u.pages.sort((a, b) => (a.page!.address ?? '').localeCompare(b.page!.address ?? ''));
     u.parts.sort((a, b) => a.path.localeCompare(b.path));
+  }
+  return out;
+}
+
+/**
+ * `app set`'s arguments for what changed on the App tab: each setting's option, the site icons as the whole new list
+ * (izzy links them in place of the old ones), none at all as `--icon ""`, which takes them out.
+ */
+export function appArgs(state: AppState, values: Record<string, unknown>): string[] {
+  const out: string[] = ['app', 'set'];
+  for (const [name, s] of Object.entries(state.settings.properties)) {
+    if (!(name in values)) { continue; }
+    const flag = `--${s['x-option'] ?? name.toLowerCase()}`;
+    const v = values[name];
+    if (Array.isArray(v)) {
+      const list = v.map((x) => String(x).trim()).filter(Boolean);
+      if (!list.length) { out.push(flag, ''); } else { for (const x of list) { out.push(flag, x); } }
+      continue;
+    }
+    out.push(flag, typeof v === 'boolean' ? String(v) : String(v ?? ''));
   }
   return out;
 }

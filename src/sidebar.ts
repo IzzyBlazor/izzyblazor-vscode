@@ -129,7 +129,7 @@ export async function showGetStartedAgain() {
 
 // ---------------------------------------------------------------- Project (was Your App)
 
-const CONFIG_ICONS: Record<ConfigId, string> = { email: 'mail', database: 'database', auth: 'account' };
+const CONFIG_ICONS: Record<ConfigId, string> = { email: 'mail', database: 'database', auth: 'account', app: 'browser' };
 
 type AppNode =
   | { type: 'app'; project: ProjectInfo; single: boolean }
@@ -236,7 +236,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
           const s = state ? summary(id, state) : { label: CONFIG_NAMES[id], description: '', tooltip: [] as string[] };
           const tip = new vscode.MarkdownString(s.tooltip.join('\n\n'));
           // Email and database have a check; sign-in with accounts gives a user roles.
-          const context = !state || !isSetUp(state) ? undefined : id !== 'auth' ? 'configCheck'
+          const context = !state || !isSetUp(state) || id === 'app' ? undefined : id !== 'auth' ? 'configCheck'
             : (state as AuthState).individual ? 'signIn' : undefined;
           return { type: 'action', label: s.label, icon: CONFIG_ICONS[id], description: s.description,
             tooltip: tip, context, command: { command: 'izzy.configure', title: s.label, arguments: [{ id, project }] } };

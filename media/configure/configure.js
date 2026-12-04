@@ -1,4 +1,4 @@
-// The Configure page: Email, Database, Sign-in and Policies, each tab opening on what the app has. Shared-ready:
+// The Configure page: Database, Sign-in, Policies, Email and App, each tab opening on what the app has. Shared-ready:
 // it knows izzy's JSON and the messages it sends the IDE (see configurePage.ts), nothing about VS Code itself
 // beyond acquireVsCodeApi, which the other IDEs' hosts provide the same way.
 (() => {
@@ -20,6 +20,8 @@
   const commands = {};
   const checking = {};
   let preset = null;
+  /** Pictures of files picked with Browse, before they're in the app (data: addresses from the IDE). */
+  const pics = {};
   let policy = saved.policy;
   let newPolicy = null;
 
@@ -52,7 +54,14 @@
       case 'checking': checking[m.tab] = true; render(); break;
       case 'select': policy = m.name; keep(); render(); break;
       case 'rolesResult': roles.busy = false; roles.result = m; if (m.done) { roles.email = ''; roles.picked = []; roles.more = ''; roles.confirm = false; } render(); break;
-      case 'browsed': E(m.tab)[m.field] = m.value; if (tab === m.tab) { render(); askCommand(); } break;
+      case 'browsed': {
+        if (m.image) { pics[m.value] = m.image; }
+        // A list (the site icons): the file is added to it.
+        const s = view?.[m.tab]?.settings?.properties?.[m.field];
+        if (s?.type === 'array') { const list = shownList(m.tab, m.field, s); if (!list.includes(m.value)) { E(m.tab)[m.field] = [...list, m.value]; } } else { E(m.tab)[m.field] = m.value; }
+        if (tab === m.tab) { render(); askCommand(); }
+        break;
+      }
     }
   });
 
@@ -64,14 +73,16 @@
     { id: 'auth', label: 'Sign-in', icon: 'account' },
     { id: 'policies', label: 'Policies', icon: 'shield' },
     { id: 'email', label: 'Email', icon: 'mail' },
+    // What the app is: apart from how it looks (Appearance), and from what it's set up with.
+    { id: 'app', label: 'App', icon: 'browser' },
   ];
 
   function render() {
     if (!view) { return; }
     const count = view.auth?.policies?.length;
-    const warns = { email: view.email?.warnings?.length, database: view.database?.warnings?.length, auth: view.auth?.warnings?.length };
+    const warns = { email: view.email?.warnings?.length, database: view.database?.warnings?.length, auth: view.auth?.warnings?.length, app: view.app?.warnings?.length };
     $('app').removeAttribute('aria-busy');
-    $('app').innerHTML = `<header class="top"><h1>Configure · ${esc(view.app)}</h1>
+    $('app').innerHTML = `<header class="top"><h1>Configure · ${esc(view.name)}</h1>
       <div class="tabs" role="tablist">${TABS.map((t) => `<button class="tab" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}" tabindex="${t.id === tab ? 0 : -1}">${icon(t.icon)}${t.label}${t.id === 'policies' && count ? `<span class="count">${count}</span>` : ''}${warns[t.id] ? `<vscode-icon name="warning" class="warn" title="${plural(warns[t.id], 'thing', 'things')} to look at"></vscode-icon>` : ''}</button>`).join('')}</div></header>
       <main id="main" role="tabpanel">${body()}</main>`;
     after();
@@ -85,6 +96,7 @@
     if (tab === 'email') { return done + emailHtml(); }
     if (tab === 'database') { return done + databaseHtml(); }
     if (tab === 'auth') { return done + authHtml(); }
+    if (tab === 'app') { return done + appHtml(); }
     return done + policiesHtml();
   }
 
@@ -123,7 +135,10 @@
   const appValue = (s) => (s.default === undefined || s.default === null ? '' : String(s.default));
   /** The value shown: typed, else the app's. */
   const shownValue = (t, name, s) => (name in E(t) ? E(t)[name] : (s.writeOnly ? '' : appValue(s)));
-  const modified = (t, name, s) => name in E(t) && (s.writeOnly ? E(t)[name] !== '' : E(t)[name] !== appValue(s));
+  /** A list's entries: as edited, else the app's. */
+  const shownList = (t, name, s) => (Array.isArray(E(t)[name]) ? E(t)[name] : Array.isArray(s.default) ? s.default : []);
+  const modified = (t, name, s) => name in E(t) && (s.type === 'array' ? JSON.stringify(shownList(t, name, s)) !== JSON.stringify(s.default || [])
+    : s.writeOnly ? E(t)[name] !== '' : E(t)[name] !== appValue(s));
 
   function field(t, name, s, overlay = {}) {
     const v = shownValue(t, name, s);
@@ -145,6 +160,8 @@
     } else if (s.writeOnly || s['x-secret']) {
       const has = overlay.has ?? s['x-has-value'];
       control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${esc(overlay.placeholder ?? (has ? 'Set on this machine. Leave empty to keep it.' : 'Not set on this machine'))}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
+    } else if (overlay.rows) {
+      control = `<vscode-textarea data-f="${esc(name)}" rows="${overlay.rows}" resize="vertical" value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textarea>`;
     } else {
       control = `<vscode-textfield data-f="${esc(name)}" ${s.type === 'integer' ? 'type="number"' : ''} value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textfield>`;
       if (overlay.browse) { control = `<div class="withbtn">${control}<vscode-button secondary data-browse="${esc(name)}">Browse…</vscode-button></div>`; }
@@ -165,6 +182,7 @@
   function values(t, props, setUp) {
     const out = {};
     for (const [n, s] of Object.entries(props)) {
+      if (s.type === 'array') { if (modified(t, n, s)) { out[n] = shownList(t, n, s); } continue; }
       const v = shownValue(t, n, s);
       if (setUp ? modified(t, n, s) : v !== '') { out[n] = s.type === 'integer' && v !== '' ? Number(v) : s.type === 'boolean' ? v === 'true' : v; }
     }
@@ -585,11 +603,84 @@
     host.postMessage({ type: 'addPolicy', values: { ...policyValues(d), Roles: roles, Claims: claims } });
   }
 
+  // ------------------------------------------------------------ App
+
+  const APP = {
+    NameInTitle: { label: 'End page titles with the name' },
+    ShortName: { help: 'Under its icon on a phone’s home screen. 12 characters at most.' },
+    Description: { rows: 2, placeholder: 'What the app is, in a sentence', help: 'Shown in search results and link previews.' },
+    Language: { placeholder: 'en' },
+    Author: {}, Company: {},
+    Copyright: { placeholder: `© ${new Date().getFullYear()} Your company` },
+    License: { placeholder: 'MIT' },
+    Repository: { placeholder: 'https://github.com/you/app' },
+    Version: { placeholder: '1.0.0' },
+    BrandIcon: { label: 'Header icon', placeholder: 'Lucide.Handshake', help: 'Beside the name in the app’s header.' },
+    SocialImage: { label: 'Link preview image' },
+    SocialTitle: { label: 'Link preview title' },
+    Icons: { label: 'Site icons' },
+  };
+  const pic = (p) => pics[p] || view.images?.[p];
+  /** "32 × 32 PNG", "SVG", from izzy's reading of the file. */
+  function iconFacts(path) {
+    const i = (view.app.icons || []).find((x) => x.path === path);
+    if (!i) { return 'New'; }
+    if (!i.exists) { return 'Missing'; }
+    const kind = { 'image/svg+xml': 'SVG', 'image/png': 'PNG', 'image/x-icon': 'ICO', 'image/vnd.microsoft.icon': 'ICO' }[i.type] || (path.split('.').pop() || '').toUpperCase();
+    return [i.sizes && i.sizes !== 'any' ? i.sizes.replace(/x/g, ' × ') : '', kind].filter(Boolean).join(' ');
+  }
+
+  function appHtml() {
+    const a = view.app;
+    if (!a) { return unreadable('app') || ''; }
+    const p = a.settings.properties;
+    const name = appValue(p.Name);
+    const inTitle = appValue(p.NameInTitle) !== 'false';
+    // The name's own warning is the status line; the rest are listed under it.
+    // izzy's "izzy app set --description sets it." is for a terminal: here the field is beside it.
+    const rest = (name ? a.warnings : a.warnings.filter((w) => !/AppName/.test(w))).map((w) => w.replace(/\s*izzy app set\b.*?\bsets it\./, ''));
+    const st = name
+      ? status('ok', 'pass', `<b>Your app is ${esc(name)}.</b> ${inTitle ? `Page titles end with it: Home · ${esc(name)}.` : 'Page titles leave it out.'}`)
+      : status('warn', 'warning', '<b>Your app has no name yet.</b> Page titles don’t end with one, and the header may show another.');
+    const f = (n, extra = {}) => (p[n] ? field('app', n, p[n], { ...APP[n], ...extra }) : '');
+    const shownName = shownValue('app', 'Name', p.Name) || view.name;
+    const left = `<section><h2>Name and description</h2>
+      ${f('Name', { placeholder: view.name })}${f('NameInTitle')}${f('ShortName', { placeholder: shownName.slice(0, 12) })}${f('Description')}${f('Language')}
+      <h3>Publishing</h3><p class="help dim" style="margin:0 0 4px 12px">Kept in the project file.</p>
+      <div class="grid2">${f('Author')}${f('Company')}${f('Copyright')}${f('License')}${f('Repository')}${f('Version')}</div></section>`;
+
+    const icons = shownList('app', 'Icons', p.Icons);
+    const iconRows = icons.map((x, i) => `<li>${pic(x) ? `<img class="pic" src="${esc(pic(x))}" alt="">` : `<span class="pic">${icon('file-media')}</span>`}
+      <span class="p" title="${esc(x)}">${esc(x)}</span><span class="dim">${esc(iconFacts(x))}</span>
+      <vscode-icon name="trash" action-icon data-unicon="${i}" label="Take out ${esc(x)}" title="Take it out"></vscode-icon></li>`).join('');
+    const iconsField = `<div class="f ${modified('app', 'Icons', p.Icons) ? 'mod' : ''}" data-field="Icons"><div class="lab"><vscode-label>Site icons</vscode-label></div>
+      ${icons.length ? `<ul class="icons">${iconRows}</ul>` : '<p class="dim" style="margin:0">None: the browser shows its own.</p>'}
+      <div><vscode-button secondary data-browse="Icons">Add Icon…</vscode-button></div>
+      <p class="help">SVG, PNG or ICO, copied into wwwroot. izzy doesn’t resize them: add each size you have.</p></div>`;
+    const social = shownValue('app', 'SocialImage', p.SocialImage);
+    const socialField = `<div class="f ${modified('app', 'SocialImage', p.SocialImage) ? 'mod' : ''}" data-field="SocialImage"><div class="lab"><vscode-label>Link preview image</vscode-label></div>
+      ${social
+        ? `<div class="social">${pic(social) ? `<img src="${esc(pic(social))}" alt="The link preview image">` : `<span class="dim">${esc(social)}</span>`}</div>
+           <div class="buttons"><vscode-button secondary data-browse="SocialImage">Choose Another…</vscode-button><button class="link" id="noSocial">Take It Out</button></div>`
+        : '<div class="social empty"><vscode-button secondary data-browse="SocialImage">Choose an Image…</vscode-button></div>'}
+      <p class="help">Shown when someone shares a link to the app. 1200 × 630 is usual.</p></div>`;
+    const right = `<section><h2>Icons and link preview</h2>${iconsField}${f('BrandIcon')}${socialField}${f('SocialTitle', { placeholder: shownName })}</section>`;
+    return st + warnList(rest) + `<div class="appcols" data-barhost>${left}${right}${appBar()}</div>`;
+  }
+
+  function appBar() {
+    const p = view.app.settings.properties;
+    const ch = changes('app', p, APP);
+    return ch.length ? barHtml('app', `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.`, true) : '';
+  }
+
   /** The tabs whose settings are edited in the page: what izzy is sent, and the bar under them. */
   const FORMS = {
     email: { props: () => view.email.settings.properties, set: () => !!view.email.provider, bar: () => emailBar() },
     database: { props: () => Object.fromEntries(Object.entries(view.database.settings.properties).filter(([n, s]) => dbShown(n, s))), set: () => !!view.database.provider, bar: () => databaseBar() },
     auth: { props: () => signInWay()?.props ?? {}, set: () => !!signInWay()?.has, bar: () => authBar() },
+    // Always set up: only what changed is sent.
+    app: { props: () => view.app.settings.properties, set: () => true, bar: () => appBar() },
   };
   const formValues = (t) => values(t, FORMS[t].props(), FORMS[t].set());
   const hasForm = (t) => !!FORMS[t] && !!view?.[t] && (t !== 'auth' || !!signInWay());
@@ -688,8 +779,20 @@
       document.querySelector(useString ? '[data-f="ConnectionString"]' : '[data-f="File"], [data-f="Host"]')?.focus();
     });
     for (const b of document.querySelectorAll('[data-browse]')) {
-      b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value: shownValue(tab, b.dataset.browse, view[tab].settings.properties[b.dataset.browse]) }));
+      const s = view[tab].settings.properties[b.dataset.browse];
+      const accept = s['x-accept'] || s.items?.['x-accept'];
+      const value = s.type === 'array' ? shownList(tab, b.dataset.browse, s).slice(-1)[0] : shownValue(tab, b.dataset.browse, s);
+      b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value, ...(accept ? { accept } : {}) }));
     }
+    // The App tab: a site icon taken out of the list, the link preview image taken out.
+    for (const b of document.querySelectorAll('[data-unicon]')) {
+      b.addEventListener('click', () => {
+        const p = view.app.settings.properties.Icons;
+        E('app').Icons = shownList('app', 'Icons', p).filter((_, i) => i !== Number(b.dataset.unicon));
+        render(); askCommand();
+      });
+    }
+    $('noSocial')?.addEventListener('click', () => { E('app').SocialImage = ''; render(); askCommand(); });
     for (const b of document.querySelectorAll('[data-info]')) {
       b.addEventListener('click', () => {
         const k = b.dataset.info, p = document.getElementById('info-' + k);

@@ -62,8 +62,10 @@ suite('Configure', () => {
       ['Sign-in', 'Individual accounts'],
       ['Policies', '4 policies'],
       ['Email', 'Not set up'],
+      ['App', 'No name'],
     ]);
-    const [database, signIn, policies, email] = rows.map((r) => r.tree);
+    const [database, signIn, policies, email, app] = rows.map((r) => r.tree);
+    assert.strictEqual(app.contextValue, undefined, 'The App row has no check.');
     // Only one that's set up has a check; sign-in with accounts gives a user roles; policies take another.
     assert.strictEqual(database.contextValue, 'configCheck');
     assert.strictEqual(signIn.contextValue, 'signIn');
@@ -144,6 +146,40 @@ suite('Configure', () => {
     assert.ok(changed.includes('added Email/EmailSender.cs') && changed.includes('changed Program.cs'), changed.join(', '));
     const write = izzyRuns.find((a) => a[0] === 'email' && a[1] === 'add' && a.includes('--expect'));
     assert.ok(write && !write.includes('--password-stdin'), 'Written with --expect, no password.');
+    await fromPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+    closeConfigure();
+  });
+
+  test('App in the page: what changed is sent, icons as the whole list, reviewed beside it, then undone', async () => {
+    await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
+    const st = await until(() => lastState());
+    const app = st.view.app!;
+    assert.deepStrictEqual(app.settings.properties.Icons.default, ['wwwroot/favicon.png']);
+    assert.match(st.view.images?.['wwwroot/favicon.png'] ?? '', /^data:image\/png;base64,/, 'The icon’s picture goes to the page.');
+    assert.ok(app.warnings.some((w) => /AppName/.test(w)), 'SuperCRM has no name.');
+    // The command for what changed: a boolean as a word, the icons all taken out as an empty --icon.
+    const command = async (values: Record<string, unknown>) => {
+      posted.length = 0;
+      await fromPage({ type: 'command', tab: 'app', values });
+      return (posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined)?.text ?? '';
+    };
+    assert.match(await command({ Name: 'Super CRM', NameInTitle: false }), /^(dotnet )?izzy app set --name ["']Super CRM["'] --name-in-title false$/);
+    assert.match(await command({ Icons: [] }), /^(dotnet )?izzy app set --icon (""|'')$/);
+    assert.match(await command({ Icons: ['wwwroot/favicon.png', 'logo.svg'] }), /^(dotnet )?izzy app set --icon wwwroot\/favicon\.png --icon logo\.svg$/);
+
+    // Reviewed in the page, written with --expect, undone.
+    posted.length = 0;
+    const done = fromPage({ type: 'review', tab: 'app', values: { Name: 'Super CRM', Description: 'Customers, deals and the team.' } });
+    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.ok(r.files.some((f) => f.path === 'Program.cs' && f.kind === 'changed'), JSON.stringify(r.files));
+    await fromPage({ type: 'decide', apply: true });
+    await done;
+    assert.ok(posted.some((m) => (m as { type: string }).type === 'applied'), 'The page should say it was applied.');
+    assert.match(fs.readFileSync(file('Program.cs'), 'utf8'), /AppName = "Super CRM"/);
+    assert.ok(izzyRuns.some((a) => a[0] === 'app' && a[1] === 'set' && a.includes('--expect')), 'Written with --expect.');
+    const after = await until(() => (lastState()?.view.app?.settings.properties.Name.default === 'Super CRM' ? lastState() : undefined));
+    assert.ok(!after.view.app!.warnings.some((w) => /AppName/.test(w)), 'The name’s warning is gone.');
     await fromPage({ type: 'undo' });
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
     closeConfigure();
