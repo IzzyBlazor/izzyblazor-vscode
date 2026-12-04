@@ -115,10 +115,11 @@
   function field(t, name, s, overlay = {}) {
     const v = shownValue(t, name, s);
     const label = overlay.label || s.title || name;
-    // Under the field: one short line, only when it changes what you'd type or is about safety. The rest (and izzy's
-    // description when the page has no words of its own) behind the (i) beside the label.
+    // Under the field: one short line, only when it's needed to fill it in right or is about safety. An (i) beside
+    // the label only for rare, optional detail (a syntax, jargon), chosen field by field: never izzy's description by
+    // default, or nearly every field would have one.
     const help = overlay.help ?? '';
-    const info = overlay.info ?? (overlay.help === undefined ? s.description ?? '' : '');
+    const info = overlay.info ?? '';
     let control;
     if (s.enum) {
       const titles = overlay.titles || s['x-enum-titles'] || [];
@@ -167,13 +168,13 @@
 
   const SECURITY = ['Automatic', 'STARTTLS', 'SSL from the start', 'None (this machine only)'];
   const EMAIL = {
-    Host: { label: 'Server', placeholder: 'smtp.example.com', help: '', info: 'Your email service’s SMTP server.' },
-    Port: { help: '', info: 'Usually 587. 465 for SSL from the start.' },
+    Host: { label: 'Server', placeholder: 'smtp.example.com' },
+    Port: { placeholder: '587' },
     Security: { titles: SECURITY, help: '', info: 'Automatic uses SSL on port 465, and STARTTLS when the server offers it.' },
-    UserName: { help: 'Leave empty if the server needs no sign-in.', info: 'Services that sign in with an API key use a fixed name: resend for Resend, apikey for SendGrid.' },
-    Password: { help: 'Kept in user secrets on this machine.', info: 'Or the API key. Never written to appsettings.json and never shown.' },
-    From: { label: 'From address', placeholder: 'noreply@example.com', help: '', info: 'An address your email service lets you send from, usually on a domain you verified there.' },
-    FromName: { label: 'From name', help: '', info: 'Shown beside the address in people’s inboxes, such as your app’s name.' },
+    UserName: { help: 'Leave empty if the server needs no sign-in.' },
+    Password: { help: 'Or API key. Kept in user secrets on this machine.' },
+    From: { label: 'From address', placeholder: 'noreply@example.com', help: 'Must be an address your email service lets you send from.' },
+    FromName: { label: 'From name', placeholder: 'Your app’s name' },
   };
   // The extension's own list until izzy gives one (hand-off 46).
   const PRESETS = [
@@ -251,17 +252,17 @@
   const PORTS = { sqlserver: '1433', postgres: '5432' };
   const DB = {
     Provider: { label: 'Kind' },
-    File: { help: '', info: 'The database file, from the app’s folder.', browse: true },
+    File: { placeholder: 'Data/app.db', browse: true },
     Host: { label: 'Server', placeholder: 'localhost', help: '', info: 'The server’s name or address. For SQL Server it can name an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
-    Port: { help: '', info: 'Only when the server doesn’t use the usual port.' },
-    Name: { label: 'Database', help: '', info: 'The database’s name on the server.' },
-    Auth: { label: 'Sign-in', help: '', info: 'How the app signs in to SQL Server.', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
-    User: { help: '', info: 'A SQL Server login or PostgreSQL role. With an app registration, its client id.' },
-    Password: { help: 'Kept in user secrets on this machine.', info: 'Never written to appsettings.json and never shown. With an app registration, its client secret.' },
+    Port: {},
+    Name: { label: 'Database' },
+    Auth: { label: 'Sign-in', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
+    User: {},
+    Password: { help: 'Kept in user secrets on this machine.' },
     TrustServerCertificate: { help: 'For development only.', info: 'Accepts a certificate nothing vouches for, such as a local SQL Server’s own. Anyone between the app and the server could read the connection.' },
-    Encrypt: { help: '', info: 'Whether the connection to SQL Server is encrypted.', unset: 'Yes (the default)', same: 'true', titles: ['Yes', 'Strict (the certificate always checked)', 'No'] },
+    Encrypt: { unset: 'Yes (the default)', same: 'true', titles: ['Yes', 'Strict (the certificate always checked)', 'No'] },
     SslMode: { label: 'SSL mode', help: '', info: 'How the connection to PostgreSQL uses TLS. For production, check the certificate and host.', unset: 'Prefer (the default)', same: 'prefer', titles: ['Off', 'Allow', 'Prefer', 'Require', 'Check the certificate', 'Check the certificate and host (for production)'] },
-    ConnectionString: { label: 'Connection string', help: 'Its password is kept in user secrets on this machine.', info: 'The whole connection string, in place of the fields. izzy checks it the same way.' },
+    ConnectionString: { label: 'Connection string', help: 'Its password is kept in user secrets on this machine.' },
   };
   /** The connection string field in place of the fields. */
   let useString = false;
