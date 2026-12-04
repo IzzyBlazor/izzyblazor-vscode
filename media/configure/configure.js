@@ -35,6 +35,8 @@
   const infoOpen = new Set();
   /** The policies' long lists shown whole (`<policy>.pages`). */
   const showAll = new Set();
+  /** The Sign-in status line's Why? open. */
+  let proxyWhy = false;
   const keep = () => host.setState({ tab, policy, way });
 
   window.addEventListener('message', (e) => {
@@ -402,23 +404,28 @@
     const w = signInWay();
     const i = a.individual;
     const missing = ws.filter((x) => x.has && x.noSecret);
+    // Forwarded headers: izzy says so as a field too, so the status line says it with its fix, the why folded under it
+    // (hand-off 48 for the rest). It's about deploying, not this machine: one line, not a card.
+    const proxy = a.forwardedHeaders === false && i;
+    const rest = proxy ? a.warnings.filter((x) => !/UseForwardedHeaders/.test(x)) : a.warnings;
+    const who = `People sign in with ${esc(andList(a.providers.map((p) => p.title)))}`;
+    const why = proxy ? ` <button class="link" id="proxyWhy" aria-expanded="${proxyWhy}" aria-controls="proxyMore">Why?</button>
+      <div class="more" id="proxyMore" ${proxyWhy ? '' : 'hidden'}><p>Behind Fly, Cloudflare or a load balancer, your app sees the proxy’s http request instead of the browser’s https one, so sign-in’s redirect addresses are wrong. On this machine nothing is wrong.</p>
+      <p>The fix has Program.cs read the real address from the proxy’s X-Forwarded headers. It trusts those headers from anyone, so the app must be reachable only through the proxy. <button class="link" data-link="https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer">Learn More</button></p></div>` : '';
+    const proxyLine = proxy ? ' Signing in will fail behind a proxy until Program.cs reads its headers.' : '';
+    const fix = proxy ? btn('fixProxy', 'Add to Program.cs…') : '';
     const st = !a.providers.length
       ? status('none', 'account', '<b>Nobody signs in to your app.</b> Pick a way to add: accounts kept in its database (with Google, Microsoft or GitHub logins on top), or one way instead of them.')
       : missing.length
-        ? status('warn', 'warning', `<b>People sign in with ${esc(andList(a.providers.map((p) => p.title)))}, but this machine has no client secret for ${esc(andList(missing.map((x) => x.title)))}.</b> Secrets stay in user secrets on each machine. Signing in that way fails here until you add it.`)
-        : status('ok', 'pass', `<b>People sign in with ${esc(andList(a.providers.map((p) => p.title)))}.</b>`);
-    // Forwarded headers: izzy says so as a field too, so the warning becomes a card with its fix (hand-off 48 for the rest).
-    const proxy = a.forwardedHeaders === false && i;
-    const rest = proxy ? a.warnings.filter((x) => !/UseForwardedHeaders/.test(x)) : a.warnings;
-    const proxyCard = proxy ? `<div class="card warn fixcard"><div class="head">${icon('warning')}Sign-in fails behind a proxy</div>
-      <p>Behind Fly, Cloudflare or a load balancer, your app sees the proxy’s http request instead of the browser’s https one, so sign-in’s redirect addresses are wrong and signing in fails. On this machine nothing is wrong.</p>
-      <p>The fix has Program.cs read the real address from the proxy’s X-Forwarded headers. It trusts those headers from anyone, so the app must be reachable only through the proxy.</p>
-      <div class="buttons">${btn('fixProxy', 'Add to Program.cs…', true)}<button class="link" data-link="https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer">Learn More</button></div></div>` : '';
+        ? status('warn', 'warning', `<b>${who}, but this machine has no client secret for ${esc(andList(missing.map((x) => x.title)))}.</b> Secrets stay in user secrets on each machine. Signing in that way fails here until you add it.${proxyLine}${why}`, fix)
+        : proxy
+          ? status('warn', 'warning', `<b>${who}.</b>${proxyLine}${why}`, fix)
+          : status('ok', 'pass', `<b>${who}.</b>`);
     const nav = GROUPS.map(([g, label]) => {
       const rows = ws.filter((x) => x.group === g);
       return rows.length ? `<div class="grp">${label}</div>${rows.map((x) => `<button class="item ${x.blocked ? 'blocked' : ''}" data-way="${esc(x.id)}" aria-selected="${x.id === way}"><span class="name">${esc(x.title)}</span><span class="rule">${x.has ? icon(x.noSecret ? 'warning' : 'pass', 'st') : ''}${esc(wayState(x))}</span></button>`).join('')}` : '';
     }).join('');
-    return st + proxyCard + warnList(rest) + `<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div>`;
+    return st + warnList(rest) + `<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div>`;
   }
 
   function wayHtml(w) {
@@ -680,6 +687,7 @@
     for (const b of document.querySelectorAll('[data-way]')) { b.addEventListener('click', () => { way = b.dataset.way; keep(); render(); document.querySelector(`[data-way="${way}"]`)?.focus(); }); }
     for (const b of document.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
     wireRoles();
+    $('proxyWhy')?.addEventListener('click', () => { proxyWhy = !proxyWhy; $('proxyMore').hidden = !proxyWhy; $('proxyWhy').setAttribute('aria-expanded', String(proxyWhy)); });
     $('fixProxy')?.addEventListener('click', () => host.postMessage({ type: 'fix', id: 'forwardedHeaders' }));
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }
     for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }

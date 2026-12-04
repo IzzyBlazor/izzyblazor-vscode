@@ -158,3 +158,5 @@ h2.title .chip { font-size: .6em; font-weight: 400; vertical-align: middle; marg
 .cmdline.uri { margin: 0 0 6px; max-width: 548px; }
 .f.locked .help { margin-left: 26px; }
 .card + .split, .warnings + .split, .status + .split { margin-top: 18px; }
+.status .more { margin-top: 6px; } .status .more p { margin: 0 0 6px; max-width: 80ch; }
+.status:has(.more:not([hidden])) { align-items: flex-start; } .status:has(.more:not([hidden])) .ic { margin-top: 2px; }
