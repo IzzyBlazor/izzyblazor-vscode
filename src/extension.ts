@@ -1232,10 +1232,11 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
   if (!project) { return; }
   const host: ConfigureHost = {
     read: readConfig,
-    args: (p, id, state, v) => {
-      const form = formFor(id as 'email' | 'database', state as EmailState | DatabaseState);
+    args: (p, id, state, v, way) => {
+      // Sign-in: `auth add <way>` with that way's settings, as its form would send them.
+      const form = id === 'auth' ? authForm(state as AuthState, way ?? 'individual') : formFor(id as 'email' | 'database', state as EmailState | DatabaseState);
       const secret = secretArgs(form.desc, v);
-      return { args: [...form.words, ...settingFlags(form.desc, v as Values), ...secret.args, '--project', p.csproj.fsPath], input: secret.input, hide: secret.hide };
+      return { args: [...form.words, ...settingFlags(form.desc, v as Values), ...secret.args, '--project', p.csproj.fsPath], input: secret.input, hide: secret.hide, label: id === 'auth' ? form.label : undefined };
     },
     change: async (p, args, label, input, page) => {
       const result = await dryRunAndReview(args, p, label, { input, page, build: false });
@@ -1248,7 +1249,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     undo: () => undoLastChange(false),
     build: (p) => buildApp(p.root),
     form: (p, id) => configureForm(id, p),
-    giveRoles: (p) => giveRoles({ project: p }),
+    giveRoles: (p, v) => giveRoles({ project: p, ...v, page: true }),
     addPolicy: (p, values, page) => addPolicy(p, values, page),
   };
   await showConfigure(project, host, tab ?? 'database');
@@ -1309,13 +1310,15 @@ async function addPolicy(project: ProjectInfo, values: Record<string, unknown>, 
 }
 
 /** Give a User Roles…'s answers, which skip its questions (the tests). */
-interface GiveRoles { id?: 'auth'; project?: ProjectInfo; email?: string; roles?: string[]; confirmEmail?: boolean }
+interface GiveRoles { id?: 'auth'; project?: ProjectInfo; email?: string; roles?: string[]; confirmEmail?: boolean;
+  /** From the Configure page: the outcome is returned for the page to show, not shown as a notification. */
+  page?: boolean }
 
 /**
  * `user set`: confirms an account's email or gives it roles, in the app's database. izzy checks it first
  * (`--dry-run --json`); it isn't a file change, so there's no review or Undo: a modal says what will change.
  */
-async function giveRoles(arg?: GiveRoles) {
+async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: string } | undefined> {
   const project = arg?.project ?? await pickProject({ requireIzzy: true });
   if (!project) { return; }
   let state: AuthState;
@@ -1345,22 +1348,35 @@ async function giveRoles(arg?: GiveRoles) {
     plan = await busy(izzy.json<UserSet>([...args, '--dry-run', '--json'], { cwd: project.root.fsPath }));
   } catch (e) {
     // No such account, a role no policy asks for: izzy's sentence says what to do.
-    void vscode.window.showWarningMessage(e instanceof Error ? e.message : String(e));
+    const error = e instanceof Error ? e.message : String(e);
+    if (arg?.page) { return { error }; }
+    void vscode.window.showWarningMessage(error);
     return;
   }
   const what = [
     plan.rolesGiven.length ? `give ${plan.user.email} the ${plan.rolesGiven.length === 1 ? 'role' : 'roles'} ${plan.rolesGiven.join(', ')}` : '',
     confirm && !plan.emailConfirmedBefore ? 'confirm their email' : '',
   ].filter(Boolean);
-  if (!what.length) { void vscode.window.showInformationMessage(`${plan.user.email} already has that. Nothing to change.`); return; }
+  if (!what.length) {
+    const done = `${plan.user.email} already has that. Nothing to change.`;
+    if (arg?.page) { return { done }; }
+    void vscode.window.showInformationMessage(done);
+    return;
+  }
   const sentence = what.join(' and ');
   const ok = await vscode.window.showInformationMessage(`${sentence[0].toUpperCase()}${sentence.slice(1)}?`,
     { modal: true, detail: 'This changes the app’s database, as the app reads it here. Undo can’t take it back.' }, 'Change');
   if (ok !== 'Change') { return; }
   try {
     await izzy.run(args, { cwd: project.root.fsPath });
-    void vscode.window.showInformationMessage(`Done: ${plan.user.email} ${[plan.rolesGiven.length ? `has ${plan.rolesGiven.join(', ')}` : '', confirm && !plan.emailConfirmedBefore ? 'is confirmed' : ''].filter(Boolean).join(' and ')}.`);
-  } catch (e) { await handleCliError(account, e); }
+    const done = `${plan.user.email} ${[plan.rolesGiven.length ? `now has ${plan.rolesGiven.join(', ')}` : '', confirm && !plan.emailConfirmedBefore ? 'is confirmed' : ''].filter(Boolean).join(' and ')}.`;
+    if (arg?.page) { return { done }; }
+    void vscode.window.showInformationMessage(`Done: ${done}`);
+  } catch (e) {
+    if (arg?.page) { return { error: e instanceof Error ? e.message : String(e) }; }
+    await handleCliError(account, e);
+  }
+  return undefined;
 }
 
 /** `izzy email check` / `database check`: whether the server answers (and the migrations), nothing changed. */

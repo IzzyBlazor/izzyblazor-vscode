@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, jsonIn } from './cli';
 import { copyText } from './copy';
-import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState } from './configure';
+import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SignInWay, signInView } from './configure';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
 import { PoliciesView, policiesViewOf } from './policiesPage';
@@ -26,6 +26,8 @@ export interface ConfigureView {
   database?: DatabaseState | null;
   auth?: AuthState | null;
   policies?: PoliciesView | null;
+  /** The Sign-in tab: every way, grouped, with its settings and state; the roles the policies ask for. */
+  signIn?: { ways: SignInWay[]; roles: string[] } | null;
   /** The last check of each, while this window is open: when, and what izzy found. */
   checks: Partial<Record<'email' | 'database', { at: number; check?: ConfigCheck; error?: string }>>;
   errors: Partial<Record<ConfigId, string>>;
@@ -35,9 +37,10 @@ export interface ConfigureView {
 export type PageMessage =
   | { type: 'ready' }
   | { type: 'tab'; tab: ConfigTab }
-  | { type: 'command'; tab: ConfigId; values: Record<string, unknown> }
-  | { type: 'copy'; tab: ConfigId; values: Record<string, unknown> }
-  | { type: 'review'; tab: ConfigId; values: Record<string, unknown> }
+  /** `way`: on the Sign-in tab, the way of signing in the values are for (`auth add <way>`). */
+  | { type: 'command'; tab: ConfigId; values: Record<string, unknown>; way?: string }
+  | { type: 'copy'; tab: ConfigId; values: Record<string, unknown>; way?: string }
+  | { type: 'review'; tab: ConfigId; values: Record<string, unknown>; way?: string }
   | { type: 'decide'; apply: boolean }
   | { type: 'openDiff'; path: string }
   | { type: 'check'; tab: 'email' | 'database' }
@@ -46,7 +49,8 @@ export type PageMessage =
   | { type: 'openFile'; path: string; line?: number }
   | { type: 'addPolicy'; values: Record<string, unknown> }
   | { type: 'form'; tab: ConfigId }
-  | { type: 'giveRoles' }
+  /** Give a User Roles from the Sign-in tab: izzy checks, the IDE asks once, the answer comes back as `rolesResult`. */
+  | { type: 'giveRoles'; email: string; roles: string[]; confirmEmail: boolean }
   | { type: 'link'; url: string }
   /** A path field's Browse: the IDE's file picker, the answer relative to the app's folder. */
   | { type: 'browse'; tab: ConfigId; field: string; value?: string }
@@ -69,7 +73,7 @@ const FIXES = {
 export interface ConfigureHost {
   read: (project: ProjectInfo, id: ConfigId) => Promise<ConfigState>;
   /** izzy's arguments for a tab's form values (the same as the form panel's), and the secret izzy reads on stdin. */
-  args: (project: ProjectInfo, id: ConfigId, state: ConfigState, values: Record<string, unknown>) => { args: string[]; input?: string; hide: string[] };
+  args: (project: ProjectInfo, id: ConfigId, state: ConfigState, values: Record<string, unknown>, way?: string) => { args: string[]; input?: string; hide: string[]; label?: string };
   /** Preview, review in the page, apply. True when applied. */
   change: (project: ProjectInfo, args: string[], label: string, input: string | undefined, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
   check: (project: ProjectInfo, id: 'email' | 'database') => Promise<{ check?: ConfigCheck; error?: string }>;
@@ -77,7 +81,8 @@ export interface ConfigureHost {
   build: (project: ProjectInfo) => Promise<void>;
   /** The old form, for the tabs not drawn in the page yet (Database, Sign-in). */
   form: (project: ProjectInfo, id: ConfigId) => Promise<void>;
-  giveRoles: (project: ProjectInfo) => Promise<void>;
+  /** `user set`: what changed ("jamie@… has Viewer"), izzy's refusal, or nothing when the person said no. */
+  giveRoles: (project: ProjectInfo, values: { email: string; roles: string[]; confirmEmail: boolean }) => Promise<{ done?: string; error?: string } | undefined>;
   addPolicy: (project: ProjectInfo, values: Record<string, unknown>, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
 }
 
@@ -155,7 +160,7 @@ async function load() {
   };
   const [email, database, auth] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth')]);
   if (current !== c) { return; }
-  c.view = { ...c.view, email, database, auth, policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null };
+  c.view = { ...c.view, email, database, auth, policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });
 }
 
@@ -174,7 +179,7 @@ async function onMessage(m: PageMessage) {
     case 'command': case 'copy': {
       const s = state(m.tab);
       if (!s) { return; }
-      const a = c.host.args(c.project, m.tab, s, m.values);
+      const a = c.host.args(c.project, m.tab, s, m.values, m.way);
       const shown = a.args.map((x) => (a.hide.includes(x) ? '<hidden>' : x)).filter((x, i, all) => !(x === '--project' || all[i - 1] === '--project'));
       if (m.type === 'copy') { await copyText(commandLine(a.args.map((x) => (a.hide.includes(x) ? '<hidden>' : x)), c.project.root.fsPath)); return; }
       post({ type: 'command', tab: m.tab, text: commandLine(shown, c.project.root.fsPath) });
@@ -183,10 +188,10 @@ async function onMessage(m: PageMessage) {
     case 'review': {
       const s = state(m.tab);
       if (!s || c.review) { return; }
-      const a = c.host.args(c.project, m.tab, s, m.values);
+      const a = c.host.args(c.project, m.tab, s, m.values, m.way);
       const tab = m.tab;
       post({ type: 'preparing', tab });
-      const applied = await c.host.change(c.project, a.args, LABELS[tab], a.input, pageReview(c, tab)).catch(() => false);
+      const applied = await c.host.change(c.project, a.args, a.label ?? LABELS[tab], a.input, pageReview(c, tab)).catch(() => false);
       c.review = undefined;
       if (!applied) { post({ type: 'reviewEnd', tab }); }
       await load();
@@ -223,7 +228,11 @@ async function onMessage(m: PageMessage) {
       return;
     }
     case 'form': await c.host.form(c.project, m.tab); await load(); return;
-    case 'giveRoles': await c.host.giveRoles(c.project); return;
+    case 'giveRoles': {
+      const r = await c.host.giveRoles(c.project, { email: m.email, roles: m.roles, confirmEmail: m.confirmEmail });
+      post({ type: 'rolesResult', ...(r ?? { cancelled: true }) });
+      return;
+    }
     case 'link': if (/^https:\/\//.test(m.url)) { void vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
     case 'browse': {
       const root = c.project.root;

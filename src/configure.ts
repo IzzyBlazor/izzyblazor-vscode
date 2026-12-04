@@ -260,6 +260,53 @@ export function authForm(a: AuthState, id: string): ConfigForm {
   };
 }
 
+/** One way of signing in, for the Configure page's Sign-in tab: where it fits, whether the app has it, its settings. */
+export interface SignInWay {
+  id: string; title: string;
+  /** accounts: Individual accounts; login: on top of accounts (x-requires); instead: replaces them (x-exclusive). */
+  group: 'accounts' | 'login' | 'instead';
+  has: boolean;
+  /** Why izzy won't add it now. */
+  blocked?: string;
+  /** The app has it, but this machine has no client secret for it. */
+  noSecret?: boolean;
+  /** Its settings as `auth add` takes them, defaults the app's values (`authForm`). */
+  props: Record<string, SettingSchema>;
+  /** Settings shown but not changeable: always on (readOnly), or chosen when it was added (x-fixed). */
+  locked: { name: string; title: string; on: boolean; why: 'always' | 'fixed' }[];
+  redirectUris: string[];
+  /** The address to register at, and what to make there. */
+  registerAt?: { url?: string; text: string };
+}
+
+/** Every way `auth add` takes, for the Sign-in tab: grouped by how it fits, never hidden. */
+export function signInView(a: AuthState): { ways: SignInWay[]; roles: string[] } {
+  const list = a.settings.properties.Providers as SettingSchema & { 'x-requires'?: Record<string, string>; 'x-exclusive'?: string[][] };
+  const requires = list?.['x-requires'] ?? {};
+  const ways = providerChoices(a).map((c): SignInWay => {
+    const schema = providerSchemas(a).find((s) => s['x-provider'] === c.id);
+    const have = a.providers.find((p) => p.id === c.id);
+    const form = authForm(a, c.id);
+    const now: Record<string, unknown> = {};
+    if (c.id === 'individual' && a.individual) { for (const [k, v] of Object.entries(a.individual)) { now[k.toLowerCase()] = v; } }
+    const locked = Object.entries(schema?.properties ?? {})
+      .filter(([, s]) => s.readOnly || (have && (s as { 'x-fixed'?: boolean })['x-fixed']))
+      .map(([k, s]) => ({ name: k, title: s.title ?? k, on: Boolean(now[k.toLowerCase()] ?? s.default), why: (s.readOnly ? 'always' : 'fixed') as 'always' | 'fixed' }));
+    const where = schema?.['x-register-at'];
+    const url = where ? /https:\/\/[^\s,)]+/.exec(where)?.[0] : undefined;
+    return {
+      id: c.id, title: c.title, has: c.has, blocked: c.blocked,
+      group: c.id === 'individual' ? 'accounts' : requires[c.id] ? 'login' : 'instead',
+      noSecret: !!(have?.secret && !have.secret.set),
+      props: form.desc.parameters.properties as Record<string, SettingSchema>,
+      locked,
+      redirectUris: schema?.['x-redirect-uris'] ?? have?.redirectUris ?? [],
+      registerAt: where ? { url, text: url ? where.replace(url, '').replace(/^[\s,]+/, '') : where } : undefined,
+    };
+  });
+  return { ways, roles: policyRoles(a) };
+}
+
 const isSecretLike = (s: SettingSchema) => !!s.writeOnly || !!s['x-secret'] || s['x-format'] === 'password';
 const joinAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 

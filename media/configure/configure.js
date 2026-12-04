@@ -6,8 +6,14 @@
   const saved = host.getState() || {};
   let view = null;
   let tab = saved.tab || 'database';
-  /** Per tab: what the person typed, not yet reviewed. */
-  const edits = { email: {}, database: {}, auth: {} };
+  /** Per tab (Sign-in: per way of signing in): what the person typed, not yet reviewed. */
+  const edits = {};
+  /** The Sign-in tab's way shown. */
+  let way = saved.way;
+  const ekey = (t) => (t === 'auth' ? 'auth:' + way : t);
+  const E = (t) => (edits[ekey(t)] ??= {});
+  /** Give a User Roles, as typed, and izzy's answer. */
+  const roles = { email: '', picked: [], more: '', confirm: false, busy: false, result: null };
   /** Per tab: 'preparing' while izzy previews, the review while it's shown. */
   const reviewing = {};
   const applied = {};
@@ -29,7 +35,7 @@
   const infoOpen = new Set();
   /** The policies' long lists shown whole (`<policy>.pages`). */
   const showAll = new Set();
-  const keep = () => host.setState({ tab, policy });
+  const keep = () => host.setState({ tab, policy, way });
 
   window.addEventListener('message', (e) => {
     const m = e.data;
@@ -40,10 +46,11 @@
       case 'preparing': reviewing[m.tab] = 'preparing'; delete applied[m.tab]; render(); break;
       case 'review': reviewing[m.tab] = m; render(); break;
       case 'reviewEnd': delete reviewing[m.tab]; render(); break;
-      case 'applied': delete reviewing[m.tab]; applied[m.tab] = m.what; edits[m.tab] = {}; preset = null; useString = false; newPolicy = null; render(); break;
+      case 'applied': delete reviewing[m.tab]; applied[m.tab] = m.what; edits[ekey(m.tab)] = {}; preset = null; useString = false; newPolicy = null; render(); break;
       case 'checking': checking[m.tab] = true; render(); break;
       case 'select': policy = m.name; keep(); render(); break;
-      case 'browsed': edits[m.tab][m.field] = m.value; if (tab === m.tab) { render(); askCommand(); } break;
+      case 'rolesResult': roles.busy = false; roles.result = m; if (m.done) { roles.email = ''; roles.picked = []; roles.more = ''; roles.confirm = false; } render(); break;
+      case 'browsed': E(m.tab)[m.field] = m.value; if (tab === m.tab) { render(); askCommand(); } break;
     }
   });
 
@@ -113,8 +120,8 @@
   /** The field's value as the app has it, as text. */
   const appValue = (s) => (s.default === undefined || s.default === null ? '' : String(s.default));
   /** The value shown: typed, else the app's. */
-  const shownValue = (t, name, s) => (name in edits[t] ? edits[t][name] : (s.writeOnly ? '' : appValue(s)));
-  const modified = (t, name, s) => name in edits[t] && (s.writeOnly ? edits[t][name] !== '' : edits[t][name] !== appValue(s));
+  const shownValue = (t, name, s) => (name in E(t) ? E(t)[name] : (s.writeOnly ? '' : appValue(s)));
+  const modified = (t, name, s) => name in E(t) && (s.writeOnly ? E(t)[name] !== '' : E(t)[name] !== appValue(s));
 
   function field(t, name, s, overlay = {}) {
     const v = shownValue(t, name, s);
@@ -135,7 +142,7 @@
       control = `<vscode-checkbox data-f="${esc(name)}" label="${esc(label)}" ${String(v) === 'true' ? 'checked' : ''}></vscode-checkbox>`;
     } else if (s.writeOnly || s['x-secret']) {
       const has = overlay.has ?? s['x-has-value'];
-      control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${esc(overlay.placeholder || (has ? 'Set on this machine. Leave empty to keep it.' : 'Not set on this machine'))}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
+      control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${esc(overlay.placeholder ?? (has ? 'Set on this machine. Leave empty to keep it.' : 'Not set on this machine'))}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
     } else {
       control = `<vscode-textfield data-f="${esc(name)}" ${s.type === 'integer' ? 'type="number"' : ''} value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textfield>`;
       if (overlay.browse) { control = `<div class="withbtn">${control}<vscode-button secondary data-browse="${esc(name)}">Browse…</vscode-button></div>`; }
@@ -164,7 +171,7 @@
 
   function barHtml(t, what, ready) {
     return `<div class="bar" id="bar">
-      <div class="line"><span class="what">${what}</span>${btn('review', 'Review Changes', false, ready ? '' : 'disabled')}${Object.keys(edits[t]).length ? btn('revert', 'Undo Edits', true) : ''}</div>
+      <div class="line"><span class="what">${what}</span>${btn('review', 'Review Changes', false, ready ? '' : 'disabled')}${Object.keys(E(t)).length ? btn('revert', 'Undo Edits', true) : ''}</div>
       <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands[t] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
@@ -230,7 +237,7 @@
     // Settings: izzy's, in its order, Port beside Security.
     const f = (n) => (p[n] ? field('email', n, p[n], n === 'Password' ? { ...EMAIL[n], has: !!e.password?.set } : EMAIL[n]) : '');
     const presets = set ? '' : `<vscode-label>Start from</vscode-label><div class="seg" role="group" aria-label="Start from">${PRESETS.map((x) => `<button data-preset="${x.id}" aria-pressed="${preset === x.id}">${esc(x.title)}</button>`).join('')}</div>${preset ? `<p class="preset">${esc(PRESETS.find((x) => x.id === preset).note)}</p>` : ''}`;
-    const right = `<section><h2>${set ? 'Settings' : 'Set Up Email'}</h2>${presets}
+    const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up Email'}</h2>${presets}
       ${f('Host')}<div class="row2">${f('Port')}${f('Security')}</div>${f('UserName')}${f('Password')}${f('From')}${f('FromName')}
       ${emailBar()}</section>`;
     return st + `<div class="cols">${left}${right}</div>`;
@@ -344,7 +351,7 @@
     const fields = useString ? g('ConnectionString')
       : `${g('File')}<div class="row2 wide">${g('Host')}${g('Port')}</div>${g('Name')}${g('Auth')}${g('User')}${g('Password')}${g('Encrypt')}${g('TrustServerCertificate')}${g('SslMode')}`;
     const swap = `<p style="margin:6px 0 0 12px"><button class="link" id="useString">${useString ? 'Use the Fields Instead' : 'Use a Connection String Instead'}</button></p>`;
-    const right = `<section><h2>${set ? 'Settings' : 'Set Up a Database'}</h2>${kinds}${moving}${fields}${swap}${databaseBar()}</section>`;
+    const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up a Database'}</h2>${kinds}${moving}${fields}${swap}${databaseBar()}</section>`;
     return st + `<div class="cols">${left}${right}</div>`;
   }
 
@@ -369,31 +376,126 @@
     return barHtml('database', what, !missing.length);
   }
 
-  // ------------------------------------------------------------ Sign-in (its settings still open the form)
+  // ------------------------------------------------------------ Sign-in
+
+  const GROUPS = [['accounts', 'Accounts'], ['login', 'Logins on top of accounts'], ['instead', 'Instead of accounts, one at a time']];
+  const SUMMARY = {
+    individual: 'Accounts kept in your app’s database, with its own sign-in, register and account pages.',
+    entra: 'Everyone signs in with your organization’s Microsoft Entra ID, instead of accounts kept in the app.',
+    oidc: 'Everyone signs in through another OpenID Connect provider, such as Auth0, Okta or Keycloak, instead of accounts kept in the app.',
+  };
+  const summaryOf = (w) => SUMMARY[w.id] || `People sign in with their ${w.title} account, on top of your app’s accounts.`;
+  /** The way shown: the one picked, else the first the app has, else accounts. */
+  function signInWay() {
+    const ws = view?.signIn?.ways || [];
+    if (!ws.some((w) => w.id === way)) { way = (ws.find((w) => w.has) || ws.find((w) => w.id === 'individual') || ws[0])?.id; }
+    return ws.find((w) => w.id === way);
+  }
+  /** A row's state, short: "In use", "Not added", "Needs Individual accounts". */
+  const wayState = (w) => (w.has ? (w.noSecret ? 'In use · no secret on this machine' : 'In use') : w.blocked ? w.blocked.split(/[,:.]/)[0] : 'Not added');
+  const AUTH = { ClientSecret: { help: 'Kept in user secrets on this machine.' } };
 
   function authHtml() {
     const a = view.auth;
     if (!a) { return unreadable('auth') || ''; }
-    if (!a.providers.length) {
-      return status('none', 'account', '<b>Nobody signs in to your app.</b> Add accounts kept in its database (with Google, Microsoft or GitHub logins on top), Microsoft Entra ID, or another OpenID Connect provider.', btn('form', 'Set Up Sign-in…'));
-    }
+    const ws = view.signIn?.ways || [];
+    const w = signInWay();
     const i = a.individual;
-    const st = status(a.warnings.length ? 'warn' : 'ok', a.warnings.length ? 'warning' : 'pass', `<b>People sign in with ${esc(andList(a.providers.map((p) => p.title)))}.</b>${a.warnings.length ? ` ${plural(a.warnings.length, 'thing', 'things')} to look at below.` : ''}`);
-    const ways = a.providers.map((p) => {
-      const opts = p.id === 'individual' && i ? [i.registration ? 'people register' : 'no Register page', i.passwords ? 'passwords' : 'no passwords', i.confirmEmail ? 'email confirmed before sign-in' : '', i.twoFactor ? 'two-factor' : '', i.passkeys ? 'passkeys' : ''].filter(Boolean).join(', ') : '';
-      const uris = (p.redirectUris || []).map((u) => `<code>${esc(u)}</code>`).join(', ');
-      return `<dt>${esc(p.title)}</dt><dd>${esc(opts)}${uris ? `Redirect URI ${uris}` : ''}${p.secret && !p.secret.set ? ` ${icon('warning')} No client secret on this machine` : ''}</dd>`;
-    }).join('');
+    const missing = ws.filter((x) => x.has && x.noSecret);
+    const st = !a.providers.length
+      ? status('none', 'account', '<b>Nobody signs in to your app.</b> Pick a way to add: accounts kept in its database (with Google, Microsoft or GitHub logins on top), or one way instead of them.')
+      : missing.length
+        ? status('warn', 'warning', `<b>People sign in with ${esc(andList(a.providers.map((p) => p.title)))}, but this machine has no client secret for ${esc(andList(missing.map((x) => x.title)))}.</b> Secrets stay in user secrets on each machine. Signing in that way fails here until you add it.`)
+        : status('ok', 'pass', `<b>People sign in with ${esc(andList(a.providers.map((p) => p.title)))}.</b>`);
     // Forwarded headers: izzy says so as a field too, so the warning becomes a card with its fix (hand-off 48 for the rest).
     const proxy = a.forwardedHeaders === false && i;
-    const rest = proxy ? a.warnings.filter((w) => !/UseForwardedHeaders/.test(w)) : a.warnings;
+    const rest = proxy ? a.warnings.filter((x) => !/UseForwardedHeaders/.test(x)) : a.warnings;
     const proxyCard = proxy ? `<div class="card warn fixcard"><div class="head">${icon('warning')}Sign-in fails behind a proxy</div>
       <p>Behind Fly, Cloudflare or a load balancer, your app sees the proxy’s http request instead of the browser’s https one, so sign-in’s redirect addresses are wrong and signing in fails. On this machine nothing is wrong.</p>
       <p>The fix has Program.cs read the real address from the proxy’s X-Forwarded headers. It trusts those headers from anyone, so the app must be reachable only through the proxy.</p>
       <div class="buttons">${btn('fixProxy', 'Add to Program.cs…', true)}<button class="link" data-link="https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer">Learn More</button></div></div>` : '';
-    return st + `<div class="cols"><section><h2>What your app has</h2><dl class="facts">${ways}</dl>${warnList(rest)}${proxyCard}</section>
-      <section><h2>Settings</h2><p class="dim">Change a way of signing in, or add Google, Microsoft or GitHub logins.</p>
-      <div class="buttons">${btn('form', 'Change or Add a Way…')}${i ? btn('giveRoles', 'Give a User Roles…', true) : ''}</div></section></div>`;
+    const nav = GROUPS.map(([g, label]) => {
+      const rows = ws.filter((x) => x.group === g);
+      return rows.length ? `<div class="grp">${label}</div>${rows.map((x) => `<button class="item ${x.blocked ? 'blocked' : ''}" data-way="${esc(x.id)}" aria-selected="${x.id === way}"><span class="name">${esc(x.title)}</span><span class="rule">${x.has ? icon(x.noSecret ? 'warning' : 'pass', 'st') : ''}${esc(wayState(x))}</span></button>`).join('')}` : '';
+    }).join('');
+    return st + proxyCard + warnList(rest) + `<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div>`;
+  }
+
+  function wayHtml(w) {
+    const chip = w.has ? '<span class="chip">In use</span>' : w.blocked ? '<span class="chip">Can’t add now</span>' : '<span class="chip">Not added</span>';
+    const head = `<h2 class="title">${esc(w.title)} ${chip}</h2><p class="sub">${esc(summaryOf(w))}</p>`;
+    const fields = () => Object.entries(w.props).map(([n, s]) => field('auth', n, s, { ...AUTH[n], ...(s.writeOnly || s['x-secret'] ? { has: w.has && !w.noSecret, placeholder: w.has ? undefined : '' } : {}) })).join('');
+    const register = () => (w.registerAt ? `<p>Make one at ${w.registerAt.url ? `<button class="link" data-link="${esc(w.registerAt.url)}">${esc(w.registerAt.url.replace(/^https:\/\//, ''))}</button>` : ''} ${esc(w.registerAt.text)}.</p>` : '')
+      + (w.redirectUris.length ? `<p class="dim" style="margin:8px 0 4px">${w.redirectUris.length > 1 ? 'Its redirect URIs' : 'Its redirect URI'}:</p>${w.redirectUris.map((u) => `<div class="cmdline uri"><code class="cmd">${esc(u)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(u)}" label="Copy the address" title="Copy the address"></vscode-icon></div>`).join('')}` : '');
+
+    if (w.blocked) {
+      const needs = w.group === 'login';
+      const asks = Object.values(w.props).map((s) => s.title).filter(Boolean);
+      return head + status('warn', 'warning', `<b>${esc(w.blocked)}</b>${needs ? '' : ' Removing Individual accounts is something izzy can’t do yet.'}`, needs ? `<vscode-button data-way="individual">Set Up Individual Accounts…</vscode-button>` : '')
+        + `<h3>What it will ask for</h3>${register()}${asks.length ? `<p>Then: ${esc(andList(asks))}.</p>` : ''}`;
+    }
+    if (w.id === 'individual') {
+      const locked = w.locked.map((l) => `<div class="f locked"><vscode-checkbox label="${esc(l.title)}" ${l.on ? 'checked' : ''} disabled></vscode-checkbox><p class="help">${l.why === 'always' ? 'Always on.' : 'Chosen when the accounts were added.'}</p></div>`).join('');
+      const confirm = shownValue('auth', 'ConfirmEmail', w.props.ConfirmEmail || {}) === 'true' || (!w.props.ConfirmEmail && view.auth.individual?.confirmEmail);
+      const noMail = confirm && view.email && !view.email.provider
+        ? `<p class="note">${icon('info')}<span>Confirm-your-address emails need email set up. Until then they’re written to the log in Development. <button class="link" data-totab="email">Set Up Email</button></span></p>` : '';
+      return head + `<h3 class="first">${w.has ? 'Options' : 'Set Up Accounts'}</h3>${locked}${fields()}${noMail}${authBar()}${w.has ? rolesHtml() : ''}`;
+    }
+    const secretNote = w.noSecret ? status('warn', 'warning', '<b>This machine has no client secret for it.</b> Paste the secret below. It stays in user secrets on this machine.') : '';
+    if (w.has) {
+      return head + secretNote + `<h3 class="first">Registration</h3>${register()}<h3>Settings</h3>${fields()}${authBar()}`;
+    }
+    return head + `<ol class="steps">
+      <li><h3 class="first">Register your app</h3>${register()}</li>
+      <li><h3 class="first">Paste what it gives you</h3>${fields()}</li>
+      <li><h3 class="first">Review the changes</h3>${authBar() || '<p class="dim">izzy shows the files it changes before anything is written.</p>'}</li></ol>`;
+  }
+
+  function authBar() {
+    const w = signInWay();
+    if (!w || w.blocked) { return ''; }
+    const p = w.props;
+    const ch = changes('auth', p, {});
+    const missing = w.has ? [] : Object.entries(p).filter(([n, s]) => s['x-required'] && shownValue('auth', n, s) === '').map(([n, s]) => s.title || n);
+    if (w.has && !ch.length) { return ''; }
+    const what = missing.length ? `Fill in ${esc(andList(missing))}.` : w.has ? `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.` : 'izzy shows the files it changes before anything is written.';
+    return barHtml('auth', what, !missing.length);
+  }
+
+  /** Give a User Roles, under the accounts' options: izzy checks, the IDE asks once, the answer shows here. */
+  function rolesHtml() {
+    const known = view.signIn?.roles || [];
+    const r = roles.result;
+    const res = r ? (r.error ? `<div class="card err" role="alert"><div class="head">${icon('error')}Nothing changed</div>${esc(r.error)}</div>`
+      : r.done ? `<div class="card ok" role="status"><div class="head">${icon('pass')}Done</div>${esc(r.done)}</div>` : '') : '';
+    return `<h3>Give a user roles</h3>
+      <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="grEmail" placeholder="jamie@example.com" value="${esc(roles.email)}"></vscode-textfield><p class="help">An account that has signed up.</p></div>
+      <div class="f"><vscode-label>Roles</vscode-label>${known.length ? `<div class="checks">${known.map((x) => `<vscode-checkbox data-grole="${esc(x)}" label="${esc(x)}" ${roles.picked.includes(x) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div>` : ''}
+        <vscode-textfield id="grMore" placeholder="${known.length ? 'Another role' : 'Roles, separated by commas'}" value="${esc(roles.more)}"></vscode-textfield></div>
+      <div class="f"><vscode-checkbox id="grConfirm" label="Mark their email as confirmed" ${roles.confirm ? 'checked' : ''}></vscode-checkbox></div>
+      <div class="buttons">${btn('grGive', roles.busy ? 'Giving…' : 'Give Roles…', false, roles.busy ? 'disabled' : '')}<span class="dim">Changes your app’s database at once. There’s no Undo.</span></div>
+      <p class="bad" id="grBad" hidden></p>${res}`;
+  }
+
+  function wireRoles() {
+    if (!$('grEmail')) { return; }
+    const read = () => {
+      roles.email = $('grEmail').value.trim();
+      roles.picked = [...document.querySelectorAll('[data-grole]')].filter((c) => c.checked).map((c) => c.dataset.grole);
+      roles.more = $('grMore').value;
+      roles.confirm = $('grConfirm').checked;
+    };
+    for (const el of [$('grEmail'), $('grMore')]) { el.addEventListener('input', () => setTimeout(read)); }
+    for (const el of [...document.querySelectorAll('[data-grole]'), $('grConfirm')]) { el.addEventListener('change', read); }
+    $('grGive').addEventListener('click', () => {
+      read();
+      const all = [...new Set([...roles.picked, ...split(roles.more)])];
+      const why = !roles.email ? 'Type the account’s email.' : !all.length && !roles.confirm ? 'Pick a role, or mark the email as confirmed.' : '';
+      $('grBad').hidden = !why; $('grBad').textContent = why;
+      if (why) { return; }
+      roles.busy = true; roles.result = null; render();
+      host.postMessage({ type: 'giveRoles', email: roles.email, roles: all, confirmEmail: roles.confirm });
+    });
   }
 
   // ------------------------------------------------------------ Policies
@@ -467,9 +569,11 @@
   const FORMS = {
     email: { props: () => view.email.settings.properties, set: () => !!view.email.provider, bar: () => emailBar() },
     database: { props: () => Object.fromEntries(Object.entries(view.database.settings.properties).filter(([n, s]) => dbShown(n, s))), set: () => !!view.database.provider, bar: () => databaseBar() },
+    auth: { props: () => signInWay()?.props ?? {}, set: () => !!signInWay()?.has, bar: () => authBar() },
   };
   const formValues = (t) => values(t, FORMS[t].props(), FORMS[t].set());
-  const hasForm = (t) => !!FORMS[t] && !!view?.[t];
+  const hasForm = (t) => !!FORMS[t] && !!view?.[t] && (t !== 'auth' || !!signInWay());
+  const formMsg = (type) => ({ type, tab, values: formValues(tab), ...(tab === 'auth' ? { way } : {}) });
 
   // ------------------------------------------------------------ events
 
@@ -479,28 +583,28 @@
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (!hasForm(tab)) { return; }
-      host.postMessage({ type: 'command', tab, values: formValues(tab) });
+      host.postMessage(formMsg('command'));
     }, 250);
   }
 
   /** After typing: the field's changed bar and the bar under the form, without drawing the fields again. */
   function refreshForm() {
     if (!hasForm(tab)) { return; }
-    const p = view[tab].settings.properties;
-    for (const el of document.querySelectorAll('[data-field]')) { el.classList.toggle('mod', modified(tab, el.dataset.field, p[el.dataset.field])); }
+    const p = FORMS[tab].props();
+    for (const el of document.querySelectorAll('[data-field]')) { if (p[el.dataset.field]) { el.classList.toggle('mod', modified(tab, el.dataset.field, p[el.dataset.field])); } }
     const old = $('bar');
     const t = document.createElement('div');
     t.innerHTML = FORMS[tab].bar();
     const neu = t.firstElementChild;
-    if (old && neu) { old.replaceWith(neu); } else if (old) { old.remove(); } else if (neu) { document.querySelector('.cols section:last-child')?.append(neu); }
+    if (old && neu) { old.replaceWith(neu); } else if (old) { old.remove(); } else if (neu) { document.querySelector('[data-barhost]')?.append(neu); }
     wireBar();
     askCommand();
   }
 
   function wireBar() {
-    $('review')?.addEventListener('click', () => host.postMessage({ type: 'review', tab, values: formValues(tab) }));
-    $('revert')?.addEventListener('click', () => { edits[tab] = {}; if (tab === 'email') { preset = null; } else { useString = false; } render(); });
-    $('copy')?.addEventListener('click', () => host.postMessage({ type: 'copy', tab, values: formValues(tab) }));
+    $('review')?.addEventListener('click', () => host.postMessage(formMsg('review')));
+    $('revert')?.addEventListener('click', () => { edits[ekey(tab)] = {}; if (tab === 'email') { preset = null; } else { useString = false; } render(); });
+    $('copy')?.addEventListener('click', () => host.postMessage(formMsg('copy')));
   }
 
   function after() {
@@ -518,8 +622,6 @@
     $('undo')?.addEventListener('click', () => { delete applied[tab]; host.postMessage({ type: 'undo' }); });
     $('build')?.addEventListener('click', () => host.postMessage({ type: 'build' }));
     $('check')?.addEventListener('click', () => host.postMessage({ type: 'check', tab }));
-    $('form')?.addEventListener('click', () => host.postMessage({ type: 'form', tab }));
-    $('giveRoles')?.addEventListener('click', () => host.postMessage({ type: 'giveRoles' }));
     $('toAuth')?.addEventListener('click', () => { tab = 'auth'; keep(); render(); });
     $('addPassword')?.addEventListener('click', () => document.querySelector('[data-f="Password"]')?.focus());
     for (const b of document.querySelectorAll('[data-preset]')) {
@@ -536,14 +638,14 @@
       if (tab === 'policies' && $('pName')) { setTimeout(readPolicy); return; }
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
-      edits[tab][el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
+      E(tab)[el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
       refreshForm();
     });
     main?.addEventListener('change', (e) => {
       if (tab === 'policies' && $('pName')) { readPolicy(); return; }
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
-      edits[tab][el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? String(el.checked) : String(el.value);
+      E(tab)[el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? String(el.checked) : String(el.value);
       // SQL Server's sign-in decides which fields show.
       if (el.dataset.f === 'Auth') { render(); askCommand(); } else { refreshForm(); }
     });
@@ -575,11 +677,14 @@
       });
     }
     for (const b of document.querySelectorAll('[data-showall]')) { b.addEventListener('click', () => { showAll.add(b.dataset.showall); render(); }); }
+    for (const b of document.querySelectorAll('[data-way]')) { b.addEventListener('click', () => { way = b.dataset.way; keep(); render(); document.querySelector(`[data-way="${way}"]`)?.focus(); }); }
+    for (const b of document.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
+    wireRoles();
     $('fixProxy')?.addEventListener('click', () => host.postMessage({ type: 'fix', id: 'forwardedHeaders' }));
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }
     for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }
     for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
-    if (hasForm(tab) && Object.keys(edits[tab]).length) { askCommand(); }
+    if (hasForm(tab) && Object.keys(E(tab)).length) { askCommand(); }
   }
 
   host.postMessage({ type: 'ready' });

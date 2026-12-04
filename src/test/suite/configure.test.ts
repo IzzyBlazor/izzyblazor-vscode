@@ -178,6 +178,46 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('Sign-in in the page: every way grouped, Google reviewed beside it, roles answered in place', async () => {
+    await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
+    const st = await until(() => lastState());
+    const si = st.view.signIn!;
+    // Every way listed, by how it fits; the ones izzy would refuse say why.
+    assert.deepStrictEqual(si.ways.map((w) => [w.id, w.group, w.has]), [
+      ['individual', 'accounts', true], ['google', 'login', false], ['microsoft', 'login', false], ['github', 'login', false], ['entra', 'instead', false], ['oidc', 'instead', false],
+    ]);
+    assert.match(si.ways.find((w) => w.id === 'entra')!.blocked ?? '', /^Replaces Individual accounts/);
+    // Accounts: what was chosen when they were added is shown locked, not changeable.
+    const accounts = si.ways[0];
+    assert.deepStrictEqual(accounts.locked.map((l) => [l.name, l.why]), [['Registration', 'fixed'], ['Passwords', 'fixed'], ['Passkeys', 'always']]);
+    assert.deepStrictEqual(Object.keys(accounts.props), ['ConfirmEmail', 'TwoFactor']);
+    const google = si.ways.find((w) => w.id === 'google')!;
+    assert.ok(google.registerAt?.url?.startsWith('https://') && /\/signin-google$/.test(google.redirectUris[0]), JSON.stringify(google));
+    assert.deepStrictEqual(si.roles, ['Admin', 'Manager', 'Viewer']);
+
+    // Google: the command as typed, then reviewed in the page with no secret; Discard writes nothing.
+    posted.length = 0;
+    await fromPage({ type: 'command', tab: 'auth', way: 'google', values: { ClientId: 'test-client' } });
+    const cmd = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
+    assert.match(cmd?.text ?? '', /izzy auth add google --client-id test-client$/);
+    posted.length = 0;
+    const done = fromPage({ type: 'review', tab: 'auth', way: 'google', values: { ClientId: 'test-client' } });
+    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.ok(r.files.some((f) => f.path === 'Program.cs'), JSON.stringify(r.files));
+    assert.ok(izzyRuns.some((a) => bare(a).join(' ').startsWith('auth add google --client-id test-client') && a.includes('--dry-run') && !a.includes('--client-secret-stdin')));
+    await fromPage({ type: 'decide', apply: false });
+    await done;
+    assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
+
+    // Give a User Roles: izzy's refusal comes back to the page, not as a notification.
+    posted.length = 0;
+    await fromPage({ type: 'giveRoles', email: 'nobody@example.com', roles: ['Viewer'], confirmEmail: false });
+    const res = posted.find((m) => (m as { type: string }).type === 'rolesResult') as { error?: string } | undefined;
+    assert.match(res?.error ?? '', /^No account has the email nobody@example\.com/);
+    assert.ok(!shown.some((s) => /nobody@example\.com/.test(s.message)), `Nothing shown outside the page: ${shownText()}`);
+    closeConfigure();
+  });
+
   test('Check the Connection in the page: izzy’s answer is kept with the time', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     await until(() => lastState());

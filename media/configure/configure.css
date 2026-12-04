@@ -141,3 +141,20 @@ dl.facts dd vscode-icon { vertical-align: middle; }
 .uses button:hover { background: var(--vscode-list-hoverBackground); }
 .uses .addr { color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family); }
 .checks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+
+/* Sign-in: the ways grouped, a picked way's steps, options chosen once. */
+.list .grp { font-size: .85em; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); margin: 14px 10px 4px; }
+.list .grp:first-child { margin-top: 0; }
+.item .rule vscode-icon.st { vertical-align: -3px; margin-right: 4px; }
+.item.blocked .name { font-weight: 400; }
+h2.title .chip { font-size: .6em; font-weight: 400; vertical-align: middle; margin-left: 6px; }
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 16px 0 0; max-width: 572px; }
+.steps > li { counter-increment: step; position: relative; padding: 0 0 16px 34px; }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .9em;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-descriptionForeground))); }
+.steps > li h3.first { margin: 2px 0 8px; }
+.steps p { margin: 0 0 6px; }
+.steps .bar { margin-top: 0; border-top: 0; padding: 0; }
+.cmdline.uri { margin: 0 0 6px; max-width: 548px; }
+.f.locked .help { margin-left: 26px; }
+.card + .split, .warnings + .split, .status + .split { margin-top: 18px; }
