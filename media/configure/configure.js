@@ -790,9 +790,10 @@
     }
     $('apply')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: true }));
     $('discard')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: false }));
-    $('undo')?.addEventListener('click', () => { delete applied[tab]; host.postMessage({ type: 'undo' }); });
+    // The note closes on any of its buttons.
+    $('undo')?.addEventListener('click', () => { delete applied[tab]; render(); host.postMessage({ type: 'undo' }); });
     $('doneClose')?.addEventListener('click', () => { delete applied[tab]; render(); });
-    $('build')?.addEventListener('click', () => host.postMessage({ type: 'build' }));
+    $('build')?.addEventListener('click', () => { delete applied[tab]; render(); host.postMessage({ type: 'build' }); });
     $('check')?.addEventListener('click', () => host.postMessage({ type: 'check', tab }));
     $('toAuth')?.addEventListener('click', () => { tab = 'auth'; keep(); render(); });
     $('addPassword')?.addEventListener('click', () => document.querySelector('[data-f="Password"]')?.focus());
