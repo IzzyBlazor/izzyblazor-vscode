@@ -92,7 +92,9 @@ dl.facts dd vscode-icon { vertical-align: middle; }
 .fixcard .buttons { gap: 14px; }
 
 /* The bar under the settings: what changed, Review Changes, the command */
-.bar { margin-top: 14px; padding: 10px 12px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); display: flex; flex-direction: column; gap: 10px; max-width: 572px; }
+/* Kept in view at the bottom of the page while its form scrolls (the bottom panel shrinks the editor), else where it is. */
+.bar { margin-top: 14px; padding: 10px 12px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); display: flex; flex-direction: column; gap: 10px; max-width: 572px;
+  position: sticky; bottom: 0; z-index: 2; background: var(--vscode-editor-background); }
 .bar .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .bar .what { flex: 1 1 220px; }
 /* A command as a code block: VS Code's code block colors, the copy button inside, lines broken between words */

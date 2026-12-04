@@ -16,7 +16,7 @@ import { elementsHead } from './elements';
 import { tabIcon } from './icons';
 import { PoliciesView, policiesViewOf } from './policies';
 import { ProjectInfo } from './project';
-import { PageReview } from './review';
+import { PageReview, reviewChanges } from './review';
 
 export type ConfigTab = ConfigId | 'policies';
 
@@ -263,7 +263,7 @@ async function onMessage(m: PageMessage) {
       post({ type: 'browsed', tab: m.tab, field: m.field, value: files[0].value, image: files[0].image, files });
       return;
     }
-    case 'appTitles': await appTitles(c.project); return;
+    case 'appTitles': if (!c.review) { await appTitles(c); } return;
     case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
     case 'copyText': await copyText(m.text); return;
     case 'fix': {
@@ -284,34 +284,48 @@ const LABELS: Record<ConfigId, string> = { email: 'the email settings', database
 /**
  * The app's pages from <PageTitle> to <AppTitle>, so their titles end with the app's name: only the tag names change,
  * the title inside stays. An exception to "izzy is the only source of changes" (Israel, Dec 4), until izzy has a
- * command (hand-off 50). Shown in VS Code's Refactor Preview, where each file can be left out; saved once applied.
+ * command (hand-off 50). Made as a change set and reviewed in the page like izzy's (the files, each diff beside it,
+ * Apply or Discard, then Undo); Apply writes it, refusing a file that changed since the review.
  */
-export async function appTitles(project: Pick<ProjectInfo, 'root'>, { confirm = true } = {}) {
-  const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.razor'), '**/{bin,obj,node_modules,wwwroot}/**');
-  const edit = new vscode.WorkspaceEdit();
-  // Saved afterwards; ones with unsaved edits of the person's stay unsaved.
-  const docs: vscode.TextDocument[] = [], open: vscode.TextDocument[] = [];
-  // `confirm: false` (the tests): applied without the Refactor Preview.
-  const meta = { label: 'Use AppTitle', description: 'The title ends with the app’s name', needsConfirmation: confirm };
+async function appTitles(c: NonNullable<typeof current>) {
+  const found = await vscode.workspace.findFiles(new vscode.RelativePattern(c.project.root, '**/*.razor'), '**/{bin,obj,node_modules,wwwroot}/**');
+  const cs: ChangeSet = { written: false, creates: [], inserts: [], packages: [], conflicts: [], warnings: [], settings: {} };
+  const before = new Map<string, string>();
   for (const uri of found) {
-    const doc = await vscode.workspace.openTextDocument(uri);
-    const text = doc.getText();
-    let any = false;
+    const text = (await vscode.workspace.openTextDocument(uri)).getText();
+    const file = path.relative(c.project.root.fsPath, uri.fsPath).split(path.sep).join('/');
     for (const m of text.matchAll(/<(\/?)PageTitle\b/g)) {
-      const at = m.index! + 1 + m[1].length;
-      edit.replace(uri, new vscode.Range(doc.positionAt(at), doc.positionAt(at + 'PageTitle'.length)), 'AppTitle', meta);
-      any = true;
+      cs.inserts.push({ path: file, offset: m.index! + 1 + m[1].length, length: 'PageTitle'.length, text: 'AppTitle', originalHash: '' });
+      before.set(file, text);
     }
-    if (any && !doc.isDirty) { docs.push(doc); } else if (any) { open.push(doc); }
   }
-  if (!docs.length && !open.length) { void vscode.window.showInformationMessage('No page uses <PageTitle> any more.'); return; }
-  if (!(await vscode.workspace.applyEdit(edit, { isRefactoring: true }))) { return; }
-  await Promise.all(docs.map((d) => (d.isDirty ? d.save() : undefined)));
-  // Files left out in the preview still say <PageTitle>.
-  const saved = await Promise.all(docs.map(async (d) => Buffer.from(await vscode.workspace.fs.readFile(d.uri)).toString('utf8')));
-  const n = [...saved, ...open.map((d) => d.getText())].filter((t) => !/<\/?PageTitle\b/.test(t)).length;
-  if (!n) { return; }
-  void vscode.window.showInformationMessage(`Changed ${n} ${n === 1 ? 'page' : 'pages'} to <AppTitle>.${open.length ? ` ${open.length} with unsaved edits ${open.length === 1 ? 'is' : 'are'} left unsaved.` : ''}`);
+  if (!cs.inserts.length) { void vscode.window.showInformationMessage('No page uses <PageTitle> any more.'); return; }
+  post({ type: 'preparing', tab: 'app' });
+  const result = await reviewChanges(cs, {
+    root: c.project.root, label: 'the page titles', build: false, page: pageReview(c, 'app'),
+    rerunWithOverwrite: async () => cs,
+    apply: async () => {
+      const read = async (file: string) => {
+        const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(c.project.root, ...file.split('/')));
+        const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+        return { bom, text: Buffer.from(bom ? bytes.subarray(3) : bytes).toString('utf8') };
+      };
+      const now = await Promise.all([...before.keys()].map(async (f) => ({ f, ...(await read(f)) })));
+      // A file edited since the review: nothing written, the review again.
+      if (now.some((x) => x.text !== before.get(x.f))) { return 'stale'; }
+      for (const x of now) {
+        let text = x.text;
+        for (const ins of cs.inserts.filter((i) => i.path === x.f).sort((a, b) => b.offset - a.offset)) {
+          text = text.slice(0, ins.offset) + ins.text + text.slice(ins.offset + ins.length);
+        }
+        await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(c.project.root, ...x.f.split('/')), Buffer.concat([Buffer.from(x.bom ? [0xef, 0xbb, 0xbf] : []), Buffer.from(text, 'utf8')]));
+      }
+      return 'written';
+    },
+  }).catch(() => 'cancelled' as const);
+  c.review = undefined;
+  if (result !== 'applied') { post({ type: 'reviewEnd', tab: 'app' }); }
+  await load();
 }
 
 const IMAGE_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };

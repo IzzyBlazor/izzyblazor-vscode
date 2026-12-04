@@ -7,7 +7,7 @@ import { tierLabel } from '../../catalog';
 import { itemCommand } from '../../cli';
 import { policyArgs } from '../../configure';
 import { pageAccess } from '../../pages';
-import { appTitles, closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
+import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
 import { status } from '../../sidebar';
 import * as fs from 'node:fs';
 import { answer, differences, extension, file, izzyRuns, reset, shown, shownMessage, shownText, wait } from './helpers';
@@ -187,15 +187,33 @@ suite('Configure', () => {
     closeConfigure();
   });
 
-  test('Change Them to AppTitle: only the tag names change, in every page, saved', async () => {
+  test('Change Them to AppTitle: reviewed in the page, only the tag names change, then undone', async () => {
     const denied = 'Components/Account/Pages/AccessDenied.razor';
-    assert.match(fs.readFileSync(file(denied), 'utf8'), /<PageTitle>Access denied<\/PageTitle>/);
-    await appTitles({ root: vscode.Uri.file(file('')) }, { confirm: false });
-    assert.match(fs.readFileSync(file(denied), 'utf8'), /<AppTitle>Access denied<\/AppTitle>/, 'Saved, the title kept.');
-    const changed = differences();
-    assert.strictEqual(changed.length, 52, changed.join(', '));
-    assert.ok(changed.every((d) => /^changed .*\.razor$/.test(d)), changed.join(', '));
-    await shownMessage(/^Changed 52 pages to <AppTitle>\.$/);
+    await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
+    await until(() => lastState());
+    const review = async () => {
+      posted.length = 0;
+      const done = fromPage({ type: 'appTitles' });
+      const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined);
+      return { r, done };
+    };
+    // Every page, one line each; Discard writes nothing.
+    let { r, done } = await review();
+    assert.strictEqual(r.files.length, 52);
+    assert.ok(r.files.every((f) => f.kind === 'changed' && f.added === 1 && f.removed === 1), JSON.stringify(r.files.slice(0, 3)));
+    await fromPage({ type: 'decide', apply: false });
+    await done;
+    assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
+    // Apply: the title kept, the tag changed; Undo puts every page back.
+    ({ r, done } = await review());
+    await fromPage({ type: 'decide', apply: true });
+    await done;
+    assert.ok(posted.some((m) => (m as { type: string }).type === 'applied'));
+    assert.match(fs.readFileSync(file(denied), 'utf8'), /<AppTitle>Access denied<\/AppTitle>/);
+    assert.strictEqual(differences().length, 52);
+    await fromPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+    closeConfigure();
   });
 
   test('Database in the page: only what changed is sent, reviewed beside it', async () => {
