@@ -118,6 +118,16 @@ suite('Breadcrumbs and the Preview', () => {
     const byAddress = await pages.rowForAddress('/deals/5');
     assert.strictEqual(byAddress, byFile);
     assert.strictEqual(await pages.rowForFile(vscode.Uri.file(file('Components/Layout/MainLayout.razor'))), undefined, 'a component isn’t a page');
+
+    // Find a Page… has every page, the ones in closed groups too (VS Code's find in a tree sees only drawn rows).
+    const picks = await pages.pagePicks();
+    const detail = picks.find((p) => p.description === '/deals/{Id}');
+    assert.ok(detail, `Find a Page should list /deals/{Id}. Has: ${picks.map((p) => p.description).join(', ')}`);
+    assert.strictEqual(detail.label, '$(lock) Detail');
+    assert.match(detail.detail ?? '', /Deals[\\/]Detail\.razor$/);
+    assert.strictEqual(picks.length, new Set(picks.map((p) => p.row)).size);
+    // Expand All opens each row with pages under it, with or without the view showing.
+    await vscode.commands.executeCommand('izzy.pages.expandAll');
   });
 
   test('a Pages row opens its file in the code’s group, not over the Preview', async function () {

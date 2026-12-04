@@ -259,7 +259,7 @@ export function html(webview: vscode.Webview, nonce: string, desc: ItemDescripti
       // A folder or file: Browse, or type it.
       control = `<div class="folder"><vscode-textfield id="f-${esc(name)}" name="${esc(name)}" value="${esc(String(value).includes('{{') ? '' : value)}" placeholder="${esc(s.default ?? '')}" ${req ? 'data-required="1"' : ''} aria-describedby="h-${esc(name)}"></vscode-textfield><vscode-button secondary data-browse="${esc(name)}" icon="${pathKind(s) === 'file' ? 'file' : 'folder-opened'}">Browse…</vscode-button></div>`;
     } else {
-      control = `<vscode-textfield ${s.type === 'integer' ? 'type="number"' : ''} id="f-${esc(name)}" name="${esc(name)}" value="${esc(String(value).includes('{{') ? '' : value)}" placeholder="${esc(s.default)}" ${s.pattern ? `data-pattern="${esc(s.pattern)}"` : ''} ${req ? 'data-required="1"' : ''} aria-describedby="h-${esc(name)}"></vscode-textfield>`;
+      control = `<vscode-textfield ${s.type === 'integer' ? 'type="number"' : ''} id="f-${esc(name)}" name="${esc(name)}" value="${esc(String(value).includes('{{') ? '' : value)}" placeholder="${esc(s.default)}" ${s.pattern ? `data-pattern="${esc(s.pattern)}"` : ''} ${s['x-pattern-message'] ? `data-pattern-why="${esc(s['x-pattern-message'])}"` : ''} ${req ? 'data-required="1"' : ''} aria-describedby="h-${esc(name)}"></vscode-textfield>`;
     }
     return `<div class="field"><vscode-label for="f-${esc(name)}">${esc(settingLabel(name, s))}</vscode-label>${control}${help}</div>`;
   };
@@ -312,6 +312,7 @@ ${elementsHead(webview, nonce)}
   .warn { color: var(--vscode-editorWarning-foreground); }
   .fieldnote { display: flex; gap: 6px; align-items: flex-start; margin: 2px 0 0; max-width: 480px; }
   .fieldnote vscode-icon { flex: none; margin-top: 1px; color: var(--vscode-editorInfo-foreground); }
+  .fieldnote.bad { color: var(--vscode-errorForeground); } .fieldnote.bad vscode-icon { color: var(--vscode-errorForeground); }
   .notes { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0 8px; }
   .notes vscode-icon { color: var(--vscode-editorWarning-foreground); flex: none; margin-top: 2px; }
   .notes p { margin: 0 0 4px; } .notes p:last-child { margin: 0; }
@@ -486,7 +487,23 @@ ${elementsHead(webview, nonce)}
     }
     vscode.postMessage({ type: 'change', values: read() });
   }, true);
-  form.addEventListener('input', () => vscode.postMessage({ type: 'change', values: read() }));
+  form.addEventListener('input', (e) => {
+    vscode.postMessage({ type: 'change', values: read() });
+    // A value that can't be right is marked as it's typed, the reason under the field (not only on Review Changes).
+    const el = e.target;
+    if (!el || !el.dataset || !el.dataset.pattern || el.dataset.entry) return;
+    const inner = e.composedPath()[0];
+    const val = String((inner && inner.value !== undefined ? inner.value : el.value) || '');
+    const bad = !!val && !new RegExp('^(?:' + el.dataset.pattern + ')$').test(val);
+    el.invalid = bad;
+    let note = el.parentElement.querySelector(':scope > .fieldnote.bad');
+    if (bad && !note) {
+      note = document.createElement('p'); note.className = 'fieldnote bad';
+      const ic = document.createElement('vscode-icon'); ic.setAttribute('name', 'error'); note.append(ic);
+      note.append(document.createElement('span')); el.after(note);
+    }
+    if (note) { if (bad) note.lastChild.textContent = el.dataset.patternWhy || 'This isn’t in the expected form.'; else note.remove(); }
+  });
   // Required fields and patterns, checked before submitting; the field is marked and the reason shown.
   const valid = () => {
     for (const el of form.querySelectorAll('vscode-textfield')) {
@@ -494,7 +511,7 @@ ${elementsHead(webview, nonce)}
       const label = (el.id && (form.querySelector('vscode-label[for="' + el.id + '"]') || {}).textContent) || el.getAttribute('aria-label') || 'This field';
       let why = '';
       if (el.dataset.required && !val) why = label + ' is required.';
-      else if (val && el.dataset.pattern && !new RegExp('^(?:' + el.dataset.pattern + ')$').test(val)) why = label + ' isn\u2019t in the expected form.';
+      else if (val && el.dataset.pattern && !new RegExp('^(?:' + el.dataset.pattern + ')$').test(val)) why = el.dataset.patternWhy || label + ' isn\u2019t in the expected form.';
       el.invalid = !!why;
       if (why) { document.getElementById('error').textContent = why; el.focus(); return false; }
     }
@@ -518,7 +535,7 @@ ${elementsHead(webview, nonce)}
     if (data.type === 'error') { document.getElementById('error').textContent = data.message; document.getElementById('dry').textContent = ''; }
     if (data.type === 'intent') document.getElementById('intent').textContent = data.text;
     if (data.type === 'notes') {
-      for (const n of document.querySelectorAll('.fieldnote')) n.remove();
+      for (const n of document.querySelectorAll('.fieldnote:not(.bad)')) n.remove();
       for (const [name, text] of Object.entries(data.map)) {
         const f = document.getElementById('f-' + name), box = f && f.closest('.field');
         if (!box || !text) continue;

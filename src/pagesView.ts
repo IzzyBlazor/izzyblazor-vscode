@@ -164,6 +164,67 @@ export class PagesProvider implements vscode.TreeDataProvider<PageRow>, vscode.D
     await this.select(row || undefined);
   }
 
+  /** Every row under these, parents before their children. */
+  private async allRows(): Promise<PageRow[]> {
+    const out: PageRow[] = [];
+    const walk = (rows: PageRow[]) => { for (const r of rows) { out.push(r); walk(r.kids); } };
+    walk(await this.getChildren());
+    return out;
+  }
+
+  /**
+   * Expand All, beside VS Code's Collapse All (which has no Expand All of its own): opens every row that has
+   * pages under it, then goes back to the page you're on, else the top.
+   */
+  async expandAll() {
+    if (!this.view) { return; }
+    const rows = await this.allRows();
+    for (const row of rows.filter((r) => r.kids.length)) {
+      try { await this.view.reveal(row, { expand: true, select: false, focus: false }); } catch { /* redrawn meanwhile */ }
+    }
+    const editor = vscode.window.activeTextEditor;
+    const current = editor && await this.rowForFile(editor.document.uri);
+    try { await this.view.reveal(current || rows[0], { select: !!current, focus: false }); } catch { /* redrawn meanwhile */ }
+  }
+
+  /**
+   * Find a Page…: every page by title, address and file, closed groups included (VS Code's find in a tree
+   * only sees the rows it has drawn). The one picked opens, which selects it here; its button previews it.
+   */
+  /** Find a Page…'s entries: every page, closed groups included. */
+  async pagePicks(): Promise<(vscode.QuickPickItem & { row: Extract<PageRow, { type: 'page' }> })[]> {
+    const rows = (await this.allRows()).filter((r): r is Extract<PageRow, { type: 'page' }> => r.type === 'page');
+    const many = (await this.apps()).length > 1;
+    const preview: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('open-preview'), tooltip: 'Show in the Preview' };
+    return rows.map((row) => {
+      const locked = row.pages.locked.has(routeKey(row.route));
+      return {
+        row,
+        label: `$(${locked ? 'lock' : 'file'}) ${row.pages.titles.get(routeKey(row.route)) ?? row.route.template}`,
+        description: plainAddress(row.route.template || '/'),
+        detail: `${many ? `${row.pages.project.name} · ` : ''}${pageFile(row.route.uri.fsPath, row.pages.project.root.fsPath)}`,
+        buttons: [preview],
+      };
+    });
+  }
+
+  async findPage() {
+    const qp = vscode.window.createQuickPick<Awaited<ReturnType<PagesProvider['pagePicks']>>[number]>();
+    qp.title = 'Find a Page';
+    qp.placeholder = 'Type a page’s title, address or file';
+    qp.matchOnDescription = true;
+    qp.matchOnDetail = true;
+    qp.items = await this.pagePicks();
+    qp.onDidTriggerItemButton((e) => { qp.hide(); void vscode.commands.executeCommand('izzy.previewPage', { route: e.item.row.route }); });
+    qp.onDidAccept(() => {
+      const picked = qp.selectedItems[0];
+      qp.hide();
+      if (picked) { void vscode.commands.executeCommand('izzy.openPage', { route: picked.row.route }); }
+    });
+    qp.onDidHide(() => qp.dispose());
+    qp.show();
+  }
+
   getTreeItem(row: PageRow): vscode.TreeItem {
     const root = row.pages.project.root.fsPath;
     if (row.type === 'app') {

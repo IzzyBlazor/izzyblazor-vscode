@@ -190,6 +190,12 @@ suite('IzzyBlazor against the real izzy', () => {
       const args = panel!.args({ ...initial, Name: 'TestPage' });
       assert.ok(args.includes('--nav'), `The command should have --nav: ${args.join(' ')}`);
       assert.ok(!args.includes('--route') && !args.includes('--folder'), `izzy picks the route and folder: ${args.join(' ')}`);
+      // The Route field's placeholder is the route izzy gives the name (checked against izzy alpha.33), and a
+      // name typed as words reads as the name it should be; the Name field says why it isn't one.
+      const route = async (Name: string) => (await panel!.placeholders!({ Name })).Route;
+      assert.deepStrictEqual(await Promise.all(['TestPage', 'Test Page', 'OrderHistory2FA', 'HTMLEditor'].map(route)),
+        ['test-page', 'test-page', 'order-history2-fa', 'htmleditor']);
+      assert.match(String(desc.parameters.properties.Name['x-pattern-message']), /no spaces/);
       return { ...initial, Name: 'TestPage', Nav: true };
     };
     let applied: string[] = [];

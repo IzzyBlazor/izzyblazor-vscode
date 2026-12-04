@@ -3,7 +3,7 @@
   "displayName": "IzzyBlazor",
   "description": "Build Blazor apps with IzzyBlazor: browse the catalog, insert blocks and components at the cursor, edit component properties, and check pages for accessibility problems.",
   "publisher": "izzyblazor",
-  "version": "0.1.0-alpha.78",
+  "version": "0.1.0-alpha.80",
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
     "vscode": "^1.101.0"
@@ -442,6 +442,24 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "izzy.pages.expandAll",
+        "title": "Expand All",
+        "category": "IzzyBlazor",
+        "icon": "$(expand-all)"
+      },
+      {
+        "command": "izzy.pages.find",
+        "title": "Find a Page…",
+        "category": "IzzyBlazor",
+        "icon": "$(search)"
+      },
+      {
+        "command": "izzy.audit.expandAll",
+        "title": "Expand All",
+        "category": "IzzyBlazor",
+        "icon": "$(expand-all)"
+      },
+      {
         "command": "izzy.pages.refresh",
         "title": "Refresh Pages",
         "category": "IzzyBlazor",
@@ -625,8 +643,23 @@
           "group": "navigation@9"
         },
         {
+          "command": "izzy.pages.find",
+          "when": "view == izzy.pages",
+          "group": "navigation@6"
+        },
+        {
+          "command": "izzy.pages.expandAll",
+          "when": "view == izzy.pages",
+          "group": "navigation@9"
+        },
+        {
           "command": "izzy.pages.refresh",
           "when": "view == izzy.pages",
+          "group": "navigation@7"
+        },
+        {
+          "command": "izzy.audit.expandAll",
+          "when": "view == izzy.accessibility && izzy.audit.hasResults",
           "group": "navigation@9"
         },
         {
@@ -897,6 +930,18 @@
         {
           "command": "izzy.pages.refresh",
           "when": "false"
+        },
+        {
+          "command": "izzy.pages.expandAll",
+          "when": "false"
+        },
+        {
+          "command": "izzy.audit.expandAll",
+          "when": "false"
+        },
+        {
+          "command": "izzy.pages.find",
+          "when": "izzy.hasProject"
         },
         {
           "command": "izzy.newColor",

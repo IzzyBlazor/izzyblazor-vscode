@@ -310,6 +310,13 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
   readonly onDidChangeTreeData = this.emitter.event;
   constructor(private readonly audit: Audit) {}
   refresh() { this.emitter.fire(undefined); }
+  /**
+   * Expand All (VS Code has only Collapse All): the pages are drawn again open, under new ids, since VS Code
+   * keeps a row's own open or closed state for an id it has seen. Findings stay closed: their elements are many.
+   */
+  private round = 0;
+  private open = false;
+  expandAll() { this.round++; this.open = true; this.refresh(); }
 
   getChildren(node?: Node): Node[] {
     const a = this.audit;
@@ -349,7 +356,8 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
       case 'page': {
         const p = node.page;
         const n = p.findings.length;
-        const item = new vscode.TreeItem(p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 ? C.Expanded : C.Collapsed) : C.None);
+        const item = new vscode.TreeItem(p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 || this.open ? C.Expanded : C.Collapsed) : C.None);
+        item.id = `audit#${this.round}#${p.path}`;
         item.description = [
           p.blocked?.why === 'signIn' ? 'needs sign-in' : p.blocked ? 'the account can’t open it' : p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems found',
           p.signedInAs !== undefined && !p.blocked ? 'signed in' : undefined,
@@ -981,6 +989,9 @@ export class Audit implements vscode.Disposable {
     this.past = undefined;
     this.publish();
   }
+
+  /** Expand All in the view's title bar: every page open to its findings. */
+  expandAll() { this.tree.expandAll(); }
 
   clear() {
     this.past = undefined;

@@ -61,6 +61,8 @@ export interface SettingSchema {
   /** What people read for each `enum` value, in the same order (`sqlserver` → SQL Server). */
   'x-enum-titles'?: string[];
   /** The extension's own: what's set now, for a secret field izzy doesn't fill (a connection string without its password). */
+  /** The extension's own: what to say when a value doesn't match `pattern`. */
+  'x-pattern-message'?: string;
   'x-current'?: string;
   /** For development only: the form says so. */
   'x-dev-only'?: boolean;

@@ -182,6 +182,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.audit.rerun', () => audit.rerun());
   cmd('izzy.audit.rerunPage', (node) => audit.rerunPage(node));
   cmd('izzy.audit.clear', () => audit.clear());
+  cmd('izzy.audit.expandAll', () => audit.expandAll());
   cmd('izzy.audit.openReport', () => audit.openReport());
   cmd('izzy.audit.pastAudits', () => audit.pastAudits());
   cmd('izzy.audit.backToLatest', () => audit.backToLatest());
@@ -296,6 +297,8 @@ export async function activate(context: vscode.ExtensionContext) {
   pages.attach(pagesView);
   context.subscriptions.push(pages, pagesView, preview.onDidNavigate((at) => { void pages.revealAddress(at); }));
   cmd('izzy.pages.refresh', () => pages.refresh());
+  cmd('izzy.pages.expandAll', () => pages.expandAll());
+  cmd('izzy.pages.find', () => pages.findPage());
   cmd('izzy.openPage', (node?: { route?: Route }) => node?.route && preview.openFile(node.route));
   const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, tokenHelp);
   context.subscriptions.push(themeEditor);
@@ -923,9 +926,15 @@ async function chosenFolder(project: ProjectInfo, arg: unknown): Promise<string 
 }
 
 const PASCAL_PATTERN = '[A-Z][A-Za-z0-9_]*';
-const PASCAL = (v: string) => (new RegExp(`^${PASCAL_PATTERN}$`).test(v) ? undefined : 'Use a name like OrderList: letters and digits, starting with a capital letter.');
+const PASCAL_MESSAGE = 'Use a name like OrderList: letters and digits, starting with a capital letter, no spaces.';
+const PASCAL = (v: string) => (new RegExp(`^${PASCAL_PATTERN}$`).test(v) ? undefined : PASCAL_MESSAGE);
 /** The route izzy makes from a page's name: OrderList → order-list. */
-const kebabRoute = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+/**
+ * The route izzy gives a page's name: OrderHistory → order-history, HTMLEditor → htmleditor. A name typed as
+ * words ("Test Page", which izzy refuses as a name) reads as the name it should be (TestPage → test-page).
+ */
+const kebabRoute = (name: string) => name.trim().replace(/[\s-]+([A-Za-z0-9])/g, (_, c: string) => c.toUpperCase())
+  .replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
 
 async function projectFrom(arg: unknown): Promise<ProjectInfo | undefined> {
   const p = (arg as { project?: ProjectInfo } | undefined)?.project;
@@ -958,7 +967,7 @@ async function newFile(project: ProjectInfo, id: 'page' | 'razor', title: string
   const desc = await busy(izzy.describe({ id, kind: 'page' }, project.root.fsPath)).catch((e) => { void handleCliError(account, e); return undefined; });
   if (!desc) { return; }
   const props: Record<string, SettingSchema> = JSON.parse(JSON.stringify(desc.parameters.properties));
-  if (props.Name) { Object.assign(props.Name, { pattern: PASCAL_PATTERN, 'x-required': true, 'x-priority': 'important' }); }
+  if (props.Name) { Object.assign(props.Name, { pattern: PASCAL_PATTERN, 'x-pattern-message': PASCAL_MESSAGE, 'x-required': true, 'x-priority': 'important' }); }
   opts.shown?.(props);
   const shown = { ...desc, parameters: { ...desc.parameters, properties: props } } as ItemDescription;
   const args = (v: Values) => ['add', id, ...settingFlags(desc, (opts.toIzzy ?? ((x) => x))(v)), '--project', project.csproj.fsPath];
