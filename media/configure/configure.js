@@ -135,7 +135,7 @@
 
   function doneHtml(t) {
     const files = /^(Created|Changed)/.test(applied[t]);
-    return `<div class="done" role="status">${icon('pass')}<span class="t">${esc(applied[t])}.</span>${btn('undo', 'Undo', true)}${files ? btn('build', 'Build the App', true) : ''}</div>`;
+    return `<div class="done" role="status">${icon('pass')}<span class="t">${esc(applied[t])}.</span>${btn('undo', 'Undo', true)}${files ? btn('build', 'Build the App', true) : ''}<vscode-icon name="close" action-icon id="doneClose" label="Dismiss" title="Dismiss (Undo Last Change in the Project view still takes it back)"></vscode-icon></div>`;
   }
 
   // ------------------------------------------------------------ settings fields from izzy's settings
@@ -791,6 +791,7 @@
     $('apply')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: true }));
     $('discard')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: false }));
     $('undo')?.addEventListener('click', () => { delete applied[tab]; host.postMessage({ type: 'undo' }); });
+    $('doneClose')?.addEventListener('click', () => { delete applied[tab]; render(); });
     $('build')?.addEventListener('click', () => host.postMessage({ type: 'build' }));
     $('check')?.addEventListener('click', () => host.postMessage({ type: 'check', tab }));
     $('toAuth')?.addEventListener('click', () => { tab = 'auth'; keep(); render(); });
