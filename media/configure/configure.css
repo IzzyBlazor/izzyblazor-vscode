@@ -62,11 +62,20 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .f .bad { margin: 0; color: var(--vscode-errorForeground); }
 .row2 { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 0 12px; max-width: 572px; }
 .row2 .f { max-width: none; }
-.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, var(--vscode-panel-border))); border-radius: 3px; overflow: hidden; margin: 2px 0 6px 10px; }
+.seg { display: inline-flex; align-self: flex-start; flex-wrap: wrap; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, var(--vscode-panel-border))); border-radius: 3px; overflow: hidden; margin: 2px 0 6px 10px; }
 .seg button { background: transparent; border: 0; border-right: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); padding: 4px 12px; cursor: pointer; }
 .seg button:last-child { border-right: 0; }
 .seg button[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .preset { margin: 0 0 10px 10px; max-width: 560px; color: var(--vscode-descriptionForeground); }
+.row2.wide { grid-template-columns: minmax(0, 1fr) 120px; }
+.withbtn { display: flex; gap: 6px; align-items: center; }
+.withbtn vscode-textfield { flex: 1; min-width: 0; }
+.withbtn vscode-button { flex: none; }
+.note.warnnote { max-width: 548px; margin: 4px 0 8px 12px; padding: 8px 10px; border: 1px solid var(--vscode-editorWarning-foreground, var(--vscode-panel-border)); border-radius: 3px; color: var(--vscode-foreground); }
+.note.warnnote vscode-icon { color: var(--vscode-editorWarning-foreground); flex: none; }
+.card.warn { border-color: var(--vscode-editorWarning-foreground, var(--vscode-panel-border)); }
+.card.warn .head vscode-icon { color: var(--vscode-editorWarning-foreground); }
+dl.facts dd vscode-icon { vertical-align: middle; }
 
 /* The bar under the settings: what changed, Review Changes, the command */
 .bar { margin-top: 14px; padding: 10px 12px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); display: flex; flex-direction: column; gap: 10px; max-width: 572px; }

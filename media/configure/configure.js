@@ -34,9 +34,10 @@
       case 'preparing': reviewing[m.tab] = 'preparing'; delete applied[m.tab]; render(); break;
       case 'review': reviewing[m.tab] = m; render(); break;
       case 'reviewEnd': delete reviewing[m.tab]; render(); break;
-      case 'applied': delete reviewing[m.tab]; applied[m.tab] = m.what; edits[m.tab] = {}; preset = null; newPolicy = null; render(); break;
+      case 'applied': delete reviewing[m.tab]; applied[m.tab] = m.what; edits[m.tab] = {}; preset = null; useString = false; newPolicy = null; render(); break;
       case 'checking': checking[m.tab] = true; render(); break;
       case 'select': policy = m.name; keep(); render(); break;
+      case 'browsed': edits[m.tab][m.field] = m.value; if (tab === m.tab) { render(); askCommand(); } break;
     }
   });
 
@@ -116,14 +117,18 @@
     let control;
     if (s.enum) {
       const titles = overlay.titles || s['x-enum-titles'] || [];
-      control = `<vscode-single-select data-f="${esc(name)}" aria-label="${esc(label)}">${s.enum.map((o, i) => `<vscode-option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(titles[i] || o)}</vscode-option>`).join('')}</vscode-single-select>`;
+      // Not set: what that means ("Prefer (the default)"), not the first choice, which would look like a setting.
+      const unset = v === '' && overlay.unset ? `<vscode-option value="" selected>${esc(overlay.unset)}</vscode-option>` : '';
+      const opts = s.enum.map((o, i) => (unset && o === overlay.same ? '' : `<vscode-option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(titles[i] || o)}</vscode-option>`)).join('');
+      control = `<vscode-single-select data-f="${esc(name)}" aria-label="${esc(label)}">${unset}${opts}</vscode-single-select>`;
     } else if (s.type === 'boolean') {
       control = `<vscode-checkbox data-f="${esc(name)}" label="${esc(label)}" ${String(v) === 'true' ? 'checked' : ''}></vscode-checkbox>`;
     } else if (s.writeOnly || s['x-secret']) {
-      const has = s['x-has-value'] ?? overlay.has;
-      control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${has ? 'Set on this machine. Leave empty to keep it.' : 'Not set on this machine'}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
+      const has = overlay.has ?? s['x-has-value'];
+      control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${esc(overlay.placeholder || (has ? 'Set on this machine. Leave empty to keep it.' : 'Not set on this machine'))}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
     } else {
       control = `<vscode-textfield data-f="${esc(name)}" ${s.type === 'integer' ? 'type="number"' : ''} value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textfield>`;
+      if (overlay.browse) { control = `<div class="withbtn">${control}<vscode-button secondary data-browse="${esc(name)}">Browse…</vscode-button></div>`; }
     }
     const lab = s.type === 'boolean' ? '' : `<vscode-label>${esc(label)}</vscode-label>`;
     return `<div class="f ${modified(t, name, s) ? 'mod' : ''}" data-field="${esc(name)}">${lab}${control}${help ? `<p class="help">${esc(help)}</p>` : ''}</div>`;
@@ -210,7 +215,7 @@
       : `<div class="card err"><div class="head">${icon('error')}${esc(checkTitle(chk, host))}</div>${esc(chk.check?.error?.message || chk.error || '')}</div>`) : '';
     const left = `<section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(e.warnings)}${card}</section>`;
     // Settings: izzy's, in its order, Port beside Security.
-    const f = (n) => (p[n] ? field('email', n, p[n], EMAIL[n]) : '');
+    const f = (n) => (p[n] ? field('email', n, p[n], n === 'Password' ? { ...EMAIL[n], has: !!e.password?.set } : EMAIL[n]) : '');
     const presets = set ? '' : `<vscode-label>Start from</vscode-label><div class="seg" role="group" aria-label="Start from">${PRESETS.map((x) => `<button data-preset="${x.id}" aria-pressed="${preset === x.id}">${esc(x.title)}</button>`).join('')}</div>${preset ? `<p class="preset">${esc(PRESETS.find((x) => x.id === preset).note)}</p>` : ''}`;
     const right = `<section><h2>${set ? 'Settings' : 'Set Up Email'}</h2>${presets}
       ${f('Host')}<div class="row2">${f('Port')}${f('Security')}</div>${f('UserName')}${f('Password')}${f('From')}${f('FromName')}
@@ -231,40 +236,123 @@
   const checkTitle = (c, host) => ({ auth: `Couldn’t sign in to ${host}`, network: `Couldn’t reach ${host}`, tls: `The secure connection to ${host} failed` }[c.check?.error?.kind] || 'The check failed');
   const checkWhy = (c, host) => ({ auth: 'The server turned down the sign-in.', network: `${host} didn’t answer.`, tls: 'The secure connection failed.' }[c.check?.error?.kind] || (c.check?.error?.message || c.error || ''));
 
-  // ------------------------------------------------------------ Database (its settings still open the form)
+  // ------------------------------------------------------------ Database
 
   const KINDS = { sqlite: 'SQLite', sqlserver: 'SQL Server', postgres: 'PostgreSQL' };
+  const KIND_WHAT = { sqlite: 'SQLite, a file beside the app, no server', sqlserver: 'SQL Server or Azure SQL', postgres: 'PostgreSQL' };
+  const PORTS = { sqlserver: '1433', postgres: '5432' };
+  const DB = {
+    Provider: { label: 'Kind' },
+    File: { help: 'From the app’s folder, such as Data/app.db.', browse: true },
+    Host: { label: 'Server', placeholder: 'localhost', help: 'Its name or address. For SQL Server an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
+    Port: { help: 'Only when it isn’t the usual one.' },
+    Name: { label: 'Database', help: 'Its name on the server.' },
+    Auth: { label: 'Sign-in', help: '', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
+    User: { help: '' },
+    Password: { help: 'Goes to user secrets on this machine, never to appsettings.json, never shown.' },
+    Encrypt: { help: '', unset: 'Yes (the default)', same: 'true', titles: ['Yes', 'Strict (the certificate always checked)', 'No'] },
+    SslMode: { label: 'SSL mode', help: '', unset: 'Prefer (the default)', same: 'prefer', titles: ['Off', 'Allow', 'Prefer', 'Require', 'Check the certificate', 'Check the certificate and host (for production)'] },
+    ConnectionString: { label: 'Connection string', help: 'The whole connection string, in place of the fields. izzy checks it the same way, and its password goes to user secrets on this machine.' },
+  };
+  /** The connection string field in place of the fields. */
+  let useString = false;
+
+  const dbKind = () => shownValue('database', 'Provider', view.database.settings.properties.Provider) || 'sqlite';
+  /** A field shown for the kind picked (x-providers) and, for SQL Server, the way it signs in (x-auth). */
+  function dbShown(name, s) {
+    const kind = dbKind();
+    if (name === 'Provider') { return true; }
+    if (name === 'ConnectionString') { return useString; }
+    if (useString) { return false; }
+    if (s['x-providers'] && !s['x-providers'].includes(kind)) { return false; }
+    if (s['x-auth'] && kind === 'sqlserver') {
+      const auth = shownValue('database', 'Auth', view.database.settings.properties.Auth) || 'sql';
+      if (!s['x-auth'].includes(auth)) { return false; }
+    }
+    return true;
+  }
+
   function databaseHtml() {
     const d = view.database;
     if (!d) { return unreadable('database') || ''; }
-    if (!d.provider) {
-      return status('none', 'database', '<b>Your app has no database.</b> Give it one with Entity Framework Core: SQLite (a file beside the app), SQL Server or PostgreSQL.', btn('form', 'Set Up a Database…'));
-    }
+    const p = d.settings.properties;
+    const set = !!d.provider;
     const kind = KINDS[d.provider] || d.provider;
     const f = d.connection?.fields || {};
-    const where = d.provider === 'sqlite' ? f.File : [f.Host, f.Name].filter(Boolean).join(' · ');
+    const where = d.provider === 'sqlite' ? f.File : [f.Name, f.Host].filter(Boolean).join(' on ');
     const chk = view.checks?.database;
-    const pending = chk?.check?.migrations?.pending || [];
+    const c = chk?.check;
+    const pending = c?.migrations?.pending || [];
+    const checkBtn = (label, secondary) => btn('check', checking.database ? 'Checking…' : label, secondary, checking.database ? 'disabled' : '');
     let st;
-    if (chk && !chk.check?.ok) {
-      st = status('err', 'error', `<b>The database didn’t answer.</b> ${esc(chk.check?.error?.message || chk.error || '')}`, btn('check', checking.database ? 'Checking…' : 'Check Again', false, checking.database ? 'disabled' : ''));
+    if (!set) {
+      st = status('none', 'database', '<b>Your app has no database.</b> Give it one with Entity Framework Core: SQLite (a file beside the app, no server), SQL Server or PostgreSQL.');
+    } else if (chk && !c?.ok) {
+      st = status('err', 'error', `<b>The database didn’t answer.</b> ${esc(c?.error?.message || chk.error || '')}`, checkBtn('Check Again'));
     } else if (chk && pending.length) {
-      st = status('warn', 'warning', `<b>The database answered, but ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied yet:</b> ${esc(pending.join(', '))}. The app applies them when it starts, or run dotnet ef database update.`, btn('check', 'Check Again', true));
+      st = status('warn', 'warning', `<b>The database answered, but ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</b> Its tables aren’t all there yet.`, checkBtn('Check Again', true));
     } else if (chk) {
-      st = status('ok', 'pass', `<b>Your app keeps its data in ${kind}, and it answers.</b> ${where ? esc(where) + '. ' : ''}Every migration is applied. Checked ${ago(chk.at)}.`, btn('check', checking.database ? 'Checking…' : 'Check the Connection', true, checking.database ? 'disabled' : ''));
+      st = status('ok', 'pass', `<b>Your app keeps its data in ${esc(kind)}, and it answers.</b> ${where ? esc(where) + '. ' : ''}Checked ${ago(chk.at)}.`, checkBtn('Check the Connection', true));
     } else {
-      st = status('ok', 'database', `<b>Your app keeps its data in ${kind}.</b> ${where ? esc(where) + '. ' : ''}Not checked yet.`, btn('check', checking.database ? 'Checking…' : 'Check the Connection', false, checking.database ? 'disabled' : ''));
+      st = status('ok', 'database', `<b>Your app keeps its data in ${esc(kind)}.</b> ${where ? esc(where) + '. ' : ''}Not checked yet.`, checkBtn('Check the Connection'));
     }
-    const facts = [
-      ['Kind', esc(kind)],
-      where ? [d.provider === 'sqlite' ? 'File' : 'Server', esc(where)] : null,
-      d.connection ? ['Connection', `${esc(d.connection.name)}, from ${esc(d.connection.source)}`] : null,
-      d.context ? ['Through', `<button class="link" data-open="${esc(d.context.path)}" data-line="${d.context.line}">${esc(d.context.name)}</button> in ${esc(d.context.path)}`] : null,
+    const name = (id) => id.replace(/^\d+_/, '');
+    const m = d.migrations;
+    const facts = set ? [
+      ['Kind', esc(KIND_WHAT[d.provider] || kind)],
+      where ? [d.provider === 'sqlite' ? 'File' : 'Database', `${esc(where)}${d.provider === 'sqlite' ? ` <vscode-icon name="go-to-file" action-icon data-reveal="${esc(f.File)}" label="Show in the Explorer" title="Show in the Explorer"></vscode-icon>` : ''}`] : null,
+      d.connection ? ['Connection', `${esc(d.connection.name)}, from ${esc(d.connection.source)}${d.connection.environment ? ` (${esc(d.connection.environment)})` : ''}`] : null,
+      d.context ? ['Kept by', `${esc(d.context.name)}, <button class="link" data-open="${esc(d.context.path)}" data-line="${d.context.line}">${esc(d.context.path)} line ${d.context.line}</button>`] : null,
       d.package ? ['Package', `${esc(d.package.id)} ${esc(d.package.version)}`] : null,
-      d.migrations ? ['Migrations', `${plural(d.migrations.ids.length, 'migration', 'migrations')} in ${esc(d.migrations.folder)}`] : null,
-    ];
-    return st + `<div class="cols"><section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(d.warnings)}</section>
-      <section><h2>Settings</h2><p class="dim">Another kind changes Program.cs, the package and the starter’s migrations; the data isn’t moved. A password goes to user secrets on this machine.</p><div class="buttons">${btn('form', 'Change Settings…')}</div></section></div>`;
+      m ? ['Migrations', m.ids.length ? `<button class="link" data-reveal="${esc(m.folder)}">${esc(m.folder)}</button>: ${esc(andList(m.ids.map(name)))}` : 'None yet'] : null,
+    ] : [['Keeps its data', '<span class="dim">Nowhere yet</span>']];
+    let card = '';
+    if (c?.ok) {
+      const mm = c.migrations || { applied: [], pending: [], notInApp: [] };
+      const extra = (mm.notInApp || []).length ? ` The database has ${plural(mm.notInApp.length, 'migration', 'migrations')} the app doesn’t know: ${esc(andList(mm.notInApp.map(name)))}.` : '';
+      card = pending.length
+        ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}Connected${c.database ? ` to ${esc(c.database)}` : ''}. ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</div>
+            <div>Apply ${esc(andList(pending.map(name)))} to make ${pending.length === 1 ? 'its' : 'their'} tables: run this in the app’s folder.${extra}</div>
+            <div class="cmdline" style="margin-top:6px"><code class="cmd">dotnet ef database update</code><vscode-icon name="copy" action-icon data-copytext="dotnet ef database update" label="Copy the command" title="Copy the command"></vscode-icon></div></div>`
+        : `<div class="card ok"><div class="head">${icon('pass')}Connected</div>${(mm.applied || []).length ? `${plural(mm.applied.length, 'migration', 'migrations')}, all applied.` : 'No migrations to apply.'}${c.serverVersion ? ` Version ${esc(c.serverVersion)}.` : ''}${extra}</div>`;
+    } else if (chk) {
+      card = `<div class="card err"><div class="head">${icon('error')}Couldn’t open the database</div>${esc(c?.error?.message || chk.error || '')}</div>`;
+    }
+    const left = `<section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(d.warnings)}${card}</section>`;
+
+    const picked = dbKind();
+    const kinds = `<div class="f ${modified('database', 'Provider', p.Provider) ? 'mod' : ''}" data-field="Provider"><vscode-label id="kindLabel">Kind</vscode-label>
+      <div class="seg" role="radiogroup" aria-labelledby="kindLabel" style="margin-left:0">${p.Provider.enum.map((k, i) => `<button role="radio" data-kind="${k}" aria-checked="${k === picked}" aria-pressed="${k === picked}">${esc(p.Provider['x-enum-titles']?.[i] || KINDS[k] || k)}</button>`).join('')}</div></div>`;
+    // What another kind does to the data and the migrations, before anything else.
+    const moving = set && picked !== d.provider
+      ? `<p class="note warnnote">${icon('info')}<span>Your data stays in ${esc(where || kind)}: izzy doesn’t move it. ${m && m.ids.length ? (m.fromStarter ? `izzy makes the starter’s migrations again for ${esc(KINDS[picked])}.` : `Your migrations were made for ${esc(kind)}, so izzy leaves them: make new ones for ${esc(KINDS[picked])} afterwards.`) : ''}</span></p>` : '';
+    const g = (n) => (p[n] && dbShown(n, p[n]) ? field('database', n, p[n], dbOverlay(n)) : '');
+    const fields = useString ? g('ConnectionString')
+      : `${g('File')}<div class="row2 wide">${g('Host')}${g('Port')}</div>${g('Name')}${g('Auth')}${g('User')}${g('Password')}${g('Encrypt')}${g('TrustServerCertificate')}${g('SslMode')}`;
+    const swap = `<p style="margin:6px 0 0 12px"><button class="link" id="useString">${useString ? 'Use the Fields Instead' : 'Use a Connection String Instead'}</button></p>`;
+    const right = `<section><h2>${set ? 'Settings' : 'Set Up a Database'}</h2>${kinds}${moving}${fields}${swap}${databaseBar()}</section>`;
+    return st + `<div class="cols">${left}${right}</div>`;
+  }
+
+  /** The overlay for a database field: the port's placeholder by kind, the connection string's the app's own. */
+  function dbOverlay(n) {
+    const o = { ...DB[n] };
+    if (n === 'Port') { o.placeholder = PORTS[dbKind()] || ''; }
+    if (n === 'ConnectionString') { o.placeholder = view.database.connection?.value || 'Server=…;Database=…'; }
+    if (n === 'Password') { o.has = !!view.database.connection?.fields?.HasPassword; }
+    return o;
+  }
+
+  function databaseBar() {
+    const d = view.database, p = d.settings.properties, set = !!d.provider;
+    const shown = (n) => p[n] && dbShown(n, p[n]);
+    const filled = (n) => !shown(n) || shownValue('database', n, p[n]) !== '';
+    const needs = useString ? ['ConnectionString'] : dbKind() === 'sqlite' ? ['File'] : ['Host', 'Name'];
+    const missing = needs.filter((n) => !filled(n)).map((n) => DB[n]?.label || p[n].title || n);
+    const ch = changes('database', Object.fromEntries(Object.entries(p).filter(([n, s]) => dbShown(n, s))), DB);
+    if (set && !ch.length) { return ''; }
+    const what = missing.length ? `Fill in ${esc(andList(missing))}.` : set ? `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.` : 'izzy shows the files it changes before anything is written.';
+    return barHtml('database', what, !missing.length);
   }
 
   // ------------------------------------------------------------ Sign-in (its settings still open the form)
@@ -351,6 +439,14 @@
     host.postMessage({ type: 'addPolicy', values: { Name: d.Name, Roles: roles, Authenticated: d.Authenticated, Claims: claims, Description: d.Description } });
   }
 
+  /** The tabs whose settings are edited in the page: what izzy is sent, and the bar under them. */
+  const FORMS = {
+    email: { props: () => view.email.settings.properties, set: () => !!view.email.provider, bar: () => emailBar() },
+    database: { props: () => Object.fromEntries(Object.entries(view.database.settings.properties).filter(([n, s]) => dbShown(n, s))), set: () => !!view.database.provider, bar: () => databaseBar() },
+  };
+  const formValues = (t) => values(t, FORMS[t].props(), FORMS[t].set());
+  const hasForm = (t) => !!FORMS[t] && !!view?.[t];
+
   // ------------------------------------------------------------ events
 
   let timer;
@@ -358,19 +454,19 @@
   function askCommand() {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (tab !== 'email' || !view.email) { return; }
-      host.postMessage({ type: 'command', tab: 'email', values: values('email', view.email.settings.properties, !!view.email.provider) });
+      if (!hasForm(tab)) { return; }
+      host.postMessage({ type: 'command', tab, values: formValues(tab) });
     }, 250);
   }
 
   /** After typing: the field's changed bar and the bar under the form, without drawing the fields again. */
-  function refreshEmail() {
-    if (tab !== 'email' || !view.email) { return; }
-    const p = view.email.settings.properties;
-    for (const el of document.querySelectorAll('[data-field]')) { el.classList.toggle('mod', modified('email', el.dataset.field, p[el.dataset.field])); }
+  function refreshForm() {
+    if (!hasForm(tab)) { return; }
+    const p = view[tab].settings.properties;
+    for (const el of document.querySelectorAll('[data-field]')) { el.classList.toggle('mod', modified(tab, el.dataset.field, p[el.dataset.field])); }
     const old = $('bar');
     const t = document.createElement('div');
-    t.innerHTML = emailBar();
+    t.innerHTML = FORMS[tab].bar();
     const neu = t.firstElementChild;
     if (old && neu) { old.replaceWith(neu); } else if (old) { old.remove(); } else if (neu) { document.querySelector('.cols section:last-child')?.append(neu); }
     wireBar();
@@ -378,12 +474,9 @@
   }
 
   function wireBar() {
-    $('review')?.addEventListener('click', () => {
-      const e = view.email;
-      host.postMessage({ type: 'review', tab: 'email', values: values('email', e.settings.properties, !!e.provider) });
-    });
-    $('revert')?.addEventListener('click', () => { edits.email = {}; preset = null; render(); });
-    $('copy')?.addEventListener('click', () => host.postMessage({ type: 'copy', tab: 'email', values: values('email', view.email.settings.properties, !!view.email.provider) }));
+    $('review')?.addEventListener('click', () => host.postMessage({ type: 'review', tab, values: formValues(tab) }));
+    $('revert')?.addEventListener('click', () => { edits[tab] = {}; if (tab === 'email') { preset = null; } else { useString = false; } render(); });
+    $('copy')?.addEventListener('click', () => host.postMessage({ type: 'copy', tab, values: formValues(tab) }));
   }
 
   function after() {
@@ -418,16 +511,17 @@
     main?.addEventListener('input', (e) => {
       if (tab === 'policies' && $('pName')) { setTimeout(readPolicy); return; }
       const el = e.target.closest?.('[data-f]');
-      if (!el || tab !== 'email') { return; }
-      edits.email[el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
-      refreshEmail();
+      if (!el || !hasForm(tab)) { return; }
+      edits[tab][el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
+      refreshForm();
     });
     main?.addEventListener('change', (e) => {
       if (tab === 'policies' && $('pName')) { readPolicy(); return; }
       const el = e.target.closest?.('[data-f]');
-      if (!el || tab !== 'email') { return; }
-      edits.email[el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? String(el.checked) : String(el.value);
-      refreshEmail();
+      if (!el || !hasForm(tab)) { return; }
+      edits[tab][el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? String(el.checked) : String(el.value);
+      // SQL Server's sign-in decides which fields show.
+      if (el.dataset.f === 'Auth') { render(); askCommand(); } else { refreshForm(); }
     });
     for (const b of document.querySelectorAll('[data-diff]')) { b.addEventListener('click', () => host.postMessage({ type: 'openDiff', path: b.dataset.diff })); }
     for (const b of document.querySelectorAll('[data-open]')) { b.addEventListener('click', () => host.postMessage({ type: 'openFile', path: b.dataset.open, line: Number(b.dataset.line || 1) })); }
@@ -436,7 +530,21 @@
     $('pCancel')?.addEventListener('click', () => { newPolicy = null; render(); });
     $('pReview')?.addEventListener('click', submitPolicy);
     wireBar();
-    if (tab === 'email' && view.email && Object.keys(edits.email).length) { askCommand(); }
+    for (const b of document.querySelectorAll('[data-kind]')) {
+      b.addEventListener('click', () => { edits.database.Provider = b.dataset.kind; render(); askCommand(); document.querySelector(`[data-kind="${b.dataset.kind}"]`)?.focus(); });
+    }
+    $('useString')?.addEventListener('click', () => {
+      useString = !useString;
+      if (!useString) { delete edits.database.ConnectionString; }
+      render(); askCommand();
+      document.querySelector(useString ? '[data-f="ConnectionString"]' : '[data-f="File"], [data-f="Host"]')?.focus();
+    });
+    for (const b of document.querySelectorAll('[data-browse]')) {
+      b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value: shownValue(tab, b.dataset.browse, view[tab].settings.properties[b.dataset.browse]) }));
+    }
+    for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }
+    for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
+    if (hasForm(tab) && Object.keys(edits[tab]).length) { askCommand(); }
   }
 
   host.postMessage({ type: 'ready' });

@@ -6,6 +6,7 @@
 // The page is meant to be shared with the Visual Studio and Rider extensions later: its own logic is in
 // media/configure (plain script and styles, VS Code's theme variables only), and it talks to this file only
 // through the messages below. This side runs izzy, opens files and diffs, and keeps nothing the page can work out.
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, jsonIn } from './cli';
 import { copyText } from './copy';
@@ -46,7 +47,13 @@ export type PageMessage =
   | { type: 'addPolicy'; values: Record<string, unknown> }
   | { type: 'form'; tab: ConfigId }
   | { type: 'giveRoles' }
-  | { type: 'link'; url: string };
+  | { type: 'link'; url: string }
+  /** A path field's Browse: the IDE's file picker, the answer relative to the app's folder. */
+  | { type: 'browse'; tab: ConfigId; field: string; value?: string }
+  /** Shows a file or folder of the app in the IDE's file tree. */
+  | { type: 'reveal'; path: string }
+  /** Copies a command that isn't izzy's (dotnet ef database update). */
+  | { type: 'copyText'; text: string };
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface ConfigureHost {
@@ -208,6 +215,17 @@ async function onMessage(m: PageMessage) {
     case 'form': await c.host.form(c.project, m.tab); await load(); return;
     case 'giveRoles': await c.host.giveRoles(c.project); return;
     case 'link': if (/^https:\/\//.test(m.url)) { void vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
+    case 'browse': {
+      const root = c.project.root;
+      const start = m.value ? vscode.Uri.joinPath(root, ...m.value.split('/').slice(0, -1)) : root;
+      const picked = await vscode.window.showOpenDialog({ defaultUri: start, canSelectMany: false, openLabel: 'Use This File' });
+      if (!picked?.[0]) { return; }
+      const rel = path.relative(root.fsPath, picked[0].fsPath).split(path.sep).join('/');
+      post({ type: 'browsed', tab: m.tab, field: m.field, value: rel.startsWith('..') ? picked[0].fsPath : rel });
+      return;
+    }
+    case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
+    case 'copyText': await copyText(m.text); return;
   }
 }
 

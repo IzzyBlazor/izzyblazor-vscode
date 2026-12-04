@@ -133,6 +133,31 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('Database in the page: only what changed is sent, reviewed beside it', async () => {
+    await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
+    await until(() => lastState());
+    // Another kind with its server: the command names only those.
+    posted.length = 0;
+    await fromPage({ type: 'command', tab: 'database', values: { Provider: 'postgres', Host: 'localhost', Name: 'crm' } });
+    const cmd = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
+    assert.match(cmd?.text ?? '', /izzy database set --provider postgres --host localhost --name crm$/);
+    // A connection string is hidden in the shown command.
+    posted.length = 0;
+    await fromPage({ type: 'command', tab: 'database', values: { ConnectionString: 'Data Source=Data/other.db' } });
+    const hidden = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
+    assert.ok(hidden && !hidden.text.includes('other.db') && /<hidden>/.test(hidden.text), hidden?.text);
+    // Another file: izzy's files listed in the page; Discard writes nothing.
+    posted.length = 0;
+    const done = fromPage({ type: 'review', tab: 'database', values: { File: 'Data/crm.db' } });
+    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.ok(r.files.some((f) => f.path === 'appsettings.json' && f.kind === 'changed'), JSON.stringify(r.files));
+    assert.ok(izzyRuns.some((a) => bare(a).join(' ').startsWith('database set --file Data/crm.db') && a.includes('--dry-run')), izzyRuns.map((a) => a.join(' ')).join(' | '));
+    await fromPage({ type: 'decide', apply: false });
+    await done;
+    assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
+    closeConfigure();
+  });
+
   test('Check the Connection in the page: izzy’s answer is kept with the time', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     await until(() => lastState());
