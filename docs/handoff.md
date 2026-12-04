@@ -347,3 +347,10 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Also asked:** does either cost anything measurable at render time in Development?
     - **Why:** picking a component on the page is the quickest way to its code and its settings.
     - **Stopgap:** none; inspect mode waits for this.
+
+## The catalog (Dec 4)
+
+43. **`list --json` still returns the `email` recipe.** In izzy 0.1.0-alpha.33, `izzy list --json` has one item of kind `recipe`: `email`, "Email (SMTP)", with `show recipe email` behind it. But `izzy list --help` names only starter, kit, page, block and component; setting up email is `izzy email add smtp`, under Configure; and `add recipe email` still runs but isn't in the help any more.
+    - **Asked:** is the recipe kind on its way out? If so, take `email` out of `list --json` (and `show recipe`), or say which recipes are still planned and what command each one runs. If recipes stay, `list --help` should name the kind, and each recipe's `show --json` should give the command that sets it up (`command: ["email", "add", "smtp"]`), so the extension doesn't map ids to commands itself.
+    - **Why:** the extension shows `email` twice today, in the Catalog and in Project › Configure › Email, and the Catalog's copy led to a command that isn't in izzy's help.
+    - **Stopgap:** the Catalog view has no Recipes group. Search Catalog still finds Email (SMTP), and its page's Set Up… opens Project › Configure › Email (`itemCommand` maps `recipe email` to `email add smtp`).

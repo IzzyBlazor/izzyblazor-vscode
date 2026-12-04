@@ -587,7 +587,7 @@ export class Audit implements vscode.Disposable {
     const plan = this.account.state.plan;
     return {
       label: '$(globe) Whole App',
-      description: plan === 'preview' ? 'Pro preview' : 'Pro',
+      description: hasPro(plan) ? undefined : 'Pro',
       detail: 'Every page the app links to, or its sitemap lists.',
       run: async () => {
         if (!hasPro(plan) && plan !== 'unknown') { await showGate(this.account, 'pro', { id: 'audit', name: 'Auditing the whole app', kind: 'recipe' } as never); return; }

@@ -87,7 +87,7 @@ suite('Breadcrumbs and the Preview', () => {
     assert.strictEqual(previewGroup()?.viewColumn, 1);
   });
 
-  test('the Pages view lists the pages by title and address, with locks, and finds the page you’re on', async () => {
+  test('the Site Map lists the pages by title and address, with locks, and finds the page you’re on', async () => {
     const { pages } = await extension();
     type Row = vscode.TreeItem & { node: PageRow };
     const rows = async (node?: PageRow): Promise<Row[]> => Promise.all(((await pages.getChildren(node)) ?? [])

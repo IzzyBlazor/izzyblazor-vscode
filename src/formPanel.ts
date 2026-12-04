@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
-import { ChangeSet, CliError, commandLine, currentShell, ItemDescription, izzyWords, lineContinuation, SettingSchema, settingLabel, shellQuote } from './cli';
+import { ChangeSet, CliError, commandLine, currentShell, isSecret, ItemDescription, izzyWords, lineContinuation, SettingSchema, settingLabel, shellQuote } from './cli';
 import { parameterTypeGroups, splitParameter, Values, visibleSettings } from './form';
 import { hasPro, Plan } from './account';
 import { warningLines } from './review';
@@ -21,7 +21,11 @@ export interface PanelOptions {
   submitLabel?: string;
   /** Builds the izzy arguments for these values (without --dry-run / --json). */
   args: (values: Values) => string[];
-  dryRun: (args: string[], token: vscode.CancellationToken) => Promise<ChangeSet>;
+  dryRun: (args: string[], token: vscode.CancellationToken, input?: string) => Promise<ChangeSet>;
+  /** A secret izzy reads from stdin for these values (`--password-stdin`), never shown. */
+  input?: (values: Values) => string | undefined;
+  /** Values the shown and copied command says <hidden> in place of (a connection string). */
+  hide?: (values: Values) => string[];
   /** Not enough to ask izzy yet (no name): a sentence saying what's missing, shown instead of the summary. */
   ready?: (values: Values) => string | undefined;
   /** A plain sentence of what these values make, shown above the buttons as they change. */
@@ -32,13 +36,15 @@ export interface PanelOptions {
   cwd?: string;
   /** The line under the title. Default: the item's summary. */
   subtitle?: string;
-  /** Placeholders that follow the other values (Pages for a Model: names from the chosen model). */
+  /** Placeholders that follow the other values (CRUD: names from the chosen model). */
   placeholders?: (values: Values) => Record<string, string> | Promise<Record<string, string>>;
   /**
-   * Values for choices and checkboxes that follow the other values (Pages for a Model: the store izzy picks for
+   * Values for choices and checkboxes that follow the other values (CRUD: the store izzy picks for
    * the chosen model). Fields the person has changed keep their value.
    */
   defaults?: (values: Values) => Promise<Record<string, string | boolean | number>>;
+  /** A note under a field that follows the other values (CRUD: why the chosen model can't use a mode). */
+  notes?: (values: Values) => Record<string, string>;
   /**
    * Extra entries at the end of a dropdown that do something rather than pick a value (New model…). `run`
    * returns the value to add to the list and select, or undefined to leave it as it was.
@@ -93,12 +99,14 @@ export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Pro
   /** The values the last preview asked izzy about. */
   let previewed: string | undefined;
 
+  const masked = (args: string[]) => { const hide = opts.hide?.(values) ?? []; return args.map((a) => (hide.includes(a) ? '<hidden>' : a)); };
   const preview = () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       pending?.cancel();
       const mine = pending = new vscode.CancellationTokenSource();
       if (opts.placeholders) { void Promise.resolve(opts.placeholders(values)).then((map) => panel.webview.postMessage({ type: 'placeholders', map }), () => undefined); }
+      if (opts.notes) { void panel.webview.postMessage({ type: 'notes', map: opts.notes(values) }); }
       // Defaults first (another model's store, say): previewing before they're in the form would show the
       // last model's choices. If a field moves, the form reports the change and that preview runs instead.
       if (opts.defaults) {
@@ -112,13 +120,13 @@ export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Pro
         if (moved || mine.token.isCancellationRequested) { return; }
       }
       const args = opts.args(values);
-      void panel.webview.postMessage({ type: 'command', text: displayCommand(args, opts.cwd) });
+      void panel.webview.postMessage({ type: 'command', text: displayCommand(masked(args), opts.cwd) });
       if (opts.intent) { void panel.webview.postMessage({ type: 'intent', text: opts.intent(values) }); }
       const missing = opts.ready?.(values);
       if (missing) { void panel.webview.postMessage({ type: 'wait', message: missing }); return; }
       previewed = JSON.stringify(values);
       try {
-        const cs = await opts.dryRun(args, mine.token);
+        const cs = await opts.dryRun(args, mine.token, opts.input?.(values));
         void panel.webview.postMessage({
           type: 'summary',
           creates: cs.creates.length,
@@ -147,7 +155,7 @@ export function collectWithPanel(desc: ItemDescription, opts: PanelOptions): Pro
       }
       if (msg.type === 'defaultsTaken') { const r = defaultsTaken; defaultsTaken = undefined; r?.(!!msg.moved); }
       if (msg.type === 'proChoice') { void vscode.commands.executeCommand('izzy.showGate', 'pro', msg.label); }
-      if (msg.type === 'copy') { void copyText(commandLine(opts.args(values), opts.cwd)); }
+      if (msg.type === 'copy') { void copyText(commandLine(masked(opts.args(values)), opts.cwd)); }
       if (msg.type === 'browse' && typeof msg.name === 'string') {
         // A path from the app ('x-relative') is typed relative to it, and comes back that way; 'x-relative: false' is anywhere.
         const setting = desc.parameters.properties[msg.name];
@@ -207,6 +215,9 @@ function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+/** A closed More settings' description: "Render mode, Store, Pages and 11 more". Also in the page (applyWhen). */
+const summarize = (names: string[]) => names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
+
 export function html(webview: vscode.Webview, nonce: string, desc: ItemDescription, opts: PanelOptions): string {
   const settings = visibleSettings(desc);
   // Help text names other settings by their labels, as the form does: "--singular" reads "Singular".
@@ -219,11 +230,12 @@ export function html(webview: vscode.Webview, nonce: string, desc: ItemDescripti
     let control: string;
     const req = (s as { 'x-required'?: boolean })['x-required'];
     if (s.enum) {
+      const titles = s['x-enum-titles'];
       control = `<vscode-single-select id="f-${esc(name)}" name="${esc(name)}" aria-describedby="h-${esc(name)}">${s.enum
-        .map((v) => {
+        .map((v, i) => {
           const locked = pro.has(v) && !hasPro(opts.plan);
-          const tag = locked ? ' (Pro)' : pro.has(v) && opts.plan === 'preview' ? ' (Pro preview)' : '';
-          return `<vscode-option value="${esc(v)}" ${v === value ? 'selected' : ''} ${locked ? 'data-pro="1"' : ''}>${esc(v)}${tag}</vscode-option>`;
+          const tag = locked ? ' (Pro)' : '';
+          return `<vscode-option value="${esc(v)}" ${v === value ? 'selected' : ''} ${locked ? 'data-pro="1"' : ''}>${esc(titles?.[i] ?? v)}${tag}</vscode-option>`;
         })
         .join('')}${Object.entries(opts.actions ?? {}).filter(([, a]) => a.field === name)
         .map(([id, a]) => `<vscode-option value="action:${esc(id)}" data-action="${esc(id)}">${esc(a.label)}</vscode-option>`).join('')}</vscode-single-select>`;
@@ -240,6 +252,9 @@ export function html(webview: vscode.Webview, nonce: string, desc: ItemDescripti
         ? `data-types="${esc(JSON.stringify(parameterTypeGroups(s.items)))}" ${typeParams ? `data-typeparams="${esc(typeParams)}"` : ''}` : '';
       control = `<div class="list" id="f-${esc(name)}" data-list="${esc(name)}" ${typeAttrs} role="group" aria-labelledby="l-${esc(name)}" aria-describedby="h-${esc(name)}">${rows}<template>${listRow(name, label, '', s)}</template><vscode-button secondary icon="add" data-add="${esc(name)}">Add ${esc(label.replace(/s$/, ''))}</vscode-button></div>`;
       return `<div class="field"><vscode-label id="l-${esc(name)}">${esc(label)}</vscode-label>${control}${help}</div>`;
+    } else if (isSecret(s)) {
+      // A secret: hidden as it's typed, never filled in. Empty keeps the one izzy has (x-has-value).
+      control = `<vscode-textfield type="password" id="f-${esc(name)}" name="${esc(name)}" value="" placeholder="${s['x-current'] ? `${esc(s['x-current'])} (leave empty to keep it)` : s['x-has-value'] ? 'Set. Leave empty to keep it.' : ''}" autocomplete="off" aria-describedby="h-${esc(name)}"></vscode-textfield>`;
     } else if (pathKind(s)) {
       // A folder or file: Browse, or type it.
       control = `<div class="folder"><vscode-textfield id="f-${esc(name)}" name="${esc(name)}" value="${esc(String(value).includes('{{') ? '' : value)}" placeholder="${esc(s.default ?? '')}" ${req ? 'data-required="1"' : ''} aria-describedby="h-${esc(name)}"></vscode-textfield><vscode-button secondary data-browse="${esc(name)}" icon="${pathKind(s) === 'file' ? 'file' : 'folder-opened'}">Browse…</vscode-button></div>`;
@@ -248,14 +263,19 @@ export function html(webview: vscode.Webview, nonce: string, desc: ItemDescripti
     }
     return `<div class="field"><vscode-label for="f-${esc(name)}">${esc(settingLabel(name, s))}</vscode-label>${control}${help}</div>`;
   };
+  // A field shown only for some providers (a database's) or sign-in kinds: the page hides the others (applyWhen).
+  const when = (s: SettingSchema) => `${s['x-providers'] ? ` data-providers="${esc(s['x-providers'].join(' '))}"` : ''}${s['x-auth'] ? ` data-auth="${esc(s['x-auth'].join(' '))}"` : ''}`;
+  const fieldWhen = (entry: (typeof settings)[number]) => field(entry).replace(/^<div class="field/, `<div${when(entry[1])} class="field`);
   const important = settings.filter(([, s]) => s['x-priority'] === 'important');
   const rest = settings.filter(([, s]) => s['x-priority'] !== 'important');
   // A closed More settings says what's in it: the choices first (dropdowns and checkboxes), which matter
   // more than names and addresses. "Render mode, Store, Pages and 11 more".
-  const restNames = [...rest.filter(([, s]) => s.enum || s.type === 'boolean'), ...rest.filter(([, s]) => !(s.enum || s.type === 'boolean'))]
-    .map(([n, s]) => settingLabel(n, s));
-  const restSummary = restNames.length <= 4 ? restNames.join(', ') : `${restNames.slice(0, 3).join(', ')} and ${restNames.length - 3} more`;
+  // The page says it again from the fields it shows (applyWhen), so another provider's aren't named.
+  const restOrder = [...rest.filter(([, s]) => s.enum || s.type === 'boolean'), ...rest.filter(([, s]) => !(s.enum || s.type === 'boolean'))]
+    .map(([n, s]) => [n, settingLabel(n, s)]);
+  const restSummary = summarize(restOrder.map(([, l]) => l));
   const types = JSON.stringify(Object.fromEntries(settings.map(([n, s]) => [n, s.type])));
+  const byOption = JSON.stringify(Object.fromEntries(settings.map(([n, s]) => [s['x-option'] ?? n.toLowerCase(), n])));
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 ${elementsHead(webview, nonce)}
@@ -265,12 +285,12 @@ ${elementsHead(webview, nonce)}
   body { padding: 0 20px 32px; max-width: 760px; }
   h1 { font-size: 1.4em; font-weight: 600; margin: 20px 0 4px; }
   .summary { color: var(--vscode-descriptionForeground); margin: 0 0 20px; }
-  .field { display: grid; gap: 4px; margin: 0 0 16px; }
+  .field { display: grid; gap: 4px; margin: 0 0 16px; } .field[hidden] { display: none; }
   .field vscode-label { padding: 0; font-weight: 600; }
   .field vscode-textfield, .field vscode-single-select { width: 100%; max-width: 480px; }
   .field.check .help { margin-left: 26px; }
   .help { margin: 0; color: var(--vscode-descriptionForeground); }
-  vscode-collapsible { margin: 8px 0 16px; }
+  vscode-collapsible { margin: 8px 0 16px; } vscode-collapsible[hidden] { display: none; }
   .more { padding: 12px 0 0; }
   .bar { position: sticky; bottom: 0; background: var(--vscode-editor-background); padding: 12px 0; border-top: 1px solid var(--vscode-widget-border, transparent); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   #dry { color: var(--vscode-descriptionForeground); margin: 0; }
@@ -290,6 +310,8 @@ ${elementsHead(webview, nonce)}
   #error { color: var(--vscode-errorForeground); }
   .intent { font-weight: 600; margin: 4px 0 12px; } .intent:empty { display: none; }
   .warn { color: var(--vscode-editorWarning-foreground); }
+  .fieldnote { display: flex; gap: 6px; align-items: flex-start; margin: 2px 0 0; max-width: 480px; }
+  .fieldnote vscode-icon { flex: none; margin-top: 1px; color: var(--vscode-editorInfo-foreground); }
   .notes { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0 8px; }
   .notes vscode-icon { color: var(--vscode-editorWarning-foreground); flex: none; margin-top: 2px; }
   .notes p { margin: 0 0 4px; } .notes p:last-child { margin: 0; }
@@ -299,8 +321,8 @@ ${elementsHead(webview, nonce)}
 <h1>${esc(opts.title)}</h1>
 <p class="summary">${esc(opts.subtitle ?? desc.summary)}</p>
 <form id="form" novalidate>
-  ${important.map(field).join('')}
-  ${rest.length ? (important.length ? `<vscode-collapsible id="more" heading="More settings" description="${esc(restSummary)}"><div class="more">${rest.map(field).join('')}</div></vscode-collapsible>` : rest.map(field).join('')) : ''}
+  ${important.map(fieldWhen).join('')}
+  ${rest.length ? (important.length ? `<vscode-collapsible id="more" heading="More settings" description="${esc(restSummary)}"><div class="more">${rest.map(fieldWhen).join('')}</div></vscode-collapsible>` : rest.map(fieldWhen).join('')) : ''}
   <p id="intent" class="intent" aria-live="polite"></p>
   <div id="dry" role="status" aria-live="polite"></div>
   <vscode-collapsible heading="Command line" class="cmdbox">
@@ -316,12 +338,16 @@ ${elementsHead(webview, nonce)}
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const types = ${types};
+  const byOption = ${byOption};
+  const restOrder = ${JSON.stringify(restOrder).replace(/</g, '\\u003c')};
+  const summarize = ${summarize.toString()};
   const form = document.getElementById('form');
   let applyingDefaults = false;
   // Elements' controls carry their own values: a checkbox's checked, a field's or dropdown's value.
   const read = () => {
     const v = {};
     for (const el of form.querySelectorAll('[name]')) {
+      if (el.closest('.field[hidden]')) continue; // not for the chosen provider
       if (el.tagName === 'VSCODE-CHECKBOX') v[el.getAttribute('name')] = !!el.checked;
       else if (el.value !== '' && el.value !== undefined) { const n = el.getAttribute('name'); v[n] = types[n] === 'integer' ? Number(el.value) : el.value; }
     }
@@ -412,8 +438,32 @@ ${elementsHead(webview, nonce)}
       vscode.postMessage({ type: 'change', values: read() });
     }
   });
+  // Fields for one provider (a SQLite file, a server's host) or sign-in kind show only while it's chosen.
+  const applyWhen = () => {
+    // Before Elements has drawn a dropdown its value is empty: the option marked selected is the value then.
+    const valueOf = (f) => String(f.value || (f.querySelector && f.querySelector('vscode-option[selected]') || { getAttribute: () => '' }).getAttribute('value') || '');
+    const pick = (opt) => { const f = byOption[opt] && form.querySelector('[name="' + byOption[opt] + '"]'); return f && !f.closest('.field[hidden]') ? valueOf(f) : undefined; };
+    for (let pass = 0; pass < 2; pass++) { // a field hidden by provider hides what follows its auth too
+      const provider = pick('provider'), auth = pick('auth');
+      for (const box of form.querySelectorAll('.field[data-providers], .field[data-auth]')) {
+        const p = box.dataset.providers, a = box.dataset.auth;
+        const show = (!p || provider === undefined || p.split(' ').includes(provider)) && (!a || auth === undefined || auth === '' || a.split(' ').includes(auth));
+        box.hidden = !show;
+      }
+    }
+    // More settings names only what it shows, and goes when it shows nothing.
+    const more = document.getElementById('more');
+    if (more) {
+      const shown = restOrder.filter(([n]) => { const f = document.getElementById('f-' + n); const box = f && f.closest('.field'); return !box || !box.hidden; });
+      more.setAttribute('description', summarize(shown.map(([, l]) => l)));
+      more.hidden = shown.length === 0;
+    }
+  };
+  applyWhen();
+  customElements.whenDefined('vscode-single-select').then(applyWhen);
   // Capture: Elements' dropdowns and text fields fire change without bubbling.
   form.addEventListener('change', (e) => {
+    applyWhen();
     const el = e.target;
     if (!applyingDefaults && el.getAttribute && el.getAttribute('name')) el.dataset.touched = '1';
     // An action entry (New model…): run it, and keep the choice that was there until it says otherwise.
@@ -467,6 +517,17 @@ ${elementsHead(webview, nonce)}
     if (data.type === 'setField') { const f = document.getElementById('f-' + data.name); if (f) { f.value = data.value; vscode.postMessage({ type: 'change', values: read() }); } }
     if (data.type === 'error') { document.getElementById('error').textContent = data.message; document.getElementById('dry').textContent = ''; }
     if (data.type === 'intent') document.getElementById('intent').textContent = data.text;
+    if (data.type === 'notes') {
+      for (const n of document.querySelectorAll('.fieldnote')) n.remove();
+      for (const [name, text] of Object.entries(data.map)) {
+        const f = document.getElementById('f-' + name), box = f && f.closest('.field');
+        if (!box || !text) continue;
+        const p = document.createElement('p'); p.className = 'fieldnote';
+        const ic = document.createElement('vscode-icon'); ic.setAttribute('name', 'info'); p.append(ic);
+        const t = document.createElement('span'); t.textContent = text; p.append(t);
+        f.after(p);
+      }
+    }
     if (data.type === 'placeholders') for (const [n, v] of Object.entries(data.map)) { const f = document.getElementById('f-' + n); if (f) f.placeholder = v; }
     if (data.type === 'defaults') {
       // Untouched choices and checkboxes take the new defaults; a change is reported only if something moved,

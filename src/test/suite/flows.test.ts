@@ -136,14 +136,22 @@ suite('IzzyBlazor against the real izzy', () => {
     assert.strictEqual(read(PAGE), original(PAGE) + EDIT, 'Only the edit should be in the page.');
   });
 
-  test('Pages for a Model follows the model and keeps a changed choice', async () => {
+  test('CRUD follows the model and keeps a changed choice', async () => {
     let checked = false;
-    testHooks.form = async ({ panel }) => {
-      assert.ok(panel?.defaults, 'Pages for a Model should open the panel form, with defaults that follow the model.');
+    testHooks.form = async ({ desc, panel }) => {
+      assert.ok(panel?.defaults, 'CRUD should open the panel form, with defaults that follow the model.');
+      // The models are izzy's (add crud --help --json), not the extension's own search.
+      const listed = desc.parameters.properties.Model?.enum ?? [];
+      assert.ok(listed.includes('Note') && listed.includes('UserRow') && listed.includes('CompanyLogo'), `izzy’s models: ${listed.join(', ')}`);
       const userRow = await panel.defaults({ Model: 'UserRow' });
       const note = await panel.defaults({ Model: 'Note' });
       assert.strictEqual(userRow.Store, 'Memory', 'UserRow has no DbSet: izzy picks the Memory store.');
       assert.strictEqual(note.Store, 'Ef');
+      // UserRow's key is typed by people, so the grid can't take it: Pages, with izzy's reason under Model.
+      assert.strictEqual(userRow.Mode, 'Pages', 'UserRow can only have Pages.');
+      assert.strictEqual(note.Mode, 'Grid');
+      assert.match(panel.notes?.({ Model: 'UserRow' }).Model ?? '', /typed by people.*Mode Pages/);
+      assert.deepStrictEqual(panel.notes?.({ Model: 'Note' }), {});
       const asIs = panel.args({ Model: 'Note', ...note });
       assert.ok(!asIs.includes('--store'), `izzy’s own store for Note needn’t be sent: ${asIs.join(' ')}`);
       const changed = panel.args({ Model: 'Note', ...note, Store: 'Memory' });
@@ -160,6 +168,20 @@ suite('IzzyBlazor against the real izzy', () => {
     check(applied.some((d) => /^added .*EfNoteStore\.cs$/.test(d)), 'The Ef store should be made for Note.');
     check(applied.includes('changed Program.cs'), 'Program.cs should register the store.');
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+
+  test('CRUD Data Grid and CRUD Pages open the same form on their own mode', async () => {
+    const seen: Record<string, unknown> = {};
+    for (const [command, mode] of [['izzy.addCrudGrid', 'Grid'], ['izzy.addCrudPages', 'Pages']]) {
+      testHooks.form = async ({ desc, panel }) => {
+        seen[command] = { start: desc.parameters.properties.Mode?.default, note: (await panel!.defaults!({ Model: 'Note' })).Mode,
+          userRow: (await panel!.defaults!({ Model: 'UserRow' })).Mode };
+        return undefined; // closed: nothing written
+      };
+      await vscode.commands.executeCommand(command);
+      assert.deepStrictEqual(seen[command], { start: mode, note: mode, userRow: 'Pages' }, `${command} should start on ${mode}; UserRow can only have Pages.`);
+    }
+    assert.deepStrictEqual(differences(), [], 'Closing the form writes nothing.');
   });
 
   test('New Page links in the navigation by default when the app has an AppShell', async () => {

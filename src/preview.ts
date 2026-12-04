@@ -154,7 +154,7 @@ export class Preview implements vscode.Disposable {
   /** dotnet watch applied a change: pages showing the app should load again. */
   private readonly reloaded = new vscode.EventEmitter<void>();
   readonly onDidReload = this.reloaded.event;
-  /** A click in the Preview went to another page (the Pages view selects it). */
+  /** A click in the Preview went to another page (the Site Map selects it). */
   private readonly navigatedTo = new vscode.EventEmitter<string>();
   readonly onDidNavigate = this.navigatedTo.event;
 

@@ -1,4 +1,4 @@
-// The Pages view: the app's routed pages named by their titles, arranged by address, with a lock on the ones that
+// The Site Map view (izzy.pages): the app's routed pages named by their titles, arranged by address, with a lock on the ones that
 // need sign-in. A row opens its file (izzy.openPage); its button previews it (izzy.previewPage). The row of the
 // page you're on is selected as you switch files or click through the Preview, as the Explorer does for files.
 import * as fs from 'node:fs';

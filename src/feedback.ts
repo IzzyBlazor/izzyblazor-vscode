@@ -50,7 +50,7 @@ export async function openFeedback(izzy: Izzy, account: Account, about?: string)
     if (m.type === 'copy') { await copyText(m.text ?? '', 'the message'); return; }
     if (m.type === 'email') { void vscode.env.openExternal(vscode.Uri.parse(`mailto:${SUPPORT}?subject=${encodeURIComponent('IzzyBlazor for VS Code')}&body=${encodeURIComponent(m.text ?? '')}`)); return; }
     if (m.type !== 'send') { return; }
-    const args = ['feedback', m.text ?? '', '--from', 'VS Code', '--yes'];
+    const args = ['feedback', m.text ?? '', '--yes'];
     if (m.about?.trim()) { args.splice(2, 0, '--about', m.about.trim()); }
     try {
       const r = await izzy.json<{ url: string }>(args);

@@ -9,14 +9,14 @@ The first public version of IzzyBlazor for VS Code.
 ### Browse
 
 - **Components** view, with the components you used lately under **Recent** and the rest by category.
-- **Catalog** of starters, app kits, pages, blocks and recipes, labeled with the account or plan they need. **Search Catalog** finds any item by name.
+- **Catalog** of starters, app kits, pages and blocks, labeled with the account or plan they need (a Pro label shows only while you don't have Pro, here and everywhere else). A blank page or component is **New Page…** and **New Component…** in Project › Add. **Search Catalog** finds any item by name.
 - An item page for everything in the catalog, opened in a preview tab that the next click reuses, as files do. Double-click or **Keep Open** to keep it. Blocks, pages and kits show screenshots at desktop and phone sizes, their render modes and their settings. Components show every option with its type and default, plus events, slots, parts and examples.
 
 ### Create and add
 
 - **New App…** from a starter or app kit, in a form that lists the files it will create as you fill it in.
 - **New Page…** makes a page with a route, render mode, layout and a link in the navigation. The link is on by default when the app has a navigation menu (an app shell or NavMenu), off when it hasn't. **New Component…** makes a component with no route, with its parameters (a name for each, and a type chosen from a list that includes your type parameters and your app's models, or typed in), content between its tags, a type parameter, its C# in a code-behind file, and its own CSS file. Both are under **Project › Add**, or right-click a folder.
-- **Pages for a Model…** generates pages that list and edit a model's records, run on the server, in WebAssembly or Auto.
+- **CRUD Data Grid…** and **CRUD Pages…** (Pro) make pages that list and edit a model's records, run on the server, in WebAssembly or Auto: one page with a grid that edits in a dialog, or a list, a page for each record and a form page.
 - **Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
 - Insert a component or block at the cursor three ways: the **+** button, dragging it into the page (hold Shift as you drop), or **Ctrl+Alt+I** (Cmd+Alt+I on Mac). A block's form starts with the page and line it goes on, from the cursor, and either can be changed; with no line, izzy places it after the page's title.
 - Forms list the files they'll create and change. New files are created straight away, with Undo; changes to your existing files are shown first as diffs, with Apply and Discard.
@@ -51,7 +51,7 @@ The first public version of IzzyBlazor for VS Code.
 - The extension reads `izzy capabilities` once per izzy version and turns features on by what izzy says it has, not by its version number. It asks the app's own izzy (from its tool manifest), even when you open a folder above the app.
 - izzy writes what you review: Apply runs the previewed command with its hash, so izzy adds the packages and records the item, and refuses if a file changed since the preview (the changes then show again). Changes to existing files open as diffs with **Apply** and **Discard** on them; it's all or nothing. **Undo** puts back the files, the project file and izzy's record, and removes folders the change made. If you edited a changed file after applying, Undo asks before putting it back, so your edits aren't lost. Dismissed the message? **Undo Last Change** stays in the Project view and the Command Palette until your next change, and says what it will do before doing it.
 - A new app keeps the ports shown in its preview.
-- Pages for a Model fills its names, route, store and other choices from what izzy would pick for the chosen model, and they follow when you choose another model. Choices you changed yourself stay.
+- CRUD fills its names, route, store and other choices from what izzy would pick for the chosen model, and they follow when you choose another model. Choices you changed yourself stay. The models are the ones izzy can make pages for; one that can't use a data grid (a key people type) starts on CRUD Pages, with izzy's reason under Model.
 - Search matches an item's other names (CRUD, admin pages). Item pages show a note on render modes, and components show their picture.
 
 ### Appearance
@@ -76,8 +76,10 @@ The first public version of IzzyBlazor for VS Code.
 
 ### Project and setup
 
-- The **Project** view groups what acts on your app under Run, Add, Check and Maintain.
-- The **Pages** view lists your app's pages by their titles ("Deal pipeline"), arranged by address with each one's address beside it (`/deals`, then `/{Id}` under it), and a lock on pages that need sign-in. The pages under one start closed, and **Collapse All** in its title bar closes them again. As in the Explorer, the page you're on is selected as you switch files or click through the preview. Click a page to open its file next to your code, never over the preview (an open preview follows it), or use the preview button beside it. A page with a `{parameter}` asks for a value once and remembers it.
+- The **Project** view groups what acts on your app under Configure, Add, Check and Maintain, below Preview with Hot Reload and Appearance.
+- Forms open at once: the extension asks izzy ahead for what they show and keeps it until your app's files change, and a click that still waits shows a progress bar.
+- **Project › Configure** sets up and changes the app's **Email** (an SMTP server, with Identity's emails) and **Database** (SQLite, SQL Server or PostgreSQL), each row saying what the app has now. The form starts at the app's own settings, the current connection string included, and shows only the fields for the database you pick. Passwords go to user secrets, never into a file or a shown command. **Check the Connection** signs in to the SMTP server without sending, or opens the database and says which migrations it lacks. Search Catalog finds Email (SMTP) too, and opens the same form.
+- The **Site Map** view lists your app's pages by their titles ("Deal pipeline"), arranged by address with each one's address beside it (`/deals`, then `/{Id}` under it), and a lock on pages that need sign-in. The pages under one start closed, and **Collapse All** in its title bar closes them again. As in the Explorer, the page you're on is selected as you switch files or click through the preview. Click a page to open its file next to your code, never over the preview (an open preview follows it), or use the preview button beside it. A page with a `{parameter}` asks for a value once and remembers it.
 - **Check Setup** checks the .NET SDK, izzy, your app's IzzyBlazor version, your account, the audit's browser, the editor and whether F5 can run your app (it needs the C# extension, and offers C# Dev Kit), adds izzy's own checks, and offers a fix for each problem.
 - **Write Agent Files** sets up instructions for coding agents. izzy's MCP server is registered with VS Code, so agent mode can use IzzyBlazor's catalog and commands.
 - Names IzzyBlazor renamed or removed show as warnings where your app uses them, in `.razor`, `.cs` and CSS files (CSS variables too), checked again each time you save. A renamed one changes to its new name from the light bulb (Ctrl+.), a component's closing tag included; **Change All** does every one in the app. **Project › Maintain** shows how many there are, and **Check for Changed IzzyBlazor Names** in the Command Palette checks again.

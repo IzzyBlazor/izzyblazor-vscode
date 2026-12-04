@@ -80,7 +80,7 @@ Make new files from **Project › Add**, or right-click a folder › **IzzyBlazo
 - **New Component…** makes a component with no route: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
 
 Right-click a folder in the Explorer to put the new page or component there.
-- **Pages for a Model…** makes pages that list and edit a model's records, on the server, in WebAssembly or Auto. A model is a C# class or record with an `Id` property; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.
+- **CRUD Data Grid…** makes one page whose grid lists a model's records and adds, edits and deletes them in a dialog. **CRUD Pages…** (Pro) makes a list with filters, a page for each record and a form page, for models with many fields. Both run on the server, in WebAssembly or Auto, and open the same form, where you can still change the kind. A model is a C# class or record with a key (`Id`, `<Name>Id` or `[Key]`); the list has the ones izzy can make pages for, with a note when one can't use every kind; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.
 
 Folders and files in these forms have a **Browse…** button, so you never have to type a path.
 
@@ -89,7 +89,7 @@ Each form lists the files it will create and change as you fill it in. When it o
 
 When an item has settings, a form asks for them first: Quick Pick steps for a few, a settings page for more (the `izzyblazor.formStyle` setting picks). After a change, the extension can build the app so problems show right away.
 
-*Free blocks need a free account; Pro blocks, kits, and Pages for a Model's separate list, detail and form pages and Web API store need Pro.*
+*Free blocks need a free account; Pro blocks, kits, and CRUD Pages and the CRUD Web API store need Pro.*
 
 ---
 
@@ -100,7 +100,7 @@ Double-click a component's name to open the **Properties** view beside your code
 - **Groups.** Options stay in their groups (Layout, Field, Styling). Long groups show the options in use and the most important first; **Show more** shows the rest.
 - **What's set.** A bar in the margin marks the options the tag sets. The toggle at the end of the filter box shows only those.
 - **Values.** Checkboxes show the value in effect; lists start with **Default**, which means the tag doesn't set it. Values written as C# expressions are shown as written.
-- **Colors.** Options that take a color (a button's **Accent**, a text's **Color**) list IzzyBlazor's colors, then your app's own under **Your app**, such as one added with `izzy add token`. With one of your own picked, the icon beside the option's name opens where it's defined.
+- **Colors.** Options that take a color (a button's **Accent**, a text's **Color**) list IzzyBlazor's colors, then your app's own under **Your app**, such as one added on the Appearance page's Colors tab or with `izzy color add`. With one of your own picked, the icon beside the option's name opens where it's defined.
 - **Reset.** Choose **Default**, clear the field, or use **Reset** beside the option's name or in the description at the bottom.
 - **Descriptions.** Point to an option to see its description, type and default.
 - **Breadcrumbs** show the components it sits in (Container › Column), on one line. Click one to show its options, or … to see the outermost ones.
@@ -140,7 +140,7 @@ Each change is made in the editor, so Undo works.
 - **Reloads.** When you save, the page reloads as soon as the change is applied, keeping its scroll position. After a restart, it reloads once the app is back.
 - **Follow editor** keeps the preview on the page you're editing. The address follows links you click in it, and going back to that page's file keeps it.
 - **Open This Page's File** (in the toolbar) opens the `.razor` file of the page shown, wherever you've clicked to.
-- The **Pages** view lists your app's pages by their titles, arranged by address, with a lock on the ones that need sign-in, and selects the page you're on as you switch files or click through the preview. Click one to open its file beside the preview, or the preview button to show it. A page with a `{parameter}` asks for a value once.
+- The **Site Map** view lists your app's pages by their titles, arranged by address, with a lock on the ones that need sign-in, and selects the page you're on as you switch files or click through the preview. Click one to open its file beside the preview, or the preview button to show it. A page with a `{parameter}` asks for a value once.
 - **Beside, above or below.** The layout button in the preview's toolbar picks where it opens next to your code (the `izzyblazor.preview.position` setting). If you drag it somewhere else, it opens there again.
 - **Forms and sign-in work.** The preview shows the app inside VS Code, which browsers treat like an embedded site, so it adjusts the app's cookies (antiforgery, sign-in) to be sent from there. They're kept apart from your browser's own. Links the app writes with its whole address, such as one that opens a dialog, stay in the preview. The app itself is unchanged.
 - **The toolbar.** The address field holds **Reload**, the page's file (click it to open the `.razor` file) and **Follow Editor**, lit while on. Then the size (Phone, Tablet, Desktop, and **Rotate** for the first two), **Open in Browser**, where the preview opens, the app's output, and **Live** with **Stop**, the red square, which ends the app. In a narrow panel the file and the tools are in the ⋯ menu.
@@ -193,7 +193,8 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 
 - **Preview with Hot Reload**, which says when the app is running and has a stop button beside it.
 - **Appearance:** theme, colors and icons.
-- **Add:** new page, new component, pages for a model.
+- **Configure:** the app's **Email** and **Database**, each with what it's set up with now ("Not set up", "SQLite · Data/app.db"). Click one to set it up or change it in a form; you review the changes before they're written. A password goes to the project's user secrets on this machine, never into appsettings.json or a command you see. The plug button checks the connection: that the SMTP server signs you in (nothing is sent), or that the database opens and which migrations it lacks.
+- **Add:** new page, new component, CRUD Data Grid, CRUD Pages.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
 - **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, Check Setup, and **Generated**: what izzy made in your app, each with a page showing the version and settings it was made with. Closed, it says **Update available** when something is behind.
 

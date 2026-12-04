@@ -45,8 +45,25 @@ export interface SettingSchema {
   title?: string;
   enum?: string[];
   default?: string | boolean | number;
-  /** A path on disk: the form gives it Browse. Only settings marked so are paths. */
-  'x-format'?: 'folder' | 'file';
+  /**
+   * A path on disk (`folder`, `file`): the form gives it Browse. `password`, `connection-string`: a secret, typed in
+   * a hidden field and never shown in the command (see `secretArgs`).
+   */
+  'x-format'?: 'folder' | 'file' | 'password' | 'connection-string';
+  /** Never read back: izzy keeps it (user secrets) and says only whether one is set (`x-has-value`). */
+  writeOnly?: boolean;
+  'x-secret'?: boolean;
+  'x-has-value'?: boolean;
+  /** Shown only while the setting with `x-option: provider` is one of these (database: sqlite, sqlserver, postgres). */
+  'x-providers'?: string[];
+  /** Shown only while the setting with `x-option: auth` is one of these (SQL Server: sql, entra-service-principal). */
+  'x-auth'?: string[];
+  /** What people read for each `enum` value, in the same order (`sqlserver` → SQL Server). */
+  'x-enum-titles'?: string[];
+  /** The extension's own: what's set now, for a secret field izzy doesn't fill (a connection string without its password). */
+  'x-current'?: string;
+  /** For development only: the form says so. */
+  'x-dev-only'?: boolean;
   /** A path from the app's project folder (izzy refuses `..` and absolute ones); `false`: anywhere. */
   'x-relative'?: boolean;
   /** The extension's own fields only: the form won't submit without a value. */
@@ -94,6 +111,20 @@ export interface ItemDescription extends ListItem {
   events?: unknown[];
   parts?: unknown[];
   examples?: { name: string; title?: string }[];
+  // `add crud --help --json` only (hand-off 22, alpha.32):
+  models?: CrudModel[];
+}
+
+/** A model `add crud` can take, from the same checks it runs; `modes` empty when it can't take it at all. */
+export interface CrudModel {
+  /** The full name when two classes share a simple one. */
+  name: string;
+  /** Relative to the app's folder. */
+  path: string;
+  line: number;
+  modes: string[];
+  /** Why a mode is left out, or why there's none; null when every mode fits. */
+  note: string | null;
 }
 
 /** `izzy show component --all --json`: every component and part, for the app's version. */
@@ -195,6 +226,8 @@ export function itemCommand(item: Pick<ListItem, 'id' | 'kind'>): string[] {
   if (item.kind === 'starter' || item.kind === 'kit') { return ['new', item.kind, item.id]; }
   if (item.kind === 'component') { return ['add', 'component', item.id, '--tag', '--at', '<file>:<line>:<col>']; }
   if (item.id === 'crud') { return ['add', 'crud', '<Model>']; }
+  // A recipe is set up by its own command group (Project › Configure), not `add`.
+  if (item.kind === 'recipe' && item.id === 'email') { return ['email', 'add', 'smtp']; }
   if (item.id === 'razor' || item.id === 'page') { return ['add', item.id, '--name', '<Name>']; }
   return ['add', ...itemWords(item)];
 }
@@ -352,7 +385,9 @@ export class Izzy {
   async run(args: string[], opts: RunOptions = {}): Promise<string> {
     const cwd = opts.cwd ?? this.defaultCwd();
     const inv = this.invocation(cwd);
-    if (!opts.quiet && !opts.probe) { this.log.info(`${inv.local ? 'dotnet izzy' : 'izzy'} ${args.join(' ')}${opts.input !== undefined ? ' < (the open file)' : ''}`); }
+    // A secret on the command line (a connection string) isn't logged; stdin is the open file or a password.
+    const logged = args.map((a, i) => (/^--(connection-string|password)$/.test(args[i - 1] ?? '') ? '<hidden>' : a));
+    if (!opts.quiet && !opts.probe) { this.log.info(`${inv.local ? 'dotnet izzy' : 'izzy'} ${logged.join(' ')}${opts.input !== undefined ? (args.includes('--password-stdin') ? ' < (the password)' : ' < (the open file)') : ''}`); }
     try {
       return await this.exec(inv, args, { ...opts, cwd });
     } catch (e) {
@@ -405,6 +440,35 @@ export class Izzy {
     }
   }
 
+  /**
+   * izzy's answers about the app that a form opens with (a command's settings, the models `add crud` takes,
+   * the app's email and database), kept until the app's files or izzy change (`forget`). Each izzy run takes
+   * 0.3 to 2 s, so a form that waited for it opened that much after the click. Each caller gets its own copy.
+   */
+  private answers = new Map<string, { args: string[]; cwd?: string; answer: Promise<unknown> }>();
+  /** Set by the extension: runs after `forget`, to ask again ahead of the next click. */
+  onForget?: (asked: { args: string[]; cwd?: string }[]) => void;
+
+  async kept<T>(args: string[], cwd?: string): Promise<T> {
+    cwd ??= this.defaultCwd();
+    const key = JSON.stringify([cwd, args]);
+    let entry = this.answers.get(key);
+    if (!entry) {
+      entry = { args, cwd, answer: this.json<T>(args, { cwd }) };
+      this.answers.set(key, entry);
+      entry.answer.catch(() => { if (this.answers.get(key) === entry) { this.answers.delete(key); } });
+    }
+    return structuredClone(await entry.answer) as T;
+  }
+
+  /** The app's files or izzy changed: ask again next time (and ahead, through onForget). */
+  forget() {
+    if (!this.answers.size) { return; }
+    const asked = [...this.answers.values()].map(({ args, cwd }) => ({ args, cwd }));
+    this.answers.clear();
+    this.onForget?.(asked);
+  }
+
   /** Everything in the catalog, components included. */
   list() {
     return this.json<ListItem[]>(['list']);
@@ -415,7 +479,7 @@ export class Izzy {
    * (`add page --help --json`, `add crud <Model> --help --json`, `init --help --json`) for those izzy names alone.
    */
   describe(item: Pick<ListItem, 'id' | 'kind'>, cwd?: string, extra: string[] = []) {
-    return this.json<ItemDescription>([...describeWords(item), ...extra], { cwd });
+    return this.kept<ItemDescription>([...describeWords(item), ...extra], cwd);
   }
 
   /** Every component and part, read from the app's own IzzyBlazor.Core when cwd is inside a restored app. */
@@ -447,9 +511,9 @@ export class Izzy {
     return changeset(await this.json<ChangeSet>(['add', 'component', name, ...what, '--at', at, '--stdin', '--dry-run'], { cwd, input: text }));
   }
 
-  /** A dry run of add / add crud / new / init: the changes as data, nothing written. */
-  async dryRun(args: string[], cwd?: string, token?: vscode.CancellationToken) {
-    return changeset(await this.json<ChangeSet>([...args, '--dry-run'], { cwd, token }));
+  /** A dry run of add / add crud / new / init: the changes as data, nothing written. `input`: a secret izzy reads from stdin. */
+  async dryRun(args: string[], cwd?: string, token?: vscode.CancellationToken, input?: string) {
+    return changeset(await this.json<ChangeSet>([...args, '--dry-run'], { cwd, token, input }));
   }
 
   async version(): Promise<string | undefined> {
@@ -570,7 +634,7 @@ export function kebab(name: string): string {
 export function settingFlags(desc: ItemDescription, values: Record<string, unknown>): string[] {
   const args: string[] = [];
   for (const [name, schema] of Object.entries(desc.parameters.properties)) {
-    if (!(name in values)) { continue; }
+    if (!(name in values) || isSecret(schema)) { continue; } // secrets: secretArgs
     const value = values[name];
     const flag = `--${schema['x-option'] ?? kebab(name)}`;
     // A list: the option once per entry (`--parameter Title:string --parameter Count:int`).
@@ -579,6 +643,30 @@ export function settingFlags(desc: ItemDescription, values: Record<string, unkno
     args.push(flag, String(value));
   }
   return args;
+}
+
+/** A secret setting: typed in a hidden field, never shown in a command. */
+export function isSecret(s: SettingSchema): boolean {
+  return !!s.writeOnly || !!s['x-secret'] || s['x-format'] === 'password' || s['x-format'] === 'connection-string';
+}
+
+/**
+ * The secret settings among `values`, kept off the command line: a password goes to izzy on stdin
+ * (`--password-stdin`, which izzy reads whatever the setting's own option); another secret (a whole connection
+ * string) stays an option, and `hide` lists its value so a shown command says <hidden>.
+ */
+export function secretArgs(desc: Pick<ItemDescription, 'parameters'>, values: Record<string, unknown>): { args: string[]; input?: string; hide: string[] } {
+  const args: string[] = [];
+  const hide: string[] = [];
+  let input: string | undefined;
+  for (const [name, s] of Object.entries(desc.parameters.properties)) {
+    const v = values[name];
+    if (!isSecret(s) || typeof v !== 'string' || !v) { continue; }
+    if (s['x-format'] === 'connection-string') { args.push(`--${s['x-option'] ?? kebab(name)}`, v); hide.push(v); continue; }
+    input = v;
+  }
+  if (input !== undefined) { args.push('--password-stdin'); }
+  return { args, input, hide };
 }
 
 /** The command a front end would run, shown in forms so people can copy it into a terminal or a script. */

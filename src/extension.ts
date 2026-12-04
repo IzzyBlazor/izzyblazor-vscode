@@ -3,9 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
-import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog } from './catalog';
+import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { applyArgs, ChangeSet, CliError, cliReady, commandLine, describeWords, EXIT_STALE, findToolManifest, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
+import { checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, formFor } from './configure';
+import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, insertComponent, noteMoved, pickExample, razorEditor, safeLine, trackRazorEditors } from './components';
@@ -55,7 +56,8 @@ export async function activate(context: vscode.ExtensionContext) {
   account = new Account(izzy);
   catalog = new CatalogProvider(izzy);
 
-  context.subscriptions.push(account.onDidChange((state) => refreshItemPages(state.plan)));
+  // First, so every label drawn after a plan change has it: Pro items say "Pro" only without Pro.
+  context.subscriptions.push(account.onDidChange((state) => { setHavePro(hasPro(state.plan)); refreshItemPages(state.plan); }));
 
   // Signing in or out outside the extension (izzy login / logout in a terminal) must show here too.
   // Three signals, since none is reliable everywhere: a change in ~/.izzy (file names reported vary by OS
@@ -84,8 +86,21 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
   );
 
+  // izzy's answers the forms open with are kept until the app's files change (bin and obj aside, which a
+  // build rewrites), then asked again a moment later, so the next click doesn't wait for izzy.
+  const appFiles = vscode.workspace.createFileSystemWatcher('**/*.{cs,razor,csproj,props,json}');
+  const appChanged = (u: vscode.Uri) => { if (!/[\\/](bin|obj|node_modules|\.git|\.vscode-test)[\\/]/i.test(u.fsPath)) { izzy.forget(); } };
+  context.subscriptions.push(appFiles, appFiles.onDidChange(appChanged), appFiles.onDidCreate(appChanged), appFiles.onDidDelete(appChanged));
+  let askAgain: NodeJS.Timeout | undefined;
+  izzy.onForget = (asked) => {
+    clearTimeout(askAgain);
+    if (process.env.IZZY_TEST) { return; } // the tests change the app all the time; they ask when they need to
+    askAgain =setTimeout(async () => { for (const a of asked) { await izzy.kept(a.args, a.cwd).catch(() => undefined); } }, 1500);
+  };
+  context.subscriptions.push({ dispose: () => clearTimeout(askAgain) });
+
   // Blocks and components can be dragged from these trees into a .razor page.
-  const drag = new ItemDragController((line) => izzy.log.info(line));
+  const drag =new ItemDragController((line) => izzy.log.info(line));
   const tree = vscode.window.createTreeView('izzy.catalog', { treeDataProvider: catalog, showCollapseAll: true, dragAndDropController: drag });
   recent = new RecentComponents(context.globalState);
   components = new ComponentsProvider(catalog, recent);
@@ -108,12 +123,12 @@ export async function activate(context: vscode.ExtensionContext) {
   initSidebarState(context);
   const getStarted = new GetStartedProvider();
   const getStartedView = vscode.window.createTreeView('izzy.getStartedView', { treeDataProvider: getStarted });
-  const appProvider = new AppProvider(() => catalog.all());
+  const appProvider = new AppProvider(() => catalog.all(), (project, id) => readConfig(project, id));
   context.subscriptions.push(
     getStartedView, bindGetStarted(getStartedView, getStarted),
     vscode.window.createTreeView('izzy.app', { treeDataProvider: appProvider }),
     vscode.window.createTreeView('izzy.help', { treeDataProvider: new HelpProvider() }),
-    account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = hasPro(a.plan); changed(); }),
+    account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = hasPro(a.plan); catalog.redraw(); changed(); }),
   );
   cmd('izzy.dismissGetStarted', () => dismissGetStarted());
   cmd('izzy.feedback', (about?: unknown) => openFeedback(izzy, account, typeof about === 'string' ? about : undefined));
@@ -220,7 +235,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }, 1500);
   }
 
-  cmd('izzy.refresh', () => { catalog.refresh(); components.refresh(); componentData.clear(); return checkCli(); });
+  cmd('izzy.refresh', () => { izzy.forget(); catalog.refresh(); components.refresh(); componentData.clear(); return checkCli(); });
   cmd('izzy.findComponent', async () => { await vscode.commands.executeCommand('izzy.components.focus'); await vscode.commands.executeCommand('list.find'); });
   cmd('izzy.clearRecentComponents', () => recent.clear());
   const needsComponents = () => {
@@ -263,7 +278,11 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.addAtCursor', addAtCursor);
   cmd('izzy.insertBlock', (arg: unknown) => { const item = asItem(arg); return item && insertBlockAtCursor(item); });
   cmd('izzy.newApp', (arg?: unknown) => newApp(asItem(arg)));
+  // CRUD: one izzy item whose Mode makes a data grid (one page, edits in a dialog) or separate pages (Pro).
+  // izzy.addCrud is the catalog's CRUD item, with izzy's own mode.
   cmd('izzy.addCrud', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined));
+  cmd('izzy.addCrudGrid', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined, 'Grid'));
+  cmd('izzy.addCrudPages', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined, 'Pages'));
   const preview = new Preview(context, (line) => izzy.log.info(line));
   context.subscriptions.push(preview);
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
@@ -271,7 +290,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // The Pages group's preview button: the row's page, asking for a {parameter} with no value yet.
   cmd('izzy.previewPage', (node?: { route?: Route }) => node?.route && preview.showPage(node.route));
   // A Pages row's click: its file in the code's editor group, never over the Preview.
-  // The Pages view: the app's pages by title and address; it selects the page you're on.
+  // The Site Map view (izzy.pages): the app's pages by title and address; it selects the page you're on.
   const pages = new PagesProvider(() => preview.shownPath);
   const pagesView = vscode.window.createTreeView('izzy.pages', { treeDataProvider: pages, showCollapseAll: true });
   pages.attach(pagesView);
@@ -289,6 +308,12 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.removeColor', (arg?: unknown) => removeColor(arg));
   cmd('izzy.init', init);
   cmd('izzy.agent', agentFiles);
+  // Project › Configure: email and the database, from izzy's state and its settings.
+  cmd('izzy.configure', (arg?: { id?: ConfigId; project?: ProjectInfo }) => configure(arg?.id, arg?.project));
+  cmd('izzy.configureCheck', (node?: { command?: vscode.Command }) => {
+    const arg = node?.command?.arguments?.[0] as { id?: ConfigId; project?: ProjectInfo } | undefined;
+    return configureCheck(arg?.id, arg?.project);
+  });
   cmd('izzy.signIn', () => account.signIn());
   cmd('izzy.signOut', () => account.signOut());
   cmd('izzy.accountMenu', () => account.menu());
@@ -367,7 +392,33 @@ async function checkCli() {
   await vscode.commands.executeCommand('setContext', 'izzy.components', cliReady());
   await vscode.commands.executeCommand('setContext', 'izzy.cli', state);
   status.cli = state; status.cliVersion = version; changed();
-  if (state === 'ok') { catalog.refresh(); components?.refresh(); void libraryCheck?.checkAll(); tokenHelp?.refresh(); }
+  if (state === 'ok') { catalog.refresh(); components?.refresh(); void libraryCheck?.checkAll(); tokenHelp?.refresh(); void warmUp(); }
+}
+
+/**
+ * Asks izzy ahead, one at a time, for what Project › Add's and Configure's forms open with: a click on one
+ * then opens it at once instead of after 0.5 to 2 s. Kept answers make this a no-op the second time.
+ */
+let warming = false;
+async function warmUp() {
+  if (warming || !cliReady() || process.env.IZZY_TEST) { return; }
+  const project = (await findProjects()).find((p) => p.izzyVersion && p.root.fsPath === izzy.defaultCwd());
+  if (!project) { return; }
+  warming = true;
+  try {
+    const cwd = project.root.fsPath;
+    for (const id of ['page', 'razor']) { await izzy.describe({ id, kind: 'page' }, cwd).catch(() => undefined); }
+    const crud = await izzy.kept<ItemDescription>(crudWords(project), cwd).catch(() => undefined);
+    const first = crud?.models?.find((m) => m.modes.length);
+    if (first) { await izzy.kept(crudWords(project, first.name), cwd).catch(() => undefined); }
+    for (const id of CONFIG_IDS) { await readConfig(project, id).catch(() => undefined); }
+  } finally { warming = false; }
+}
+
+/** A wait for izzy after a click: the Project view's progress bar shows at once, so the click is seen to work. */
+function busy<T>(wait: Promise<T>): Promise<T> {
+  void vscode.window.withProgress({ location: { viewId: 'izzy.app' } }, () => wait.catch(() => undefined));
+  return wait;
 }
 
 async function updateProjectContext() {
@@ -436,7 +487,7 @@ async function reaches(item: ListItem): Promise<boolean> {
 }
 
 async function collect(desc: ItemDescription, title: string, buildArgs: (v: Values) => string[], cwd: string | undefined, extra?: Parameters<typeof collectWithQuickPick>[1]['before'], submitLabel?: string,
-  panel?: Pick<PanelOptions, 'placeholders' | 'actions' | 'defaults'>, initial?: Values) {
+  panel?: Pick<PanelOptions, 'placeholders' | 'actions' | 'defaults' | 'notes' | 'input' | 'hide' | 'subtitle'>, initial?: Values) {
   if (useQuickPick(desc) && !panel) {
     return collectWithQuickPick(desc, { title, plan: account.state.plan, before: extra, initial });
   }
@@ -451,7 +502,7 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
     // The fields start from `initial`; a field emptied in the panel isn't in its values, so only `pre` is merged.
     title, plan: account.state.plan, initial: { ...initial, ...pre }, submitLabel, cwd,
     args: (v) => buildArgs({ ...pre, ...v }),
-    dryRun: (args, token) => izzy.dryRun(args, cwd, token),
+    dryRun: (args, token, input) => izzy.dryRun(args, cwd, token, input),
     ...panel,
   });
   return values && { ...pre, ...values };
@@ -462,7 +513,9 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
  * error of izzy's preview the caller explains itself (true when it did).
  */
 async function dryRunAndReview(args: string[], project: ProjectInfo, label: string,
-  { item, build = true, refused, expected, direct, warnings }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+  { item, build = true, refused, expected, direct, warnings, input }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+    /** A secret izzy reads from stdin (`--password-stdin`), sent with the preview and again with the write. */
+    input?: string;
     /** Written at once, with Undo but no diffs (the Colors tab); its warnings go to `warnings`. */
     direct?: boolean; warnings?: (w: string[]) => void } = {}): Promise<ReviewResult | undefined> {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -470,7 +523,7 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
     try {
       cs = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `Preparing ${label}\u2026`, cancellable: true },
-        (_p, token) => izzy.dryRun(args, project.root.fsPath, token),
+        (_p, token) => izzy.dryRun(args, project.root.fsPath, token, input),
       );
     } catch (e) {
       if (refused && await refused(e)) { return undefined; }
@@ -486,11 +539,11 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
       build: build && !direct,
       direct,
       shown: formJustSubmitted(),
-      rerunWithOverwrite: () => izzy.dryRun([...args, '--overwrite'], project.root.fsPath),
+      rerunWithOverwrite: () => izzy.dryRun([...args, '--overwrite'], project.root.fsPath, undefined, input),
       // izzy writes the previewed changes, adds the packages and records the item.
       apply: async (preview, overwrite) => {
         try {
-          await izzy.json<ChangeSet>(applyArgs([...args, ...(overwrite ? ['--overwrite'] : [])], preview), { cwd: project.root.fsPath });
+          await izzy.json<ChangeSet>(applyArgs([...args, ...(overwrite ? ['--overwrite'] : [])], preview), { cwd: project.root.fsPath, input });
           return 'written';
         } catch (e) {
           if (e instanceof CliError && e.code === EXIT_STALE) { return 'stale'; }
@@ -508,12 +561,14 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
 async function addItem(item?: ListItem, at?: { file: string; line: number }) {
   item ??= await searchCatalog(catalog);
   if (!item) { return; }
+  // A recipe (Email) is set up with its own commands, as Project › Configure does.
+  if (item.kind === 'recipe' && (CONFIG_IDS as string[]).includes(item.id)) { return configure(item.id as ConfigId); }
   izzy.log.info(`Add ${item.id}: tier ${item.tier}, signed in as ${account.state.plan}`);
   if (!(await reaches(item))) { izzy.log.info(`Add ${item.id}: stopped at the tier prompt`); return; }
   const project = await pickProject({ requireIzzy: true });
   if (!project) { izzy.log.info(`Add ${item.id}: no IzzyBlazor app chosen or found (${(await findProjects()).map((p) => `${p.name}=${p.izzyVersion ?? 'no IzzyBlazor'}`).join(', ') || 'no .csproj'})`); return; }
   izzy.log.info(`Add ${item.id}: app ${project.name} (IzzyBlazor ${project.izzyVersion})`);
-  const desc = await izzy.describe(item).catch((e) => { void handleCliError(account, e, item); return undefined; });
+  const desc = await busy(izzy.describe(item)).catch((e) => { void handleCliError(account, e, item); return undefined; });
   if (!desc) { return; }
   izzy.log.info(`Add ${item.id}: ${Object.keys(desc.parameters.properties).length} settings, ${useQuickPick(desc) ? 'Quick Pick' : 'panel'} form`);
 
@@ -575,7 +630,7 @@ async function addAtCursor() {
   const blocks = all.filter((i) => i.kind === 'block' || i.kind === 'section');
   const recentComps = recent.ids().map((id) => comps.find((c) => c.id === id)).filter((c): c is ListItem => !!c);
   type Pick = vscode.QuickPickItem & { i?: ListItem };
-  const row = (i: ListItem): Pick => ({ label: i.name, description: [i.category, i.tier === 'pro' ? 'Pro' : undefined].filter(Boolean).join(' · '), detail: i.summary, i });
+  const row = (i: ListItem): Pick => ({ label: i.name, description: [i.category, tierLabel(i)].filter(Boolean).join(' · '), detail: i.summary, i });
   const sep = (label: string): Pick => ({ label, kind: vscode.QuickPickItemKind.Separator });
   const picks: Pick[] = [
     ...(recentComps.length ? [sep('Recent'), ...recentComps.map(row)] : []),
@@ -621,13 +676,13 @@ async function newApp(item?: ListItem) {
   if (!item) {
     const starters = (await catalog.all()).filter((i) => i.kind === 'starter' || i.kind === 'kit');
     const pick = await vscode.window.showQuickPick(
-      starters.map((i) => ({ label: i.name, description: i.tier === 'pro' ? 'Pro' : i.tier === 'free' ? 'No account' : undefined, detail: i.summary, i })),
+      starters.map((i) => ({ label: i.name, description: tierLabel(i), detail: i.summary, i })),
       { title: 'New IzzyBlazor app: choose a starter or app kit' },
     );
     item = pick?.i;
   }
   if (!item || !(await reaches(item))) { return; }
-  const full = await izzy.describe(item).catch((e) => { void handleCliError(account, e, item); return undefined; });
+  const full = await busy(izzy.describe(item)).catch((e) => { void handleCliError(account, e, item); return undefined; });
   if (!full) { return; }
   // The form asks for the app's name and the folder it goes in itself (-n, -o): izzy's own two are left out.
   const desc = { ...full, parameters: { ...full.parameters, properties: Object.fromEntries(Object.entries(full.parameters.properties)
@@ -727,39 +782,69 @@ async function writeModel(project: ProjectInfo, taken: string[] = []): Promise<{
   try { await vscode.workspace.fs.stat(uri); void vscode.window.showWarningMessage(`Models/${name}.cs already exists.`); return undefined; } catch { /* new */ }
   const text = `namespace ${root}.Models;\n\npublic class ${name}\n{\n    public int Id { get; set; }\n\n    public string Name { get; set; } = "";\n}\n`;
   await vscode.workspace.fs.writeFile(uri, Buffer.from(text, 'utf8'));
-  izzy.log.info(`Pages for a Model: made Models/${name}.cs.`);
+  izzy.log.info(`CRUD: made Models/${name}.cs.`);
   return { name, uri };
 }
 
 /** A starting model class, opened for adding properties, then on to its pages. */
-async function createModel(project: ProjectInfo) {
+async function createModel(project: ProjectInfo, mode?: CrudMode) {
   const made = await writeModel(project);
   if (!made) { return; }
   const { name, uri } = made;
   await vscode.window.showTextDocument(uri);
   const next = await vscode.window.showInformationMessage(`Made Models/${name}.cs. Add the properties your pages need, then make the pages.`, 'Make the Pages\u2026');
-  if (next) { await addCrud(uri); }
+  if (next) { await addCrud(uri, mode); }
 }
 
-async function addCrud(uri?: vscode.Uri) {
+type CrudMode = 'Grid' | 'Pages';
+/** `add crud [<Model>] --help` for the app: the models it takes, or one model's settings. */
+const crudWords = (project: ProjectInfo, model?: string) => [...describeWords({ id: 'crud', kind: 'page' }, model), '--project', project.csproj.fsPath];
+const CRUD_TITLE: Record<CrudMode | 'any', string> = { Grid: 'CRUD Data Grid', Pages: 'CRUD Pages', any: 'CRUD' };
+
+/** CRUD Data Grid, CRUD Pages (Pro), or the catalog's CRUD with izzy's own mode: one form, Mode set from the entry. */
+async function addCrud(uri?: vscode.Uri, mode?: CrudMode) {
+  const title = CRUD_TITLE[mode ?? 'any'];
+  if (mode === 'Pages' && !hasPro(account.state.plan)) { await showGate(account, 'pro', { name: title } as ListItem); return; }
   const project = await pickProject({ requireIzzy: true, uri });
   if (!project) { return; }
-  const models = await findModelClasses(project);
+  const describeFor = (m?: string) => izzy.kept<ItemDescription>(crudWords(project, m), project.root.fsPath);
+  // izzy lists the models it would take, by the checks `add crud` runs, and why a mode is left out for one.
+  let all: CrudModel[];
+  try { all = (await busy(describeFor())).models ?? []; } catch (e) { await handleCliError(account, e); return; }
+  const models = all.filter((m) => m.modes.length);
   if (!models.length) {
-    const c = await vscode.window.showInformationMessage('Pages for a Model needs a model class.', {
+    const refused = all.map((m) => `${m.name}: ${m.note ?? ''}`).join('\n');
+    const c = await vscode.window.showInformationMessage(`${title} needs a model class.`, {
       modal: true,
-      detail: 'It makes pages from a C# class or record in your app that has an Id property, such as a Customer with an Id and a Name. This app doesn\u2019t have one yet.\n\nCreate a Model makes one in a Models folder for you to add properties to.',
+      detail: (refused
+        ? `None of this app\u2019s models can have pages:\n${refused}`
+        : 'It makes pages from a C# class or record in your app that has an Id property, such as a Customer with an Id and a Name. This app doesn\u2019t have one yet.')
+        + '\n\nCreate a Model makes one in a Models folder for you to add properties to.',
     }, 'Create a Model\u2026');
-    if (c) { await createModel(project); }
+    if (c) { await createModel(project, mode); }
     return;
   }
-  const fromFile = uri ? models.find((m) => m.uri.toString() === uri.toString()) : undefined;
+  const same = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const fromFile = uri ? models.find((m) => same(path.join(project.root.fsPath, m.path), uri.fsPath)) : undefined;
   // izzy describes add crud's settings for each model in this app (its plural, route, store and more): ask for
   // all of them, as other forms do, with the model first.
   const model = fromFile?.name ?? models[0].name;
-  const describeFor = (m: string) => izzy.json<ItemDescription>([...describeWords({ id: 'crud', kind: 'page' }, m), '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
   let crud: ItemDescription;
-  try { crud = await describeFor(model); } catch (e) { await handleCliError(account, e); return; }
+  try { crud = await busy(describeFor(model)); } catch (e) { await handleCliError(account, e); return; }
+  const modeKey = Object.entries(crud.parameters.properties).find(([, p]) => p['x-option'] === 'mode')?.[0];
+  /** izzy's note on a model, with its options named as the form names them: "use --mode pages" \u2192 "use Mode Pages". */
+  const noteOf = (m: string) => {
+    const note = models.find((x) => x.name === m)?.note;
+    if (!note) { return undefined; }
+    const props = Object.entries(crud.parameters.properties);
+    return note.replace(/--([a-z][a-z0-9-]*)(?: ([A-Za-z]\w*))?/g, (all, flag: string, value?: string) => {
+      const p = props.find(([k, s]) => (s['x-option'] ?? k.toLowerCase()) === flag)?.[1];
+      if (!p) { return all; }
+      const label = p.title ?? flag;
+      const choice = value ? p.enum?.find((e) => e.toLowerCase() === value.toLowerCase()) : undefined;
+      return choice ? `${label} ${choice}` : value ? `${label} ${value}` : label;
+    });
+  };
   const own: Record<string, SettingSchema> = {
     Model: { type: 'string', title: 'Model', enum: models.map((m) => m.name), default: model, 'x-priority': 'important',
       description: 'The C# class or record the pages are for.' } as SettingSchema,
@@ -772,6 +857,9 @@ async function addCrud(uri?: vscode.Uri) {
     // Names that follow the model show as placeholders, so they change with it and stay izzy's when left empty.
     .map(([k, p]: [string, SettingSchema]) => [k, typeof p.default === 'string' && !p.enum ? { ...p, default: undefined } : p]));
   const withModel = { ...crud, parameters: { ...crud.parameters, properties: { ...own, ...rest } } } as ItemDescription;
+  // The form opens on the entry's mode, before izzy's defaults for the model come in.
+  const startMode = models.find((x) => x.name === model)?.modes.includes(mode ?? '') ? mode : undefined;
+  if (modeKey && startMode) { withModel.parameters.properties[modeKey] = { ...withModel.parameters.properties[modeKey], default: startMode }; }
   // Each model's settings as izzy describes them for it: its defaults differ (a model with no DbSet gets the
   // Memory store, the others Ef), so the form follows the chosen model and the command leaves out only that
   // model's defaults.
@@ -792,23 +880,34 @@ async function addCrud(uri?: vscode.Uri) {
   };
   // Choices (store, mode) follow the chosen model; names (Activity: Activities, activity, /activities) show
   // as placeholders, so the fields show what izzy will use when they're left empty.
-  const defaultsOf = async (m: string, choices: boolean) => Object.fromEntries(settingsOnly(await describeModel(m))
-    // An empty text default is kept, so a placeholder from the last model is cleared.
-    .filter(([, p]) => p.default !== undefined && p.default !== null
-      && (choices ? (!!p.enum || p.type === 'boolean') && p.default !== '' : typeof p.default === 'string' && !p.enum))
-    .map(([k, p]) => [k, choices ? p.default as string | boolean | number : String(p.default)]));
+  const defaultsOf = async (m: string, choices: boolean) => {
+    const map: Record<string, string | boolean | number> = Object.fromEntries(settingsOnly(await describeModel(m))
+      // An empty text default is kept, so a placeholder from the last model is cleared.
+      .filter(([, p]) => p.default !== undefined && p.default !== null
+        && (choices ? (!!p.enum || p.type === 'boolean') && p.default !== '' : typeof p.default === 'string' && !p.enum))
+      .map(([k, p]) => [k, choices ? p.default as string | boolean | number : String(p.default)]));
+    // The entry's mode (CRUD Pages), else izzy's; a model that can't use it (UserRow: Pages only) starts on one it can.
+    const modes = models.find((x) => x.name === m)?.modes;
+    if (choices && modeKey) {
+      if (mode) { map[modeKey] = mode; }
+      if (modes?.length && !modes.includes(String(map[modeKey]))) { map[modeKey] = modes[0]; }
+    }
+    return map;
+  };
   const defaults = (v: Values) => defaultsOf(String(v.Model ?? model), true);
   const placeholders = (v: Values) => defaultsOf(String(v.Model ?? model), false).then((x) => x as Record<string, string>).catch(() => ({}));
-  const names = models.map((m) => m.name);
+  const notes = (v: Values): Record<string, string> => { const n = noteOf(String(v.Model ?? model)); return n ? { Model: n } : {}; };
+  const names = all.map((m) => m.name);
   const actions = { newModel: { field: 'Model', label: 'New model…', run: async () => {
     const made = await writeModel(project, names);
     if (made) { names.push(made.name); }
     return made?.name;
   } } };
-  const chosen = await collect(withModel, 'Pages for a Model', build, project.root.fsPath, undefined, 'Review Changes', { placeholders, actions, defaults });
+  const chosen = await collect(withModel, title, build, project.root.fsPath, undefined, 'Review Changes', { placeholders, actions, defaults, notes });
   if (!chosen) { return; }
   await describeModel(String(chosen.Model ?? model)).catch(() => undefined);
-  await dryRunAndReview(build(chosen), project, `${chosen.Model ?? model} pages`);
+  const kind = modeKey && chosen[modeKey] === 'Grid' ? 'data grid' : 'pages';
+  await dryRunAndReview(build(chosen), project, `${chosen.Model ?? model} ${kind}`);
 }
 
 // ---------------------------------------------------------------- New Page, New Component
@@ -856,7 +955,7 @@ async function newFile(project: ProjectInfo, id: 'page' | 'razor', title: string
   placeholders?: (v: Values) => Record<string, string>;
   what: string;
 }) {
-  const desc = await izzy.describe({ id, kind: 'page' }, project.root.fsPath).catch((e) => { void handleCliError(account, e); return undefined; });
+  const desc = await busy(izzy.describe({ id, kind: 'page' }, project.root.fsPath)).catch((e) => { void handleCliError(account, e); return undefined; });
   if (!desc) { return; }
   const props: Record<string, SettingSchema> = JSON.parse(JSON.stringify(desc.parameters.properties));
   if (props.Name) { Object.assign(props.Name, { pattern: PASCAL_PATTERN, 'x-required': true, 'x-priority': 'important' }); }
@@ -1087,6 +1186,59 @@ export function unwrap(text: string): string {
     }
   }
   return out.join('\n');
+}
+
+// ---------------------------------------------------------------- Configure
+
+/** izzy's state of the app's email or database, with the settings its form takes (their defaults: the app's values). */
+async function readConfig(project: ProjectInfo, id: ConfigId): Promise<ConfigState> {
+  return izzy.kept<ConfigState>([id, '--project', project.csproj.fsPath], project.root.fsPath);
+}
+
+/** Sets up or changes the app's email or database: a form of izzy's settings, then the change reviewed. */
+async function configure(id?: ConfigId, project?: ProjectInfo) {
+  id ??= (await vscode.window.showQuickPick([{ label: 'Email', id: 'email' as const }, { label: 'Database', id: 'database' as const }], { title: 'Configure' }))?.id;
+  if (!id) { return; }
+  project ??= await pickProject({ requireIzzy: true });
+  if (!project) { return; }
+  let state: ConfigState;
+  try { state = await busy(readConfig(project, id)); } catch (e) { await handleCliError(account, e); return; }
+  const form = formFor(id, state);
+  const build = (v: Values) => [...form.words, ...settingFlags(form.desc, v), ...secretArgs(form.desc, v).args, '--project', project!.csproj.fsPath];
+  const values = await collect(form.desc, form.title, build, project.root.fsPath, undefined, 'Review Changes', {
+    subtitle: form.subtitle,
+    input: (v) => secretArgs(form.desc, v).input,
+    hide: (v) => secretArgs(form.desc, v).hide,
+  });
+  if (!values) { return; }
+  const result = await dryRunAndReview(build(values), project, form.label, { input: secretArgs(form.desc, values).input });
+  // A password alone goes to user secrets, outside the app, so no file here tells the kept state it changed.
+  if (result === 'applied') { izzy.forget(); changed(); }
+}
+
+/** `izzy email check` / `database check`: whether the server answers (and the migrations), nothing changed. */
+async function configureCheck(id?: ConfigId, project?: ProjectInfo) {
+  if (!id) { return; }
+  project ??= await pickProject({ requireIzzy: true });
+  if (!project) { return; }
+  const p = project;
+  const what = id === 'email' ? 'the SMTP server' : 'the database';
+  let check: ConfigCheck | undefined;
+  let refusal: string | undefined;
+  await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Checking ${what}…` }, async () => {
+    try {
+      check = (await izzy.json<{ check?: ConfigCheck }>([id!, 'check', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath })).check;
+    } catch (e) {
+      // A failed check exits 1 with its JSON on stdout; not set up, izzy says so in a sentence.
+      const found = e instanceof CliError && e.stdout ? jsonIn(e.stdout)?.value as { check?: ConfigCheck } | undefined : undefined;
+      check = found?.check;
+      refusal = e instanceof Error ? e.message : String(e);
+    }
+  });
+  const { ok, text } = checkText(id, check, refusal);
+  const show = ok ? vscode.window.showInformationMessage : vscode.window.showWarningMessage;
+  const choice = await show(text, ...(ok ? [] : [id === 'email' ? 'Change Email…' : 'Change Database…']));
+  if (choice) { await configure(id, p); }
 }
 
 async function agentFiles() {

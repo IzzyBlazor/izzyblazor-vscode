@@ -2,6 +2,7 @@
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
 import { release } from 'node:os';
 import * as vscode from 'vscode';
+import { CONFIG_IDS, ConfigId, ConfigState, summary } from './configure';
 import { isOlder, ListItem } from './cli';
 import { splitParameter } from './form';
 import { findProjects, ProjectInfo } from './project';
@@ -14,7 +15,7 @@ export const status = {
   cliVersion: undefined as string | undefined,
   hasProject: false,
   signedIn: false,
-  /** On Pro (or its preview): Pro items say "Pro" in their description until then. */
+  /** On Pro (or its preview). The one rule for labels: Pro items say "Pro" only until then (`tierLabel` too). */
   pro: false,
   /** The app running with hot reload (its folder), and its address. */
   running: undefined as string | undefined,
@@ -131,7 +132,7 @@ export async function showGetStartedAgain() {
 type AppNode =
   | { type: 'app'; project: ProjectInfo; single: boolean }
   | { type: 'group'; label: string; icon: string; project: ProjectInfo; description?: string; tooltip?: string }
-  | { type: 'action'; label: string; icon: string; command: vscode.Command; description?: string; tooltip?: string; context?: string }
+  | { type: 'action'; label: string; icon: string; command: vscode.Command; description?: string; tooltip?: string | vscode.MarkdownString; context?: string }
   | { type: 'fact'; label: string; value: string; icon: string; tooltip?: string }
   | { type: 'generatedList'; project: ProjectInfo; items: GeneratedItem[] }
   | { type: 'generated'; project: ProjectInfo; item: GeneratedItem; catalog?: ListItem; file?: vscode.Uri };
@@ -141,7 +142,9 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
   readonly onDidChangeTreeData = this.emitter.event;
   private projects: Promise<ProjectInfo[]> | undefined;
   /** `catalog` is izzy's list, for the names of generated items. */
-  constructor(private readonly catalog: () => Promise<ListItem[]> = async () => []) {
+  constructor(private readonly catalog: () => Promise<ListItem[]> = async () => [],
+    /** izzy's state of the app's email or database (Configure's rows). */
+    private readonly config?: (project: ProjectInfo, id: ConfigId) => Promise<ConfigState>) {
     sidebarChanged(() => this.refresh());
     const watcher = vscode.workspace.createFileSystemWatcher('**/{*.csproj,.izzy/items.json,.izzy/audit/*/results.json}');
     watcher.onDidChange(() => this.refresh());
@@ -195,8 +198,22 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       case 'Add': return [
         act('New Page\u2026', 'file-add', 'izzy.newPage', [arg], undefined, 'A .razor page with a route, render mode and layout, optionally added to the app\u2019s navigation.'),
         act('New Component\u2026', 'symbol-class', 'izzy.newComponent', [arg], undefined, 'A .razor component without a route.'),
-        act('Pages for a Model\u2026', 'table', 'izzy.addCrud', [], undefined, 'Pages that list and edit a model class\u2019s records.'),
+        act('CRUD Data Grid\u2026', 'table', 'izzy.addCrudGrid', [], undefined, 'One page whose grid lists a model class\u2019s records and adds, edits and deletes them in a dialog.'),
+        act('CRUD Pages\u2026', 'files', 'izzy.addCrudPages', [], status.pro ? undefined : 'Pro',
+           'A list with filters, a page for each record and a form page, for a model class with many fields.'),
       ];
+      case 'Configure': {
+        if (!this.config) { return []; }
+        // One row each, with izzy's state; a row izzy couldn't read still opens its form, which says why.
+        return Promise.all(CONFIG_IDS.map(async (id): Promise<AppNode> => {
+          const state = await this.config!(project, id).catch(() => undefined);
+          const s = state ? summary(id, state) : { label: id === 'email' ? 'Email' : 'Database', description: '', tooltip: [] as string[] };
+          const tip = new vscode.MarkdownString(s.tooltip.join('\n\n'));
+          return { type: 'action', label: s.label, icon: id === 'email' ? 'mail' : 'database', description: s.description,
+            tooltip: tip, context: state?.provider ? 'configCheck' : undefined,
+            command: { command: 'izzy.configure', title: s.label, arguments: [{ id, project }] } };
+        }));
+      }
       case 'Check': return [
         act('Check Accessibility\u2026', 'eye', 'izzy.audit', [arg], undefined, 'Check a page, or the whole app with Pro, for accessibility problems.'),
         act('Past Audits', 'history', 'izzy.audit.pastAudits', [], undefined, 'Earlier accessibility checks of this app: show one, open its reports or delete it.'),
@@ -249,6 +266,9 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         tooltip: `Takes back ${status.undo}: removes the files it made and puts back the files it changed. Files you edited since are kept unless you say otherwise.`,
         command: { command: 'izzy.undoLastChange', title: 'Undo Last Change' } });
     }
+    // What the app is (Appearance above, Configure), then what goes in it, then checking and upkeep. Add sits
+    // under the closed Configure so the groups opened less often never push it down.
+    nodes.push({ type: 'group', label: 'Configure', icon: 'settings', project, tooltip: 'What the app is set up with: its email and its database.' });
     nodes.push({ type: 'group', label: 'Add', icon: 'add', project });
     // Closed groups say why to open them.
     const audit = await latestAudit(project);

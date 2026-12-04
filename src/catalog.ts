@@ -1,4 +1,4 @@
-// The Catalog view: starters, app kits, pages, blocks and recipes by category (components have their own view). Every item is listed whatever the
+// The Catalog view: starters, app kits, pages and blocks by category (components have their own view). Every item is listed whatever the
 // person's tier; gated items are marked, never hidden.
 import * as vscode from 'vscode';
 import { Izzy, Kind, ListItem } from './cli';
@@ -8,9 +8,13 @@ const KIND_GROUPS: { label: string; kinds: Kind[]; icon: string }[] = [
   { label: 'App kits', kinds: ['kit'], icon: 'package' },
   { label: 'Pages', kinds: ['page'], icon: 'file' },
   { label: 'Blocks', kinds: ['block', 'section'], icon: 'layout' },
-  { label: 'Recipes', kinds: ['recipe'], icon: 'book' },
   { label: 'Components', kinds: ['component'], icon: 'code' },
 ];
+// No Recipes group: izzy's one recipe, Email (SMTP), is `izzy email add smtp` now, set up in Project › Configure.
+// Search Catalog still finds it, and its page's Set Up… opens Configure (hand-off 43).
+
+/** izzy's blank page (`page`) and component (`razor`): in Project › Add, so not in the Catalog view. */
+const GENERIC = new Set(['page', 'razor']);
 
 /** "Page", "Pages" and "pages" name the same thing. */
 function sameName(a: string, b: string): boolean {
@@ -18,9 +22,16 @@ function sameName(a: string, b: string): boolean {
   return n(a) === n(b);
 }
 
-/** Tier labels as on the docs site: "Pro" on Pro items, "No account" on open starters, none on free-account items. */
-export function tierLabel(item: ListItem): string | undefined {
-  if (item.tier === 'pro') { return 'Pro'; }
+/** Whether this machine has Pro (or its preview): set from the account, so Pro items stop saying "Pro". */
+let havePro = false;
+export function setHavePro(on: boolean) { havePro = on; }
+
+/**
+ * Tier labels: "Pro" on Pro items only while you don't have Pro (the one rule everywhere: a label says what you'd
+ * need, so with Pro it's noise), "No account" on open starters, none on free-account items.
+ */
+export function tierLabel(item: Pick<ListItem, 'tier' | 'kind'>): string | undefined {
+  if (item.tier === 'pro') { return havePro ? undefined : 'Pro'; }
   if (item.tier === 'free' && item.kind === 'starter') { return 'No account'; }
   return undefined;
 }
@@ -50,6 +61,9 @@ export class CatalogProvider implements vscode.TreeDataProvider<Node> {
     this.changed.fire(undefined);
   }
 
+  /** Draws the rows again (the plan changed: Pro labels come and go). */
+  redraw() { this.changed.fire(undefined); }
+
   refresh() {
     this.items = undefined;
     this.loading = undefined;
@@ -64,7 +78,8 @@ export class CatalogProvider implements vscode.TreeDataProvider<Node> {
   }
 
   async getChildren(node?: Node): Promise<Node[]> {
-    const items = await this.all().catch(() => [] as ListItem[]);
+    // The blank page and component are Project › Add's New Page and New Component, not catalog items to browse.
+    const items = (await this.all().catch(() => [] as ListItem[])).filter((i) => !GENERIC.has(i.id));
     if (!node) {
       const groups = KIND_GROUPS.filter((g) => !g.kinds.includes('component') && items.some((i) => g.kinds.includes(i.kind)));
       const isNew = (g: (typeof groups)[number]) => g.kinds.includes('starter') || g.kinds.includes('kit');

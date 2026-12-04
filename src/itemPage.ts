@@ -1,7 +1,7 @@
 // The item page: what an item is before anyone fills a form. Opens in an editor tab. Like VS Code's own preview
 // tabs: a single click shows the item in one shared preview tab, which the next click reuses; a double-click, or
 // Keep Open in the tab's title bar, keeps the page in a tab of its own. With izzyblazor.itemPages.reuseTab off,
-// every page gets its own tab. Everything here comes from `izzy describe --json`.
+// every page gets its own tab. Everything here comes from `izzy show <kind> <id> --json` (or a command's `--help --json`).
 import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { tabIcon } from './icons';
@@ -11,7 +11,7 @@ import { commandLine, friendlyType, itemCommand, ItemDescription, SettingSchema,
 // catalog's right-click menu). On this page a bare command would build from defaults with no form.
 import { tierLabel } from './catalog';
 import { exampleList, insertTarget, onDidChangeInsertTarget } from './components';
-import { hasPro, isSignedIn, Plan, PREVIEW_TIP } from './account';
+import { hasPro, isSignedIn, Plan } from './account';
 
 interface Page { panel: vscode.WebviewPanel; desc: ItemDescription; preview: boolean }
 /** Kept pages, by item id. */
@@ -62,8 +62,9 @@ export function showItemPage(desc: ItemDescription, plan: Plan, keep = false) {
     if (msg.startsWith('example:')) { void vscode.commands.executeCommand('izzy.insertExample', d, msg.slice(8)); return; }
     const creates = d.kind === 'starter' || d.kind === 'kit';
     // The blank page and component have their own forms (folder, route, render mode, navigation).
-    // CRUD pages start from a model class: the same form as Project › Add › Pages for a Model.
-    const run = d.id === 'page' ? 'izzy.newPage' : d.id === 'razor' ? 'izzy.newComponent' : d.id === 'crud' ? 'izzy.addCrud'
+    // CRUD starts from a model class: the same form as Project › Add › CRUD Data Grid and CRUD Pages, on izzy's own mode.
+    // A recipe (Email) is set up in Project › Configure, with the app's own settings.
+    const run = d.id === 'page' ? 'izzy.newPage' : d.id === 'razor' ? 'izzy.newComponent' : d.id === 'crud' ? 'izzy.addCrud' : d.kind === 'recipe' ? 'izzy.configure'
       : d.kind === 'component' ? 'izzy.insertComponent' : creates ? 'izzy.newApp' : 'izzy.addItem';
     if (msg === 'run') { void vscode.commands.executeCommand(run, d); }
     if (msg === 'insertBlock') { void vscode.commands.executeCommand('izzy.insertBlock', d); return; }
@@ -213,7 +214,7 @@ function render(panel: vscode.WebviewPanel, desc: ItemDescription, plan: Plan) {
   const target = insertTarget();
   // Insert buttons say where they insert: the page the person was last in, and the line.
   const intoLabel = (t?: { file: string }) => (t ? `Insert into ${t.file}` : 'Insert');
-  const action = isComponent ? intoLabel(target) : creates ? 'Create an App' : desc.id === 'crud' ? 'Choose a Model\u2026' : 'Add to App';
+  const action = isComponent ? intoLabel(target) : creates ? 'Create an App' : desc.id === 'crud' ? 'Choose a Model\u2026' : desc.kind === 'recipe' ? 'Set Up\u2026' : 'Add to App';
   const exampleCount = desc.examples?.length ?? 0;
   const isBlock = desc.kind === 'block' || desc.kind === 'section';
   const blockAtCursor = isBlock
@@ -230,8 +231,8 @@ function render(panel: vscode.WebviewPanel, desc: ItemDescription, plan: Plan) {
       ? `<vscode-button class="insert" data-cmd="insertBlock" ${target ? '' : 'hidden'}>${esc(intoLabel(target))}\u2026</vscode-button>`
       : `<vscode-button class="${isComponent ? 'insert' : ''}" data-cmd="run" ${isComponent && !target ? 'hidden' : ''}>${esc(action)}</vscode-button>`}${blockAtCursor}${secondary}
 `;
-  const label = desc.tier === 'pro' && plan === 'preview' ? 'Pro preview' : tierLabel(desc);
-  const labelTip = label === 'Pro preview' ? PREVIEW_TIP : '';
+  const label = tierLabel(desc);
+  const labelTip = '';
 
   // "Starter" alone when the category repeats the kind; "Block · Heroes" when it adds something.
   const kind = desc.kind[0].toUpperCase() + desc.kind.slice(1);

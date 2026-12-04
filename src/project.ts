@@ -98,14 +98,6 @@ export async function pickProject(opts: { requireIzzy: boolean; uri?: vscode.Uri
 }
 
 /**
- * Model classes for "Add a page for a model". TODO(cli): `izzy models --json` (models and their
- * properties). Until then: ask the C# language service for classes via workspace symbols.
- */
-/**
- * The app's model classes: classes and records with an Id (or <Name>Id) property, read from its .cs files.
- * Read directly rather than through the C# extension's symbols, which often return nothing for an empty search.
- */
-/**
  * Whether the app has a navigation menu a new page's link can go in: an AppShell, NavMenu or NavItem in a layout
  * or in NavMenu.razor, where the app's main menu lives. Other menus (the account pages' ManageNavMenu) don't
  * count. Decides whether New Page adds the link by default. TODO(cli): hand-off 26, izzy's per-app default.
@@ -120,6 +112,10 @@ export async function hasNavigation(project: ProjectInfo): Promise<boolean> {
   return false;
 }
 
+/**
+ * The app's model classes: classes and records with an Id (or <Name>Id) property, read from its .cs files. New
+ * Component offers them as parameter types; CRUD takes izzy's list (`add crud --help --json`'s models).
+ */
 export async function findModelClasses(project: ProjectInfo): Promise<{ name: string; uri: vscode.Uri }[]> {
   const files = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.cs'), '**/{bin,obj,node_modules,Migrations}/**', 2000);
   const found: { name: string; uri: vscode.Uri }[] = [];
