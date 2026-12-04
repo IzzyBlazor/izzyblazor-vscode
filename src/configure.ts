@@ -278,28 +278,46 @@ export function policyRoles(a: AuthState): string[] {
   return [...new Set((a.policies ?? []).flatMap((p) => p.roles))];
 }
 
+/** A file that names a policy: a page behind it (its `@attribute [Authorize(Policy = …)]`), or a part checked in code. */
+export interface PolicyUse { path: string; line: number; page?: { title: string; address?: string } }
+
+/** Comments blanked out, keeping every line where it was, so a policy named in one doesn't count. */
+function uncommented(text: string): string {
+  const blank = (m: string) => m.replace(/[^\n]/g, ' ');
+  return text.replace(/@\*[\s\S]*?\*@|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, blank);
+}
+
 /**
- * The extension's own form for `policy add`, which has no settings schema yet (hand-off 44): a name, the roles
- * (any of them will do), anyone signed in, claims and a description. `policyArgs` makes the command.
+ * Where each policy is used, from the app's .razor and .cs files (the extension's reading until izzy lists uses,
+ * hand-off 45): `Policies.Name` outside comments. A page whose `@attribute [Authorize(Policy = Policies.Name)]`
+ * names it is behind it; anything else (AuthorizeView, AuthorizeAsync) is a part shown or allowed only to its people.
  */
-export function policyForm(a: AuthState): ConfigForm {
-  const roles = policyRoles(a);
-  const props: Record<string, SettingSchema> = {
-    Name: { type: 'string', title: 'Name', description: 'The policy’s name in C#, such as EditInvoices: a constant in the policies file that pages name.', pattern: '^[A-Z][A-Za-z0-9]*$',
-      'x-pattern-message': 'A C# name: a capital letter, then letters and digits.', 'x-required': true, 'x-priority': 'important' } as SettingSchema,
-    Roles: { type: 'array', title: 'Roles', items: { type: 'string' }, 'x-option': 'role',
-      description: `People with any of these roles get in.${roles.length ? ` The app’s policies use ${joinAnd(roles)}.` : ''} With Individual accounts, a role adds Identity’s roles.`, 'x-priority': 'important' } as SettingSchema,
-    Authenticated: { type: 'boolean', title: 'Anyone signed in', default: false, 'x-option': 'authenticated', 'x-priority': 'important', description: 'Lets in everyone who has signed in.' } as SettingSchema,
-    Claims: { type: 'array', title: 'Claims', items: { type: 'string' }, 'x-option': 'claim', description: 'A claim the person needs, as type=value (department=Sales) or a type alone.' } as SettingSchema,
-    Description: { type: 'string', title: 'Description', 'x-option': 'description', description: 'What the policy lets people do, as the policies file says it.' } as SettingSchema,
-  };
-  return {
-    desc: { id: 'policy', name: 'Policy', kind: 'recipe', tier: 'free', tags: [], summary: '', parameters: { type: 'object', properties: props } } as unknown as ItemDescription,
-    words: ['policy', 'add'],
-    title: 'Add a Policy',
-    subtitle: `A named rule for who may open a page: a role, a claim or being signed in. It goes in ${a.policiesFile?.path ?? 'Security/Policies.cs'}, registered in Program.cs.`,
-    label: 'policy',
-  };
+export function policyUses(files: { path: string; text: string }[], names: string[], title: (path: string, text: string) => string): Map<string, { pages: PolicyUse[]; parts: PolicyUse[] }> {
+  const out = new Map(names.map((n) => [n, { pages: [] as PolicyUse[], parts: [] as PolicyUse[] }]));
+  if (!names.length) { return out; }
+  const re = new RegExp(`\\bPolicies\\.(${names.map((n) => n.replace(/[^A-Za-z0-9_]/g, '')).join('|')})\\b`, 'g');
+  for (const f of files) {
+    const text = uncommented(f.text);
+    const address = /@page\s+"([^"]*)"/.exec(text)?.[1];
+    const lines = text.split('\n');
+    const seen = new Set<string>();
+    lines.forEach((l, i) => {
+      for (const m of l.matchAll(re)) {
+        const name = m[1];
+        const behind = address !== undefined && /@attribute\s*\[\s*(?:Microsoft\.AspNetCore\.Authorization\.)?Authorize\b/.test(l);
+        const key = `${name}:${behind ? 'page' : 'part'}`;
+        if (seen.has(key)) { continue; } // one entry per file and kind
+        seen.add(key);
+        const use: PolicyUse = { path: f.path, line: i + 1, ...(behind ? { page: { title: title(f.path, f.text), address } } : {}) };
+        (behind ? out.get(name)!.pages : out.get(name)!.parts).push(use);
+      }
+    });
+  }
+  for (const u of out.values()) {
+    u.pages.sort((a, b) => (a.page!.address ?? '').localeCompare(b.page!.address ?? ''));
+    u.parts.sort((a, b) => a.path.localeCompare(b.path));
+  }
+  return out;
 }
 
 /** `policy add <Name> --role … --authenticated --claim … --description …`. */

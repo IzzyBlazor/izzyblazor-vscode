@@ -2,7 +2,7 @@
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
 import { release } from 'node:os';
 import * as vscode from 'vscode';
-import { AuthState, CONFIG_IDS, CONFIG_NAMES, ConfigId, ConfigState, isSetUp, Policy, policyRule, summary } from './configure';
+import { AuthState, CONFIG_IDS, CONFIG_NAMES, ConfigId, ConfigState, isSetUp, policyRule, summary } from './configure';
 import { isOlder, ListItem } from './cli';
 import { splitParameter } from './form';
 import { findProjects, ProjectInfo } from './project';
@@ -137,7 +137,6 @@ type AppNode =
   | { type: 'action'; label: string; icon: string; command: vscode.Command; description?: string; tooltip?: string | vscode.MarkdownString; context?: string }
   | { type: 'fact'; label: string; value: string; icon: string; tooltip?: string }
   | { type: 'generatedList'; project: ProjectInfo; items: GeneratedItem[] }
-  | { type: 'policies'; project: ProjectInfo; auth?: AuthState }
   | { type: 'generated'; project: ProjectInfo; item: GeneratedItem; catalog?: ListItem; file?: vscode.Uri };
 
 export class AppProvider implements vscode.TreeDataProvider<AppNode> {
@@ -175,7 +174,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     if (node.type === 'app') { return this.details(node.project); }
     if (node.type === 'group') { return this.actions(node.label, node.project); }
     if (node.type === 'generatedList') { return this.generated(node.project, node.items); }
-    if (node.type === 'policies') { return (node.auth?.policies ?? []).map((p) => this.policyRow(node.project, p)); }
     return [];
   }
 
@@ -221,7 +219,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
             tooltip: tip, context, command: { command: 'izzy.configure', title: s.label, arguments: [{ id, project }] } };
         });
         // Policies follow sign-in, from the same state.
-        rows.push({ type: 'policies', project, auth: states[CONFIG_IDS.indexOf('auth')] as AuthState | undefined });
+        rows.push(this.policiesRow(project, states[CONFIG_IDS.indexOf('auth')] as AuthState | undefined));
         return rows;
       }
       case 'Check': return [
@@ -294,37 +292,21 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     return nodes;
   }
 
-  /** A policy: who it lets in, opening the policies file at its line. */
-  private policyRow(project: ProjectInfo, p: Policy): AppNode {
-    const file = p.path ? vscode.Uri.joinPath(project.root, ...p.path.split('/')) : undefined;
-    const tip = new vscode.MarkdownString([`**${p.name}**`, p.summary ?? '', `Lets in ${policyRule(p)}.`, p.path ? `${p.path}${p.line ? `:${p.line}` : ''}` : ''].filter(Boolean).join('\n\n'));
-    return { type: 'action', label: p.name, icon: 'shield', description: policyRule(p), tooltip: tip, context: 'policy',
-      command: file
-        ? { command: 'vscode.open', title: 'Open', arguments: [file, { selection: new vscode.Range((p.line ?? 1) - 1, 0, (p.line ?? 1) - 1, 0) }] }
-        : { command: 'izzy.configure', title: 'Sign-in', arguments: [{ id: 'auth', project }] } };
+  /** Policies: how many, opening the Policies page (or sign-in, when the app has none). */
+  private policiesRow(project: ProjectInfo, auth?: AuthState): AppNode {
+    const all = auth?.policies ?? [];
+    const signIn = !!auth?.providers.length;
+    const tip = new vscode.MarkdownString(['Named rules for who may open a page: a role, a claim or being signed in.',
+      ...all.map((p) => `**${p.name}**: ${policyRule(p)}`), auth?.policiesFile ? `In ${auth.policiesFile.path}.` : '',
+      auth && !signIn ? 'Set up sign-in first.' : ''].filter(Boolean).join('\n\n'));
+    return { type: 'action', label: 'Policies', icon: 'shield', tooltip: tip, context: signIn ? 'policies' : undefined,
+      description: !auth ? '' : !signIn ? 'Needs sign-in' : all.length ? `${all.length} ${all.length === 1 ? 'policy' : 'policies'}` : 'None',
+      command: auth && !signIn ? { command: 'izzy.configure', title: 'Sign-in', arguments: [{ id: 'auth', project }] }
+        : { command: 'izzy.policies', title: 'Policies', arguments: [{ project }] } };
   }
 
   getTreeItem(node: AppNode): vscode.TreeItem {
     switch (node.type) {
-      case 'policies': {
-        // Who may open a page: the app's policies under it, or why there are none.
-        const all = node.auth?.policies ?? [];
-        const signIn = !!node.auth?.providers.length;
-        const t = new vscode.TreeItem('Policies', all.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
-        t.id = `${node.project.root.fsPath}#policies#${all.map((p) => p.name).join(',')}`;
-        t.iconPath = new vscode.ThemeIcon('shield', new vscode.ThemeColor('icon.foreground'));
-        t.description = !node.auth ? '' : !signIn ? 'Needs sign-in' : all.length ? `${all.length} ${all.length === 1 ? 'policy' : 'policies'}` : 'None';
-        t.tooltip = new vscode.MarkdownString(['Named rules for who may open a page: a role, a claim or being signed in.',
-          ...all.map((p) => `**${p.name}**: ${policyRule(p)}`), node.auth?.policiesFile ? `In ${node.auth.policiesFile.path}.` : '',
-          node.auth && !signIn ? 'Set up sign-in first.' : ''].filter(Boolean).join('\n\n'));
-        t.contextValue = signIn ? 'policies' : undefined;
-        // With none to show, a click does the next thing: add one, or set up sign-in.
-        if (!all.length) {
-          t.command = signIn ? { command: 'izzy.addPolicy', title: 'Add a Policy…', arguments: [{ project: node.project }] }
-            : { command: 'izzy.configure', title: 'Sign-in', arguments: [{ id: 'auth', project: node.project }] };
-        }
-        return t;
-      }
       case 'app': {
         const t = new vscode.TreeItem(node.project.name, vscode.TreeItemCollapsibleState.Expanded);
         t.description = node.project.izzyVersion;

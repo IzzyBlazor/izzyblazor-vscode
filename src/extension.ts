@@ -5,7 +5,8 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { AuthState, authForm, checkText, CONFIG_IDS, CONFIG_NAMES, ConfigCheck, ConfigForm, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyForm, policyRoles, providerChoices } from './configure';
+import { AuthState, authForm, checkText, CONFIG_IDS, CONFIG_NAMES, ConfigCheck, ConfigForm, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles, providerChoices } from './configure';
+import { showPolicies } from './policiesPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -313,7 +314,13 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.agent', agentFiles);
   // Project › Configure: email, the database and sign-in, from izzy's state and its settings; policies and roles.
   cmd('izzy.configure', (arg?: { id?: ConfigId; project?: ProjectInfo; provider?: string }) => configure(arg?.id, arg?.project, arg?.provider));
-  cmd('izzy.addPolicy', (arg?: { project?: ProjectInfo }) => addPolicy(arg?.project));
+  cmd('izzy.policies', (arg?: { project?: ProjectInfo; select?: string; create?: boolean }) => policies(arg));
+  // With values (the tests), `policy add` reviewed at once; else the Policies page on New Policy.
+  cmd('izzy.addPolicy', async (arg?: { project?: ProjectInfo; values?: Values }) => {
+    if (!arg?.values) { return policies({ project: arg?.project, create: true }); }
+    const project = arg.project ?? await pickProject({ requireIzzy: true });
+    return project && addPolicy(project, arg.values);
+  });
   cmd('izzy.giveRoles', (node?: { command?: vscode.Command } | GiveRoles) => {
     const arg = (node && 'command' in node ? node.command?.arguments?.[0] : node) as GiveRoles | undefined;
     return giveRoles(arg);
@@ -1257,25 +1264,21 @@ async function pickSignIn(a: AuthState): Promise<string | undefined> {
 }
 
 /** `policy add`: the extension's form (izzy has no schema for it yet, hand-off 44), then the change reviewed. */
-async function addPolicy(project?: ProjectInfo, values?: Values) {
-  project ??= await pickProject({ requireIzzy: true });
-  if (!project) { return; }
-  let state: AuthState;
-  try { state = await busy(readConfig(project, 'auth')) as AuthState; } catch (e) { await handleCliError(account, e); return; }
-  if (!state.providers.length) {
-    const go = await vscode.window.showWarningMessage('A policy needs sign-in: set up how people sign in first.', 'Set Up Sign-in…');
-    if (go) { await configure('auth', project); }
-    return;
-  }
-  const form = policyForm(state);
-  const build = (v: Values) => [...policyArgs(v), '--project', project!.csproj.fsPath];
-  values ??= await collect(form.desc, form.title, build, project.root.fsPath, undefined, 'Review Changes', {
-    subtitle: form.subtitle,
-    ready: (v) => (String(v.Name ?? '').trim() ? undefined : 'Name the policy.'),
-  });
-  if (!values) { return; }
-  const result = await dryRunAndReview(build(values), project, `the ${String(values.Name)} policy`);
+async function addPolicy(project: ProjectInfo, values: Record<string, unknown>): Promise<boolean> {
+  const result = await dryRunAndReview([...policyArgs(values), '--project', project.csproj.fsPath], project, `the ${String(values.Name)} policy`);
   if (result === 'applied') { izzy.forget(); changed(); }
+  return result === 'applied';
+}
+
+/** The Policies page: the list beside the selected one's details, and New Policy (`create`). */
+async function policies(arg?: { project?: ProjectInfo; select?: string; create?: boolean }) {
+  const project = arg?.project ?? await pickProject({ requireIzzy: true });
+  if (!project) { return; }
+  await showPolicies(project, {
+    read: (p) => izzy.json<AuthState>(['auth', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }),
+    add: addPolicy,
+    signIn: (p) => void configure('auth', p),
+  }, { select: arg?.select, create: arg?.create });
 }
 
 /** Give a User Roles…'s answers, which skip its questions (the tests). */

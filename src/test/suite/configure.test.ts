@@ -5,6 +5,8 @@ import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import { tierLabel } from '../../catalog';
 import { itemCommand } from '../../cli';
+import { policyArgs } from '../../configure';
+import { shownPolicies } from '../../policiesPage';
 import { status } from '../../sidebar';
 import { testHooks } from '../../testHooks';
 import * as fs from 'node:fs';
@@ -59,15 +61,31 @@ suite('Configure', () => {
     assert.strictEqual(rows[2].tree.contextValue, 'signIn');
     assert.strictEqual(rows[3].tree.contextValue, 'policies');
     assert.strictEqual(rows[0].tree.command?.command, 'izzy.configure');
-    // Each policy says who it lets in and opens at its line in the policies file.
-    const { appProvider } = await extension();
-    const policies = await Promise.all(((await appProvider.getChildren(rows[3].node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
-    assert.deepStrictEqual(policies.map((t) => [label(t), t.description]), [
+    // Policies is one row, opening the Policies page.
+    assert.strictEqual(rows[3].tree.collapsibleState, vscode.TreeItemCollapsibleState.None);
+    assert.strictEqual(rows[3].tree.command?.command, 'izzy.policies');
+  });
+
+  test('the Policies page: who each lets in, the pages behind it and the parts checked in code', async () => {
+    await vscode.commands.executeCommand('izzy.policies');
+    const view = shownPolicies();
+    assert.ok(view, 'The page should have been shown.');
+    assert.strictEqual(view.file, 'Security/Policies.cs');
+    assert.deepStrictEqual(view.policies.map((p) => [p.name, p.rule]), [
       ['ViewRecords', 'Admin, Manager or Viewer'], ['EditRecords', 'Admin or Manager'], ['ManageUsers', 'Admin'], ['ViewAudit', 'Admin'],
     ]);
-    const open = policies[0].command!;
-    assert.strictEqual(open.command, 'vscode.open');
-    assert.strictEqual((open.arguments![0] as vscode.Uri).fsPath.toLowerCase(), file('Security/Policies.cs').toLowerCase());
+    assert.deepStrictEqual(view.roles, ['Admin', 'Manager', 'Viewer']);
+    const records = view.policies[0];
+    // Pages behind it: by their @attribute [Authorize(Policy = …)], with their address (no route constraints).
+    assert.ok(records.pages.some((p) => p.address === '/contacts' && p.path === 'Components/Pages/Contacts/Index.razor'), JSON.stringify(records.pages));
+    assert.ok(records.pages.some((p) => p.address === '/contacts/{Id}'));
+    assert.ok(!records.pages.some((p) => p.path.startsWith('Components/Layout/')));
+    // A part: the layout's AuthorizeView. A name in a comment doesn't count.
+    assert.ok(records.parts.some((p) => p.path === 'Components/Layout/MainLayout.razor'));
+    const audit = view.policies.find((p) => p.name === 'ViewAudit')!;
+    assert.deepStrictEqual(audit.pages.map((p) => p.path), ['Components/Pages/Settings/AuditLog.razor']);
+    assert.ok(!audit.parts.some((p) => p.path === 'Components/Pages/Settings/AuditLog.razor'), 'AuditLog names it in a comment too.');
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   });
 
   test('Sign-in: a way izzy would refuse says why; Google’s form says where to register, and is undone', async () => {
@@ -100,19 +118,13 @@ suite('Configure', () => {
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
   });
 
-  test('Add a Policy: policy add with its roles, written with --expect, then undone', async () => {
-    let args: string[] = [];
-    testHooks.form = async ({ panel }) => {
-      assert.strictEqual(panel!.ready?.({}), 'Name the policy.');
-      const values = { Name: 'ViewBilling', Roles: ['Admin', 'Manager', ''], Authenticated: false, Claims: [] };
-      args = bare(panel!.args(values));
-      assert.deepStrictEqual(bare(panel!.args({ Name: 'X', Authenticated: true, Claims: ['department=Sales'] })), ['policy', 'add', 'X', '--authenticated', '--claim', 'department=Sales']);
-      return values;
-    };
+  test('New Policy: policy add with its roles, written with --expect, then undone', async () => {
+    // What the page sends: the roles picked and typed, no empty entries.
+    assert.deepStrictEqual(policyArgs({ Name: 'X', Roles: [], Authenticated: true, Claims: ['department=Sales'] }), ['policy', 'add', 'X', '--authenticated', '--claim', 'department=Sales']);
     let applied: string[] = [];
     answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
-    await vscode.commands.executeCommand('izzy.addPolicy');
-    assert.deepStrictEqual(args, ['policy', 'add', 'ViewBilling', '--role', 'Admin', '--role', 'Manager']);
+    await vscode.commands.executeCommand('izzy.addPolicy', { values: { Name: 'ViewBilling', Roles: ['Admin', 'Manager', ''], Authenticated: false, Claims: [] } });
+    assert.ok(izzyRuns.some((a) => bare(a).slice(0, 7).join(' ') === 'policy add ViewBilling --role Admin --role Manager'), izzyRuns.map((a) => a.join(' ')).join(' | '));
     await shownMessage(UNDID);
     assert.ok(applied.includes('changed Security/Policies.cs'), `The policy should be added. Differences: ${applied.join(', ')}`);
     assert.ok(izzyRuns.some((a) => a[0] === 'policy' && a[1] === 'add' && a.includes('--expect')));
