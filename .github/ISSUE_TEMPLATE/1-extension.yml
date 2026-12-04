@@ -1,6 +1,7 @@
 name: The extension doesn't work
 description: A bug in a view, a command or a form of IzzyBlazor for VS Code.
 labels: [bug]
+type: Bug
 body:
   - type: markdown
     attributes:
@@ -35,14 +36,11 @@ body:
     id: vscode
     attributes:
       label: VS Code version
-  - type: dropdown
+  - type: input
     id: os
     attributes:
       label: Operating system
-      options:
-        - Windows
-        - macOS
-        - Linux
+      placeholder: Windows 11
     validations:
       required: true
   - type: textarea
