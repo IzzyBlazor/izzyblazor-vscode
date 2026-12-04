@@ -170,7 +170,7 @@
     const tip = info ? `<vscode-icon name="info" action-icon data-info="${esc(key)}" title="${esc(info)}" label="About ${esc(label)}" aria-expanded="${open}"></vscode-icon>` : '';
     const lab = s.type === 'boolean' ? (tip ? `<div class="lab">${control}${tip}</div>` : control) : `<div class="lab"><vscode-label>${esc(label)}</vscode-label>${tip}</div>`;
     const more = info ? `<p class="help more" id="info-${esc(key)}" ${open ? '' : 'hidden'}>${esc(info)}</p>` : '';
-    return `<div class="f ${modified(t, name, s) ? 'mod' : ''}" data-field="${esc(name)}">${lab}${s.type === 'boolean' ? '' : control}${help ? `<p class="help">${esc(help)}</p>` : ''}${more}</div>`;
+    return `<div class="f ${modified(t, name, s) ? 'mod' : ''}" data-field="${esc(name)}">${lab}${s.type === 'boolean' ? '' : control}${help ? `<p class="help">${esc(help)}</p>` : ''}${overlay.note || ''}${more}</div>`;
   }
 
   /** What changed, for the bar: "2 changes: Port and Security." */
@@ -630,19 +630,46 @@
     return [i.sizes && i.sizes !== 'any' ? i.sizes.replace(/x/g, ' × ') : '', kind].filter(Boolean).join(' ');
   }
 
+  /** A warning under the field it's about: one short line, html. */
+  const fieldNote = (html) => `<p class="fnote">${icon('warning')}<span>${html}</span></p>`;
+  /**
+   * izzy's warnings put by the fields they're about, short, so the tab doesn't open on a list (Israel: too much
+   * noise). What fits no field stays at the top; one the empty field already says (no description) is left out.
+   */
+  function appNotes(a) {
+    const notes = {}, top = [], brands = {}, sizes = [];
+    const add = (f, html) => { (notes[f] ??= []).push(html); };
+    for (const w of a.warnings) {
+      let m;
+      if (/AppName/.test(w) || /no description/.test(w)) { continue; }
+      if ((m = /^(.+?):(\d+)'s AppBrand says "(.+?)"/.exec(w))) { (brands[m[1]] ??= []).push({ line: m[2], says: m[3] }); continue; }
+      if ((m = /^(\d+) pages? uses? <PageTitle>/.exec(w))) { add('NameInTitle', `${plural(Number(m[1]), 'page sets its', 'pages set their')} own title with &lt;PageTitle&gt;, which leaves the name off.`); continue; }
+      if (/180px PNG/.test(w)) { sizes.push('180 px for an iPhone’s home screen'); continue; }
+      if (/192 and 512px PNG/.test(w)) { sizes.push('192 and 512 px for Android and installed apps'); continue; }
+      if ((m = /og:image is (\S+?),/.exec(w))) { add('SocialImage', `In production, link previews need the whole address (https://your-site${esc(m[1])}). izzy can only write the path.`); continue; }
+      top.push(w.replace(/\s*izzy app set\b.*?\bsets it\./, ''));
+    }
+    if (sizes.length) { add('Icons', `Missing PNG sizes: ${esc(sizes.join('; '))}.`); }
+    // One line for the header, however many places in a layout say another name.
+    for (const [path, xs] of Object.entries(brands)) {
+      const says = [...new Set(xs.map((b) => `“${b.says}”`))];
+      add('Name', `The header still says ${esc(andList(says))} in <button class="link" data-open="${esc(path)}" data-line="${xs[0].line}">${esc(path.split('/').pop())}</button> (${xs.length > 1 ? 'lines' : 'line'} ${esc(andList(xs.map((b) => b.line)))}).`);
+    }
+    return { html: Object.fromEntries(Object.entries(notes).map(([k, v]) => [k, v.map(fieldNote).join('')])), top };
+  }
+
   function appHtml() {
     const a = view.app;
     if (!a) { return unreadable('app') || ''; }
     const p = a.settings.properties;
     const name = appValue(p.Name);
     const inTitle = appValue(p.NameInTitle) !== 'false';
-    // The name's own warning is the status line; the rest are listed under it.
-    // izzy's "izzy app set --description sets it." is for a terminal: here the field is beside it.
-    const rest = (name ? a.warnings : a.warnings.filter((w) => !/AppName/.test(w))).map((w) => w.replace(/\s*izzy app set\b.*?\bsets it\./, ''));
+    // The name's own warning is the status line; the others sit under their fields.
+    const notes = appNotes(a);
     const st = name
       ? status('ok', 'pass', `<b>Your app is ${esc(name)}.</b> ${inTitle ? `Page titles end with it: Home · ${esc(name)}.` : 'Page titles leave it out.'}`)
       : status('warn', 'warning', '<b>Your app has no name yet.</b> Page titles don’t end with one, and the header may show another.');
-    const f = (n, extra = {}) => (p[n] ? field('app', n, p[n], { ...APP[n], ...extra }) : '');
+    const f = (n, extra = {}) => (p[n] ? field('app', n, p[n], { ...APP[n], note: notes.html[n], ...extra }) : '');
     const shownName = shownValue('app', 'Name', p.Name) || view.name;
     const left = `<section><h2>Name and description</h2>
       ${f('Name', { placeholder: view.name })}${f('NameInTitle')}${f('ShortName', { placeholder: shownName.slice(0, 12) })}${f('Description')}${f('Language')}
@@ -656,16 +683,16 @@
     const iconsField = `<div class="f ${modified('app', 'Icons', p.Icons) ? 'mod' : ''}" data-field="Icons"><div class="lab"><vscode-label>Site icons</vscode-label></div>
       ${icons.length ? `<ul class="icons">${iconRows}</ul>` : '<p class="dim" style="margin:0">None: the browser shows its own.</p>'}
       <div><vscode-button secondary data-browse="Icons">Add Icon…</vscode-button></div>
-      <p class="help">SVG, PNG or ICO, copied into wwwroot. izzy doesn’t resize them: add each size you have.</p></div>`;
+      <p class="help">SVG, PNG or ICO, copied into wwwroot. izzy doesn’t resize them: add each size you have.</p>${notes.html.Icons || ''}</div>`;
     const social = shownValue('app', 'SocialImage', p.SocialImage);
     const socialField = `<div class="f ${modified('app', 'SocialImage', p.SocialImage) ? 'mod' : ''}" data-field="SocialImage"><div class="lab"><vscode-label>Link preview image</vscode-label></div>
       ${social
         ? `<div class="social">${pic(social) ? `<img src="${esc(pic(social))}" alt="The link preview image">` : `<span class="dim">${esc(social)}</span>`}</div>
            <div class="buttons"><vscode-button secondary data-browse="SocialImage">Choose Another…</vscode-button><button class="link" id="noSocial">Take It Out</button></div>`
         : '<div class="social empty"><vscode-button secondary data-browse="SocialImage">Choose an Image…</vscode-button></div>'}
-      <p class="help">Shown when someone shares a link to the app. 1200 × 630 is usual.</p></div>`;
+      <p class="help">Shown when someone shares a link to the app. 1200 × 630 is usual.</p>${social ? notes.html.SocialImage || '' : ''}</div>`;
     const right = `<section><h2>Icons and link preview</h2>${iconsField}${f('BrandIcon')}${socialField}${f('SocialTitle', { placeholder: shownName })}</section>`;
-    return st + warnList(rest) + `<div class="appcols" data-barhost>${left}${right}${appBar()}</div>`;
+    return st + warnList(notes.top) + `<div class="appcols" data-barhost>${left}${right}${appBar()}</div>`;
   }
 
   function appBar() {

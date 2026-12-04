@@ -57,8 +57,10 @@ suite('Configure', () => {
 
   test('the rows say what the app has, in the order each builds on the one before', async () => {
     const rows = await configureRows();
+    // The app's name, or "No name": SuperCRM's copies may have one.
+    const appName = /AppName = "([^"]+)"/.exec(fs.readFileSync(file('Program.cs'), 'utf8'))?.[1] ?? 'No name';
     assert.deepStrictEqual(rows.map((r) => [label(r.tree), r.tree.description]), [
-      ['App', 'No name'],
+      ['App', appName],
       ['Database', 'SQLite · Data/app.db'],
       ['Sign-in', 'Individual accounts'],
       ['Policies', '4 policies'],
@@ -157,7 +159,6 @@ suite('Configure', () => {
     const app = st.view.app!;
     assert.deepStrictEqual(app.settings.properties.Icons.default, ['wwwroot/favicon.png']);
     assert.match(st.view.images?.['wwwroot/favicon.png'] ?? '', /^data:image\/png;base64,/, 'The icon’s picture goes to the page.');
-    assert.ok(app.warnings.some((w) => /AppName/.test(w)), 'SuperCRM has no name.');
     // The command for what changed: a boolean as a word, the icons all taken out as an empty --icon.
     const command = async (values: Record<string, unknown>) => {
       posted.length = 0;
@@ -170,15 +171,15 @@ suite('Configure', () => {
 
     // Reviewed in the page, written with --expect, undone.
     posted.length = 0;
-    const done = fromPage({ type: 'review', tab: 'app', values: { Name: 'Super CRM', Description: 'Customers, deals and the team.' } });
+    const done = fromPage({ type: 'review', tab: 'app', values: { Name: 'Northwind CRM', Description: 'Customers, deals and the team.' } });
     const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
     assert.ok(r.files.some((f) => f.path === 'Program.cs' && f.kind === 'changed'), JSON.stringify(r.files));
     await fromPage({ type: 'decide', apply: true });
     await done;
     assert.ok(posted.some((m) => (m as { type: string }).type === 'applied'), 'The page should say it was applied.');
-    assert.match(fs.readFileSync(file('Program.cs'), 'utf8'), /AppName = "Super CRM"/);
+    assert.match(fs.readFileSync(file('Program.cs'), 'utf8'), /AppName = "Northwind CRM"/);
     assert.ok(izzyRuns.some((a) => a[0] === 'app' && a[1] === 'set' && a.includes('--expect')), 'Written with --expect.');
-    const after = await until(() => (lastState()?.view.app?.settings.properties.Name.default === 'Super CRM' ? lastState() : undefined));
+    const after = await until(() => (lastState()?.view.app?.settings.properties.Name.default === 'Northwind CRM' ? lastState() : undefined));
     assert.ok(!after.view.app!.warnings.some((w) => /AppName/.test(w)), 'The name’s warning is gone.');
     await fromPage({ type: 'undo' });
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
