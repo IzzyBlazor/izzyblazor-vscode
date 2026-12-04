@@ -26,8 +26,8 @@ code, .cmd { font-family: var(--vscode-editor-font-family); font-size: calc(var(
 main { padding: 16px 24px 40px; max-width: 1240px; box-sizing: border-box; width: 100%; }
 
 /* The status line: what the app has, in a sentence, and the one thing to do next */
-.status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-left-width: 3px; border-radius: 3px; margin-bottom: 18px; }
-.status .ic { flex: none; margin-top: 1px; }
+.status { display: flex; gap: 10px; align-items: center; padding: 8px 12px; min-height: 30px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-left-width: 3px; border-radius: 3px; margin-bottom: 18px; }
+.status .ic { flex: none; }
 .status .msg { flex: 1; min-width: 0; line-height: 1.45; }
 .status .acts { flex: none; display: flex; gap: 8px; }
 .status.ok { border-left-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
@@ -40,7 +40,7 @@ main { padding: 16px 24px 40px; max-width: 1240px; box-sizing: border-box; width
 
 /* Two columns when wide: what the app has, then its settings */
 .cols { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 32px; align-items: start; }
-@container (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 20px; } .status { flex-wrap: wrap; } .status .acts { width: 100%; padding-left: 26px; } }
+@container (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 20px; } .status { flex-wrap: wrap; align-items: flex-start; } .status .ic { margin-top: 2px; } .status .acts { width: 100%; padding-left: 26px; } }
 h2 { font-size: 1.05em; font-weight: 600; margin: 0 0 10px; }
 h3 { font-size: 1em; font-weight: 600; margin: 18px 0 8px; display: flex; gap: 8px; align-items: baseline; }
 dl.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 16px; margin: 0; }
