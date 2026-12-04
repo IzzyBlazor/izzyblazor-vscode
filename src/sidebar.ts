@@ -218,8 +218,8 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
           return { type: 'action', label: s.label, icon: CONFIG_ICONS[id], description: s.description,
             tooltip: tip, context, command: { command: 'izzy.configure', title: s.label, arguments: [{ id, project }] } };
         });
-        // Policies follow sign-in, from the same state.
-        rows.push(this.policiesRow(project, states[CONFIG_IDS.indexOf('auth')] as AuthState | undefined));
+        // Policies right after sign-in, from the same state.
+        rows.splice(CONFIG_IDS.indexOf('auth') + 1, 0, this.policiesRow(project, states[CONFIG_IDS.indexOf('auth')] as AuthState | undefined));
         return rows;
       }
       case 'Check': return [

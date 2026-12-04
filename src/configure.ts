@@ -5,7 +5,8 @@
 import type { ItemDescription, SettingSchema } from './cli';
 
 export type ConfigId = 'email' | 'database' | 'auth';
-export const CONFIG_IDS: ConfigId[] = ['email', 'database', 'auth'];
+/** In the order each builds on the one before: accounts live in the database, email is an add-on. */
+export const CONFIG_IDS: ConfigId[] = ['database', 'auth', 'email'];
 export const CONFIG_NAMES: Record<ConfigId, string> = { email: 'Email', database: 'Database', auth: 'Sign-in' };
 
 interface Schema { type: 'object'; properties: Record<string, SettingSchema>; required?: string[] }

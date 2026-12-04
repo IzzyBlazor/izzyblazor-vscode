@@ -34,7 +34,7 @@ const vars = (light) => light
 function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
-  const tab = q.get('tab') || 'email';
+  const tab = q.get('tab') || 'database';
   const mail = st && st !== 'review' ? setupEmail : email;
   const checks = st === 'checked' ? { email: { at: Date.now() - 60000, check: { ok: true } }, database: { at: Date.now() - 60000, check: { ok: true, migrations: { pending: [] } } } }
     : st === 'failed' ? { email: { at: Date.now(), check: { ok: false, error: { kind: 'auth', message: '535 Authentication failed: the user name or password is wrong.' } } } } : {};

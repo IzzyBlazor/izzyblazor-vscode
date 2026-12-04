@@ -29,6 +29,7 @@ async function until<T>(fn: () => T | undefined, ms = 30_000): Promise<T> {
   for (;;) { const v = fn(); if (v) { return v; } if (Date.now() > end) { throw new Error('Timed out waiting.'); } await wait(100); }
 }
 const label = (t: vscode.TreeItem) => (typeof t.label === 'string' ? t.label : t.label?.label ?? '');
+const byLabel = (rows: Row[], name: string) => rows.find((r) => label(r.tree) === name)!;
 
 async function configureRows(): Promise<Row[]> {
   const { appProvider } = await extension();
@@ -55,29 +56,30 @@ suite('Configure', () => {
     assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'Pro');
   });
 
-  test('the rows say what the app has: no email, a SQLite database, accounts and four policies', async () => {
+  test('the rows say what the app has, in the order each builds on the one before', async () => {
     const rows = await configureRows();
     assert.deepStrictEqual(rows.map((r) => [label(r.tree), r.tree.description]), [
-      ['Email', 'Not set up'],
       ['Database', 'SQLite · Data/app.db'],
       ['Sign-in', 'Individual accounts'],
       ['Policies', '4 policies'],
+      ['Email', 'Not set up'],
     ]);
+    const [database, signIn, policies, email] = rows.map((r) => r.tree);
     // Only one that's set up has a check; sign-in with accounts gives a user roles; policies take another.
-    assert.strictEqual(rows[0].tree.contextValue, undefined);
-    assert.strictEqual(rows[1].tree.contextValue, 'configCheck');
-    assert.strictEqual(rows[2].tree.contextValue, 'signIn');
-    assert.strictEqual(rows[3].tree.contextValue, 'policies');
-    assert.strictEqual(rows[0].tree.command?.command, 'izzy.configure');
-    // Policies is one row, opening the Policies page.
-    assert.strictEqual(rows[3].tree.collapsibleState, vscode.TreeItemCollapsibleState.None);
-    assert.strictEqual(rows[3].tree.command?.command, 'izzy.policies');
+    assert.strictEqual(database.contextValue, 'configCheck');
+    assert.strictEqual(signIn.contextValue, 'signIn');
+    assert.strictEqual(policies.contextValue, 'policies');
+    assert.strictEqual(email.contextValue, undefined);
+    assert.strictEqual(email.command?.command, 'izzy.configure');
+    // Policies is one row, opening its tab.
+    assert.strictEqual(policies.collapsibleState, vscode.TreeItemCollapsibleState.None);
+    assert.strictEqual(policies.command?.command, 'izzy.policies');
   });
 
   test('a row opens the Configure page on its tab, with izzy’s state of all four', async () => {
     const rows = await configureRows();
     posted.length = 0;
-    await vscode.commands.executeCommand(rows[1].tree.command!.command, ...(rows[1].tree.command!.arguments ?? []));
+    await vscode.commands.executeCommand(byLabel(rows, 'Database').tree.command!.command, ...(byLabel(rows, 'Database').tree.command!.arguments ?? []));
     const state = await until(() => lastState());
     assert.strictEqual(state.tab, 'database');
     assert.strictEqual(state.view.email?.provider ?? null, null, 'SuperCRM has no email.');
@@ -267,7 +269,7 @@ suite('Configure', () => {
   test('Check the Connection on Database: izzy opens it and counts the migrations', async () => {
     const rows = await configureRows();
     answer([/^The database answered/, () => undefined]);
-    await vscode.commands.executeCommand('izzy.configureCheck', rows[1].node);
+    await vscode.commands.executeCommand('izzy.configureCheck', byLabel(rows, 'Database').node);
     const m = await shownMessage(/^The database answered/);
     assert.match(m.message, /Every migration is applied\.$/);
   });

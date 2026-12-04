@@ -5,7 +5,7 @@
   const host = acquireVsCodeApi();
   const saved = host.getState() || {};
   let view = null;
-  let tab = saved.tab || 'email';
+  let tab = saved.tab || 'database';
   /** Per tab: what the person typed, not yet reviewed. */
   const edits = { email: {}, database: {}, auth: {} };
   /** Per tab: 'preparing' while izzy previews, the review while it's shown. */
@@ -43,10 +43,11 @@
   // ------------------------------------------------------------ the page
 
   const TABS = [
-    { id: 'email', label: 'Email', icon: 'mail' },
+    // Each builds on the one before: accounts live in the database, policies use sign-in's roles, email is an add-on.
     { id: 'database', label: 'Database', icon: 'database' },
     { id: 'auth', label: 'Sign-in', icon: 'account' },
     { id: 'policies', label: 'Policies', icon: 'shield' },
+    { id: 'email', label: 'Email', icon: 'mail' },
   ];
 
   function render() {

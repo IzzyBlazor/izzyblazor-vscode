@@ -1251,7 +1251,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     giveRoles: (p) => giveRoles({ project: p }),
     addPolicy: (p, values, page) => addPolicy(p, values, page),
   };
-  await showConfigure(project, host, tab ?? 'email');
+  await showConfigure(project, host, tab ?? 'database');
 }
 
 /** Sets up or changes the app's email, database or sign-in: a form of izzy's settings, then the change reviewed. */
