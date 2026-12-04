@@ -370,7 +370,14 @@
       const uris = (p.redirectUris || []).map((u) => `<code>${esc(u)}</code>`).join(', ');
       return `<dt>${esc(p.title)}</dt><dd>${esc(opts)}${uris ? `Redirect URI ${uris}` : ''}${p.secret && !p.secret.set ? ` ${icon('warning')} No client secret on this machine` : ''}</dd>`;
     }).join('');
-    return st + `<div class="cols"><section><h2>What your app has</h2><dl class="facts">${ways}</dl>${warnList(a.warnings)}</section>
+    // Forwarded headers: izzy says so as a field too, so the warning becomes a card with its fix (hand-off 48 for the rest).
+    const proxy = a.forwardedHeaders === false && i;
+    const rest = proxy ? a.warnings.filter((w) => !/UseForwardedHeaders/.test(w)) : a.warnings;
+    const proxyCard = proxy ? `<div class="card warn fixcard"><div class="head">${icon('warning')}Sign-in fails behind a proxy</div>
+      <p>Behind Fly, Cloudflare or a load balancer, your app sees the proxy’s http request instead of the browser’s https one, so sign-in’s redirect addresses are wrong and signing in fails. On this machine nothing is wrong.</p>
+      <p>The fix has Program.cs read the real address from the proxy’s X-Forwarded headers. It trusts those headers from anyone, so the app must be reachable only through the proxy.</p>
+      <div class="buttons">${btn('fixProxy', 'Add to Program.cs…', true)}<button class="link" data-link="https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer">Learn More</button></div></div>` : '';
+    return st + `<div class="cols"><section><h2>What your app has</h2><dl class="facts">${ways}</dl>${warnList(rest)}${proxyCard}</section>
       <section><h2>Settings</h2><p class="dim">Change a way of signing in, or add Google, Microsoft or GitHub logins.</p>
       <div class="buttons">${btn('form', 'Change or Add a Way…')}${i ? btn('giveRoles', 'Give a User Roles…', true) : ''}</div></section></div>`;
   }
@@ -542,6 +549,8 @@
     for (const b of document.querySelectorAll('[data-browse]')) {
       b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value: shownValue(tab, b.dataset.browse, view[tab].settings.properties[b.dataset.browse]) }));
     }
+    $('fixProxy')?.addEventListener('click', () => host.postMessage({ type: 'fix', id: 'forwardedHeaders' }));
+    for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }
     for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }
     for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
     if (hasForm(tab) && Object.keys(edits[tab]).length) { askCommand(); }

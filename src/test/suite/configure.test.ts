@@ -158,6 +158,26 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('Sign-in’s forwarded headers: the fix reviewed in the page, applied, then undone', async () => {
+    await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
+    const st = await until(() => lastState());
+    assert.strictEqual((st.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders, false, 'SuperCRM has no UseForwardedHeaders.');
+    posted.length = 0;
+    const done = fromPage({ type: 'fix', id: 'forwardedHeaders' });
+    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.deepStrictEqual(r.files.map((f) => f.path), ['Program.cs'], 'Only Program.cs changes.');
+    await fromPage({ type: 'decide', apply: true });
+    await done;
+    assert.ok(/UseForwardedHeaders\(\)/.test(fs.readFileSync(file('Program.cs'), 'utf8')), 'Program.cs should call UseForwardedHeaders.');
+    assert.ok(izzyRuns.some((a) => a[0] === 'auth' && a[1] === 'add' && a[2] === 'individual' && a.includes('--expect')));
+    // Read again after the change: izzy no longer warns.
+    const after = await until(() => { const s = lastState(); return s && (s.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders === true ? s : undefined; });
+    assert.ok(!after.view.auth!.warnings.some((w) => /UseForwardedHeaders/.test(w)));
+    await fromPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+    closeConfigure();
+  });
+
   test('Check the Connection in the page: izzy’s answer is kept with the time', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     await until(() => lastState());

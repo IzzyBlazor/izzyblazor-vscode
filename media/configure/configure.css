@@ -76,6 +76,8 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .card.warn { border-color: var(--vscode-editorWarning-foreground, var(--vscode-panel-border)); }
 .card.warn .head vscode-icon { color: var(--vscode-editorWarning-foreground); }
 dl.facts dd vscode-icon { vertical-align: middle; }
+.fixcard p { margin: 0 0 8px; line-height: 1.45; }
+.fixcard .buttons { gap: 14px; }
 
 /* The bar under the settings: what changed, Review Changes, the command */
 .bar { margin-top: 14px; padding: 10px 12px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); display: flex; flex-direction: column; gap: 10px; max-width: 572px; }

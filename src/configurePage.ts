@@ -53,7 +53,17 @@ export type PageMessage =
   /** Shows a file or folder of the app in the IDE's file tree. */
   | { type: 'reveal'; path: string }
   /** Copies a command that isn't izzy's (dotnet ef database update). */
-  | { type: 'copyText'; text: string };
+  | { type: 'copyText'; text: string }
+  /** A warning's fix, by its id (`FIXES`): izzy's command, reviewed in the page. */
+  | { type: 'fix'; id: keyof typeof FIXES };
+
+/**
+ * The warnings the page offers a fix for, and izzy's command for each. Until izzy's warnings carry their own
+ * (hand-off 48), the extension knows them: forwarded headers from `auth --json`'s `forwardedHeaders: false`.
+ */
+const FIXES = {
+  forwardedHeaders: { tab: 'auth' as ConfigId, args: ['auth', 'add', 'individual'], label: 'the forwarded headers' },
+};
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface ConfigureHost {
@@ -226,6 +236,16 @@ async function onMessage(m: PageMessage) {
     }
     case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
     case 'copyText': await copyText(m.text); return;
+    case 'fix': {
+      const fix = FIXES[m.id];
+      if (!fix || c.review) { return; }
+      post({ type: 'preparing', tab: fix.tab });
+      const applied = await c.host.change(c.project, [...fix.args, '--project', c.project.csproj.fsPath], fix.label, undefined, pageReview(c, fix.tab)).catch(() => false);
+      c.review = undefined;
+      if (!applied) { post({ type: 'reviewEnd', tab: fix.tab }); }
+      await load();
+      return;
+    }
   }
 }
 
