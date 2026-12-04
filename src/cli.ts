@@ -54,6 +54,10 @@ export interface SettingSchema {
   writeOnly?: boolean;
   'x-secret'?: boolean;
   'x-has-value'?: boolean;
+  /** The option that reads this secret from stdin (`client-secret-stdin`); `password-stdin` when not given. */
+  'x-stdin'?: string;
+  /** Always the value izzy gives (passkeys): not asked. */
+  readOnly?: boolean;
   /** Shown only while the setting with `x-option: provider` is one of these (database: sqlite, sqlserver, postgres). */
   'x-providers'?: string[];
   /** Shown only while the setting with `x-option: auth` is one of these (SQL Server: sql, entra-service-principal). */
@@ -389,7 +393,7 @@ export class Izzy {
     const inv = this.invocation(cwd);
     // A secret on the command line (a connection string) isn't logged; stdin is the open file or a password.
     const logged = args.map((a, i) => (/^--(connection-string|password)$/.test(args[i - 1] ?? '') ? '<hidden>' : a));
-    if (!opts.quiet && !opts.probe) { this.log.info(`${inv.local ? 'dotnet izzy' : 'izzy'} ${logged.join(' ')}${opts.input !== undefined ? (args.includes('--password-stdin') ? ' < (the password)' : ' < (the open file)') : ''}`); }
+    if (!opts.quiet && !opts.probe) { this.log.info(`${inv.local ? 'dotnet izzy' : 'izzy'} ${logged.join(' ')}${opts.input !== undefined ? (args.some((a) => /^--[a-z-]+-stdin$/.test(a)) ? ' < (the secret)' : ' < (the open file)') : ''}`); }
     try {
       return await this.exec(inv, args, { ...opts, cwd });
     } catch (e) {
@@ -654,20 +658,22 @@ export function isSecret(s: SettingSchema): boolean {
 
 /**
  * The secret settings among `values`, kept off the command line: a password goes to izzy on stdin
- * (`--password-stdin`, which izzy reads whatever the setting's own option); another secret (a whole connection
+ * (`--password-stdin`, or the setting's `x-stdin`: `--client-secret-stdin`); another secret (a whole connection
  * string) stays an option, and `hide` lists its value so a shown command says <hidden>.
  */
 export function secretArgs(desc: Pick<ItemDescription, 'parameters'>, values: Record<string, unknown>): { args: string[]; input?: string; hide: string[] } {
   const args: string[] = [];
   const hide: string[] = [];
   let input: string | undefined;
+  let stdin = 'password-stdin';
   for (const [name, s] of Object.entries(desc.parameters.properties)) {
     const v = values[name];
     if (!isSecret(s) || typeof v !== 'string' || !v) { continue; }
     if (s['x-format'] === 'connection-string') { args.push(`--${s['x-option'] ?? kebab(name)}`, v); hide.push(v); continue; }
     input = v;
+    stdin = s['x-stdin'] ?? stdin;
   }
-  if (input !== undefined) { args.push('--password-stdin'); }
+  if (input !== undefined) { args.push(`--${stdin}`); }
   return { args, input, hide };
 }
 

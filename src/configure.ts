@@ -1,10 +1,12 @@
 // Project › Configure: what the app is set up with, from izzy's own state commands (`izzy email --json`,
-// `izzy database --json`), each row opening a form from the settings izzy gives with its state, then the change
-// reviewed like any other. No vscode here: the sidebar and extension.ts do the showing.
+// `izzy database --json`, `izzy auth --json`), each row opening a form from the settings izzy gives with its state,
+// then the change reviewed like any other. Policies come from `auth --json` too. No vscode here: the sidebar and
+// extension.ts do the showing.
 import type { ItemDescription, SettingSchema } from './cli';
 
-export type ConfigId = 'email' | 'database';
-export const CONFIG_IDS: ConfigId[] = ['email', 'database'];
+export type ConfigId = 'email' | 'database' | 'auth';
+export const CONFIG_IDS: ConfigId[] = ['email', 'database', 'auth'];
+export const CONFIG_NAMES: Record<ConfigId, string> = { email: 'Email', database: 'Database', auth: 'Sign-in' };
 
 interface Schema { type: 'object'; properties: Record<string, SettingSchema>; required?: string[] }
 
@@ -42,7 +44,52 @@ export interface DatabaseState {
   check?: ConfigCheck;
 }
 
-export type ConfigState = EmailState | DatabaseState;
+/** One of `auth --json`'s `policies`: who may open a page behind it. */
+export interface Policy {
+  name: string;
+  summary?: string | null;
+  roles: string[];
+  authenticated: boolean;
+  /** `department=Sales`, or a type alone. */
+  claims: string[];
+  /** From the app's project folder. */
+  path?: string;
+  line?: number;
+}
+
+/** A way to sign in the app has (`auth --json`'s `providers`). */
+export interface AuthProvider {
+  id: string;
+  title: string;
+  kind: string;
+  settings: Record<string, unknown>;
+  secret: { set?: boolean; key?: string } | null;
+  redirectUris: string[];
+  registerAt: string | null;
+}
+
+/** A way to sign in as `auth add` takes it: `Providers`' entries, each with its settings object (`x-provider`). */
+interface ProviderSchema { title?: string; type: 'object'; 'x-provider': string; properties: Record<string, SettingSchema>; required?: string[];
+  'x-redirect-uris'?: string[]; 'x-register-at'?: string }
+
+/** `izzy auth --json`. No providers: the app has no sign-in. Its `settings` are `auth add`'s, one object per way. */
+export interface AuthState {
+  provider?: undefined;
+  providers: AuthProvider[];
+  individual: { registration: boolean; passwords: boolean; confirmEmail: boolean; twoFactor: boolean; passkeys: boolean } | null;
+  devUrl?: string | null;
+  policies: Policy[] | null;
+  policiesFile: { path: string } | null;
+  settings: { properties: Record<string, SettingSchema | ProviderSchema> };
+  warnings: string[];
+}
+
+export type ConfigState = EmailState | DatabaseState | AuthState;
+
+/** Whether a row's thing is set up: a provider (email, database) or a way to sign in. */
+export function isSetUp(state: ConfigState): boolean {
+  return 'providers' in state ? state.providers.length > 0 : !!state.provider;
+}
 
 const PROVIDERS: Record<string, string> = { sqlite: 'SQLite', sqlserver: 'SQL Server', postgres: 'PostgreSQL', smtp: 'SMTP' };
 const providerName = (p: string) => PROVIDERS[p] ?? p;
@@ -50,6 +97,7 @@ const value = (s: Schema, name: string) => { const v = s.properties[name]?.defau
 
 /** A row's label, its short state (the description) and what a tooltip says. */
 export function summary(id: ConfigId, state: ConfigState): { label: string; description: string; tooltip: string[] } {
+  if (id === 'auth') { return authSummary(state as AuthState); }
   if (id === 'email') {
     const e = state as EmailState;
     if (!e.provider) {
@@ -90,7 +138,7 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
  * The form for a row: `email add smtp` / `database add` when it isn't set up, else `email set` / `database set`,
  * whose settings start at the app's values so only what changes is sent. A set password shows as set.
  */
-export function formFor(id: ConfigId, state: ConfigState): { desc: ItemDescription; words: string[]; title: string; subtitle: string; label: string } {
+export function formFor(id: 'email' | 'database', state: EmailState | DatabaseState): ConfigForm {
   const set = !!state.provider;
   const props: Record<string, SettingSchema> = {};
   for (const [k, s] of Object.entries(state.settings.properties)) {
@@ -120,6 +168,150 @@ export function formFor(id: ConfigId, state: ConfigState): { desc: ItemDescripti
       : 'Gives the app a database with Entity Framework Core: a context, its registration in Program.cs, the provider’s package and the connection string.',
     label: set ? 'database settings' : 'database',
   };
+}
+
+export interface ConfigForm { desc: ItemDescription; words: string[]; title: string; subtitle: string; label: string }
+
+// ---------------------------------------------------------------- Sign-in
+
+const providerSchemas = (state: AuthState): ProviderSchema[] =>
+  Object.values(state.settings.properties).filter((s): s is ProviderSchema => !!(s as ProviderSchema)['x-provider']);
+
+/** "Individual accounts · Google" or "Not set up", and what each way needs (its redirect URI, its secret). */
+function authSummary(a: AuthState): { label: string; description: string; tooltip: string[] } {
+  if (!a.providers.length) {
+    return { label: 'Sign-in', description: 'Not set up', tooltip: ['Nobody signs in to the app.', 'Set it up with accounts kept in the app’s database (and Google, Microsoft or GitHub logins on top), Microsoft Entra ID, or another OpenID Connect provider.', ...a.warnings] };
+  }
+  const i = a.individual;
+  return {
+    label: 'Sign-in',
+    description: a.providers.map((p) => p.title).join(' · '),
+    tooltip: [
+      i ? `Accounts: ${[i.registration ? 'people register' : 'no Register page', i.passwords ? '' : 'no passwords', i.confirmEmail ? 'email confirmed before sign-in' : '', i.twoFactor ? 'two-factor linked' : '', i.passkeys ? 'passkeys' : ''].filter(Boolean).join(', ')}.` : '',
+      ...a.providers.filter((p) => p.redirectUris.length).map((p) => `${p.title}: redirect URI ${p.redirectUris.join(' and ')}${p.secret && !p.secret.set ? '. No client secret on this machine' : ''}.`),
+      ...a.warnings,
+    ].filter(Boolean),
+  };
+}
+
+/** One way to sign in, for the Quick Pick that comes before its form. */
+export interface ProviderChoice { id: string; title: string; has: boolean;
+  /** Why it can't be added now (izzy would refuse), shown with it: never hidden. */
+  blocked?: string }
+
+/** The ways `auth add` takes, in izzy's order, each said to be set up or why it can't be added yet. */
+export function providerChoices(a: AuthState): ProviderChoice[] {
+  const list = a.settings.properties.Providers as SettingSchema & { items?: { enum?: string[]; 'x-enum-titles'?: string[] }; 'x-requires'?: Record<string, string>; 'x-exclusive'?: string[][] };
+  const ids = list?.items?.enum ?? providerSchemas(a).map((s) => s['x-provider']);
+  const titles = list?.items?.['x-enum-titles'] ?? [];
+  const title = (id: string) => titles[ids.indexOf(id)] ?? providerSchemas(a).find((s) => s['x-provider'] === id)?.title ?? id;
+  const have = new Set(a.providers.map((p) => p.id));
+  return ids.map((id, n) => {
+    const need = list?.['x-requires']?.[id];
+    const rivals = (list?.['x-exclusive'] ?? []).filter((g) => g.includes(id)).flat().filter((o) => o !== id && have.has(o));
+    const blocked = have.has(id) ? undefined
+      : need && !have.has(need) ? `Needs ${title(need)} first: it’s a login on top of them.`
+      : rivals.length ? `Replaces ${rivals.map(title).join(' and ')}, which the app has: izzy won’t add it.` : undefined;
+    return { id, title: titles[n] ?? title(id), has: have.has(id), blocked };
+  });
+}
+
+/**
+ * `auth add <provider>`'s form: the way's own settings, starting at the app's values when it's set up (so only
+ * what changes is sent). Settings izzy always has on (`readOnly`) are left out, and so are ones chosen when the
+ * way was added (`x-fixed`) once it has been.
+ */
+export function authForm(a: AuthState, id: string): ConfigForm {
+  const schema = providerSchemas(a).find((s) => s['x-provider'] === id);
+  const have = a.providers.find((p) => p.id === id);
+  const title = providerChoices(a).find((c) => c.id === id)?.title ?? schema?.title ?? id;
+  const now: Record<string, unknown> = {};
+  if (id === 'individual' && a.individual) { for (const [k, v] of Object.entries(a.individual)) { now[k.toLowerCase()] = v; } }
+  for (const [k, v] of Object.entries(have?.settings ?? {})) { now[k.toLowerCase()] = v; }
+  const props: Record<string, SettingSchema> = {};
+  const fixed: string[] = [];
+  for (const [k, s] of Object.entries(schema?.properties ?? {})) {
+    if (s.readOnly) { continue; }
+    if (have && (s as { 'x-fixed'?: boolean })['x-fixed']) { fixed.push(s.title ?? k); continue; }
+    const p: SettingSchema = { ...s };
+    // How izzy reads it from a terminal isn't the form's business: the form sends it that way itself.
+    if (p.description) { p.description = p.description.replace(/;\s*--[a-z-]+-stdin reads it/, ''); }
+    const v = now[k.toLowerCase()];
+    if (v !== undefined && v !== null && v !== '' && !isSecretLike(s)) { p.default = v as string | boolean | number; }
+    if (isSecretLike(s)) { p['x-has-value'] = !!have?.secret?.set; }
+    if (schema?.required?.includes(k) && !have) { p['x-required'] = true; }
+    p['x-priority'] = 'important'; // a few settings each: all shown
+    props[k] = p;
+  }
+  const uris = schema?.['x-redirect-uris'] ?? have?.redirectUris ?? [];
+  const where = schema?.['x-register-at'];
+  const register = where ? `Register the app at ${where}${uris.length ? `, with the redirect URI ${uris.join(' and ')}` : ''}. ` : '';
+  const subtitle = id === 'individual'
+    ? (have ? `Accounts kept in the app’s database, with Identity’s pages drawn with IzzyBlazor.${fixed.length ? ` ${joinAnd(fixed)} ${fixed.length > 1 ? 'were' : 'was'} chosen when the accounts were added, so ${fixed.length > 1 ? 'they aren’t' : 'it isn’t'} here.` : ''}`
+      : 'Accounts kept in the app’s database: Identity’s pages drawn with IzzyBlazor, passkeys, the account menu and the accounts’ tables.')
+    : `${register}The client secret goes to user secrets on this machine, never into appsettings.json.`;
+  return {
+    desc: { id: `auth-${id}`, name: title, kind: 'recipe', tier: 'free', tags: [], summary: '', parameters: { type: 'object', properties: props } } as unknown as ItemDescription,
+    words: ['auth', 'add', id],
+    title: have ? title : id === 'individual' ? 'Set Up Accounts' : `Add ${title} Sign-in`,
+    subtitle,
+    label: `${title} sign-in`,
+  };
+}
+
+const isSecretLike = (s: SettingSchema) => !!s.writeOnly || !!s['x-secret'] || s['x-format'] === 'password';
+const joinAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+// ---------------------------------------------------------------- Policies
+
+/** Who a policy lets in, in words: "Admin, Manager or Viewer", "anyone signed in", "department = Sales". */
+export function policyRule(p: Policy): string {
+  const parts: string[] = [];
+  if (p.roles.length) { parts.push(p.roles.length < 2 ? p.roles.join('') : `${p.roles.slice(0, -1).join(', ')} or ${p.roles[p.roles.length - 1]}`); }
+  for (const c of p.claims) { parts.push(c.includes('=') ? c.replace('=', ' = ') : `a ${c} claim`); }
+  if (p.authenticated) { parts.push('anyone signed in'); }
+  return parts.join('; ') || 'anyone';
+}
+
+/** The roles the app's policies ask for: what `user set --role` takes when the app has no Users page. */
+export function policyRoles(a: AuthState): string[] {
+  return [...new Set((a.policies ?? []).flatMap((p) => p.roles))];
+}
+
+/**
+ * The extension's own form for `policy add`, which has no settings schema yet (hand-off 44): a name, the roles
+ * (any of them will do), anyone signed in, claims and a description. `policyArgs` makes the command.
+ */
+export function policyForm(a: AuthState): ConfigForm {
+  const roles = policyRoles(a);
+  const props: Record<string, SettingSchema> = {
+    Name: { type: 'string', title: 'Name', description: 'The policy’s name in C#, such as EditInvoices: a constant in the policies file that pages name.', pattern: '^[A-Z][A-Za-z0-9]*$',
+      'x-pattern-message': 'A C# name: a capital letter, then letters and digits.', 'x-required': true, 'x-priority': 'important' } as SettingSchema,
+    Roles: { type: 'array', title: 'Roles', items: { type: 'string' }, 'x-option': 'role',
+      description: `People with any of these roles get in.${roles.length ? ` The app’s policies use ${joinAnd(roles)}.` : ''} With Individual accounts, a role adds Identity’s roles.`, 'x-priority': 'important' } as SettingSchema,
+    Authenticated: { type: 'boolean', title: 'Anyone signed in', default: false, 'x-option': 'authenticated', 'x-priority': 'important', description: 'Lets in everyone who has signed in.' } as SettingSchema,
+    Claims: { type: 'array', title: 'Claims', items: { type: 'string' }, 'x-option': 'claim', description: 'A claim the person needs, as type=value (department=Sales) or a type alone.' } as SettingSchema,
+    Description: { type: 'string', title: 'Description', 'x-option': 'description', description: 'What the policy lets people do, as the policies file says it.' } as SettingSchema,
+  };
+  return {
+    desc: { id: 'policy', name: 'Policy', kind: 'recipe', tier: 'free', tags: [], summary: '', parameters: { type: 'object', properties: props } } as unknown as ItemDescription,
+    words: ['policy', 'add'],
+    title: 'Add a Policy',
+    subtitle: `A named rule for who may open a page: a role, a claim or being signed in. It goes in ${a.policiesFile?.path ?? 'Security/Policies.cs'}, registered in Program.cs.`,
+    label: 'policy',
+  };
+}
+
+/** `policy add <Name> --role … --authenticated --claim … --description …`. */
+export function policyArgs(v: Record<string, unknown>): string[] {
+  const list = (x: unknown) => (Array.isArray(x) ? x.map((e) => String(e).trim()).filter(Boolean) : []);
+  return [
+    'policy', 'add', String(v.Name ?? '').trim(),
+    ...list(v.Roles).flatMap((r) => ['--role', r]),
+    ...(v.Authenticated === true || v.Authenticated === 'true' ? ['--authenticated'] : []),
+    ...list(v.Claims).flatMap((c) => ['--claim', c]),
+    ...(typeof v.Description === 'string' && v.Description.trim() ? ['--description', v.Description.trim()] : []),
+  ];
 }
 
 /** What a check found, as one sentence and whether it passed. */

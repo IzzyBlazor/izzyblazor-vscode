@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, formFor } from './configure';
+import { AuthState, authForm, checkText, CONFIG_IDS, CONFIG_NAMES, ConfigCheck, ConfigForm, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyForm, policyRoles, providerChoices } from './configure';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -311,8 +311,13 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.removeColor', (arg?: unknown) => removeColor(arg));
   cmd('izzy.init', init);
   cmd('izzy.agent', agentFiles);
-  // Project › Configure: email and the database, from izzy's state and its settings.
-  cmd('izzy.configure', (arg?: { id?: ConfigId; project?: ProjectInfo }) => configure(arg?.id, arg?.project));
+  // Project › Configure: email, the database and sign-in, from izzy's state and its settings; policies and roles.
+  cmd('izzy.configure', (arg?: { id?: ConfigId; project?: ProjectInfo; provider?: string }) => configure(arg?.id, arg?.project, arg?.provider));
+  cmd('izzy.addPolicy', (arg?: { project?: ProjectInfo }) => addPolicy(arg?.project));
+  cmd('izzy.giveRoles', (node?: { command?: vscode.Command } | GiveRoles) => {
+    const arg = (node && 'command' in node ? node.command?.arguments?.[0] : node) as GiveRoles | undefined;
+    return giveRoles(arg);
+  });
   cmd('izzy.configureCheck', (node?: { command?: vscode.Command }) => {
     const arg = node?.command?.arguments?.[0] as { id?: ConfigId; project?: ProjectInfo } | undefined;
     return configureCheck(arg?.id, arg?.project);
@@ -490,7 +495,7 @@ async function reaches(item: ListItem): Promise<boolean> {
 }
 
 async function collect(desc: ItemDescription, title: string, buildArgs: (v: Values) => string[], cwd: string | undefined, extra?: Parameters<typeof collectWithQuickPick>[1]['before'], submitLabel?: string,
-  panel?: Pick<PanelOptions, 'placeholders' | 'actions' | 'defaults' | 'notes' | 'input' | 'hide' | 'subtitle'>, initial?: Values) {
+  panel?: Pick<PanelOptions, 'placeholders' | 'actions' | 'defaults' | 'notes' | 'input' | 'hide' | 'subtitle' | 'ready'>, initial?: Values) {
   if (useQuickPick(desc) && !panel) {
     return collectWithQuickPick(desc, { title, plan: account.state.plan, before: extra, initial });
   }
@@ -1204,15 +1209,22 @@ async function readConfig(project: ProjectInfo, id: ConfigId): Promise<ConfigSta
   return izzy.kept<ConfigState>([id, '--project', project.csproj.fsPath], project.root.fsPath);
 }
 
-/** Sets up or changes the app's email or database: a form of izzy's settings, then the change reviewed. */
-async function configure(id?: ConfigId, project?: ProjectInfo) {
-  id ??= (await vscode.window.showQuickPick([{ label: 'Email', id: 'email' as const }, { label: 'Database', id: 'database' as const }], { title: 'Configure' }))?.id;
+/** Sets up or changes the app's email, database or sign-in: a form of izzy's settings, then the change reviewed. */
+async function configure(id?: ConfigId, project?: ProjectInfo, provider?: string) {
+  id ??= (await vscode.window.showQuickPick(CONFIG_IDS.map((i) => ({ label: CONFIG_NAMES[i], id: i })), { title: 'Configure' }))?.id;
   if (!id) { return; }
   project ??= await pickProject({ requireIzzy: true });
   if (!project) { return; }
   let state: ConfigState;
   try { state = await busy(readConfig(project, id)); } catch (e) { await handleCliError(account, e); return; }
-  const form = formFor(id, state);
+  let form: ConfigForm;
+  if (id === 'auth') {
+    provider ??= await pickSignIn(state as AuthState);
+    if (!provider) { return; }
+    form = authForm(state as AuthState, provider);
+  } else {
+    form = formFor(id, state as EmailState | DatabaseState);
+  }
   const build = (v: Values) => [...form.words, ...settingFlags(form.desc, v), ...secretArgs(form.desc, v).args, '--project', project!.csproj.fsPath];
   const values = await collect(form.desc, form.title, build, project.root.fsPath, undefined, 'Review Changes', {
     subtitle: form.subtitle,
@@ -1223,6 +1235,102 @@ async function configure(id?: ConfigId, project?: ProjectInfo) {
   const result = await dryRunAndReview(build(values), project, form.label, { input: secretArgs(form.desc, values).input });
   // A password alone goes to user secrets, outside the app, so no file here tells the kept state it changed.
   if (result === 'applied') { izzy.forget(); changed(); }
+}
+
+/**
+ * Which way to sign in to set up or change: every one izzy offers, each saying whether the app has it. One izzy
+ * would refuse stays listed with why, and picking it says so (Google needs accounts first: offered).
+ */
+async function pickSignIn(a: AuthState): Promise<string | undefined> {
+  const choices = providerChoices(a);
+  const picked = await vscode.window.showQuickPick(choices.map((c) => ({
+    label: c.title, id: c.id, description: c.has ? 'Set up' : c.blocked ? 'Not available' : undefined,
+    detail: c.blocked ?? (c.has ? 'Change its settings.' : undefined),
+  })), { title: 'Sign-in', placeHolder: a.providers.length ? 'Change a way to sign in, or add one' : 'How should people sign in?' });
+  if (!picked) { return undefined; }
+  const c = choices.find((x) => x.id === picked.id)!;
+  if (!c.blocked) { return c.id; }
+  // A login needs accounts under it: offer to set those up first.
+  const need = choices.find((x) => !x.has && c.blocked!.startsWith(`Needs ${x.title}`));
+  const go = await vscode.window.showWarningMessage(`${c.title}: ${c.blocked}`, ...(need ? [`Set Up ${need.title}…`] : []));
+  return go && need ? need.id : undefined;
+}
+
+/** `policy add`: the extension's form (izzy has no schema for it yet, hand-off 44), then the change reviewed. */
+async function addPolicy(project?: ProjectInfo, values?: Values) {
+  project ??= await pickProject({ requireIzzy: true });
+  if (!project) { return; }
+  let state: AuthState;
+  try { state = await busy(readConfig(project, 'auth')) as AuthState; } catch (e) { await handleCliError(account, e); return; }
+  if (!state.providers.length) {
+    const go = await vscode.window.showWarningMessage('A policy needs sign-in: set up how people sign in first.', 'Set Up Sign-in…');
+    if (go) { await configure('auth', project); }
+    return;
+  }
+  const form = policyForm(state);
+  const build = (v: Values) => [...policyArgs(v), '--project', project!.csproj.fsPath];
+  values ??= await collect(form.desc, form.title, build, project.root.fsPath, undefined, 'Review Changes', {
+    subtitle: form.subtitle,
+    ready: (v) => (String(v.Name ?? '').trim() ? undefined : 'Name the policy.'),
+  });
+  if (!values) { return; }
+  const result = await dryRunAndReview(build(values), project, `the ${String(values.Name)} policy`);
+  if (result === 'applied') { izzy.forget(); changed(); }
+}
+
+/** Give a User Roles…'s answers, which skip its questions (the tests). */
+interface GiveRoles { id?: 'auth'; project?: ProjectInfo; email?: string; roles?: string[]; confirmEmail?: boolean }
+
+/**
+ * `user set`: confirms an account's email or gives it roles, in the app's database. izzy checks it first
+ * (`--dry-run --json`); it isn't a file change, so there's no review or Undo: a modal says what will change.
+ */
+async function giveRoles(arg?: GiveRoles) {
+  const project = arg?.project ?? await pickProject({ requireIzzy: true });
+  if (!project) { return; }
+  let state: AuthState;
+  try { state = await busy(readConfig(project, 'auth')) as AuthState; } catch (e) { await handleCliError(account, e); return; }
+  const email = arg?.email ?? await vscode.window.showInputBox({
+    title: 'Give a User Roles', prompt: 'The account’s email address. It must exist: register it in the app first.', placeHolder: 'name@example.com',
+    validateInput: (v) => (/^\S+@\S+$/.test(v.trim()) ? undefined : 'Enter an email address, like name@example.com.'),
+  });
+  if (!email?.trim()) { return; }
+  let roles = arg?.roles;
+  let confirm = arg?.confirmEmail ?? false;
+  if (!roles) {
+    const CONFIRM = 'Confirm their email';
+    const picked = await vscode.window.showQuickPick([
+      ...policyRoles(state).map((r) => ({ label: r, description: (state.policies ?? []).filter((p) => p.roles.includes(r)).map((p) => p.name).join(', ') })),
+      { label: '', kind: vscode.QuickPickItemKind.Separator },
+      { label: CONFIRM, description: 'So they can sign in without the email' },
+    ], { title: `Give ${email.trim()} Roles`, canPickMany: true, placeHolder: 'The roles to give (the ones the app’s policies ask for)', ignoreFocusOut: true });
+    if (!picked?.length) { return; }
+    roles = picked.filter((p) => p.label !== CONFIRM).map((p) => p.label);
+    confirm = picked.some((p) => p.label === CONFIRM);
+  }
+  const args = ['user', 'set', email.trim(), ...(confirm ? ['--confirm-email'] : []), ...roles.flatMap((r) => ['--role', r]), '--project', project.csproj.fsPath];
+  type UserSet = { user: { email: string }; emailConfirmedBefore: boolean; emailConfirmed: boolean; rolesGiven: string[]; rolesHad: string[] };
+  let plan: UserSet;
+  try {
+    plan = await busy(izzy.json<UserSet>([...args, '--dry-run', '--json'], { cwd: project.root.fsPath }));
+  } catch (e) {
+    // No such account, a role no policy asks for: izzy's sentence says what to do.
+    void vscode.window.showWarningMessage(e instanceof Error ? e.message : String(e));
+    return;
+  }
+  const what = [
+    plan.rolesGiven.length ? `give ${plan.user.email} the ${plan.rolesGiven.length === 1 ? 'role' : 'roles'} ${plan.rolesGiven.join(', ')}` : '',
+    confirm && !plan.emailConfirmedBefore ? 'confirm their email' : '',
+  ].filter(Boolean);
+  if (!what.length) { void vscode.window.showInformationMessage(`${plan.user.email} already has that. Nothing to change.`); return; }
+  const sentence = what.join(' and ');
+  const ok = await vscode.window.showInformationMessage(`${sentence[0].toUpperCase()}${sentence.slice(1)}?`,
+    { modal: true, detail: 'This changes the app’s database, as the app reads it here. Undo can’t take it back.' }, 'Change');
+  if (ok !== 'Change') { return; }
+  try {
+    await izzy.run(args, { cwd: project.root.fsPath });
+    void vscode.window.showInformationMessage(`Done: ${plan.user.email} ${[plan.rolesGiven.length ? `has ${plan.rolesGiven.join(', ')}` : '', confirm && !plan.emailConfirmedBefore ? 'is confirmed' : ''].filter(Boolean).join(' and ')}.`);
+  } catch (e) { await handleCliError(account, e); }
 }
 
 /** `izzy email check` / `database check`: whether the server answers (and the migrations), nothing changed. */

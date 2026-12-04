@@ -8,7 +8,7 @@ import { itemCommand } from '../../cli';
 import { status } from '../../sidebar';
 import { testHooks } from '../../testHooks';
 import * as fs from 'node:fs';
-import { answer, differences, extension, file, izzyRuns, reset, shownMessage, wait } from './helpers';
+import { answer, differences, extension, file, izzyRuns, reset, shown, shownMessage, wait } from './helpers';
 
 const APPLY = /: .*\. Apply\?$/;
 const DONE = /^(Created|Changed) /;
@@ -45,16 +45,90 @@ suite('Configure', () => {
     assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'Pro');
   });
 
-  test('the rows say what the app has: no email, a SQLite database', async () => {
+  test('the rows say what the app has: no email, a SQLite database, accounts and four policies', async () => {
     const rows = await configureRows();
     assert.deepStrictEqual(rows.map((r) => [label(r.tree), r.tree.description]), [
       ['Email', 'Not set up'],
       ['Database', 'SQLite · Data/app.db'],
+      ['Sign-in', 'Individual accounts'],
+      ['Policies', '4 policies'],
     ]);
-    // Only one that's set up has a check.
+    // Only one that's set up has a check; sign-in with accounts gives a user roles; policies take another.
     assert.strictEqual(rows[0].tree.contextValue, undefined);
     assert.strictEqual(rows[1].tree.contextValue, 'configCheck');
+    assert.strictEqual(rows[2].tree.contextValue, 'signIn');
+    assert.strictEqual(rows[3].tree.contextValue, 'policies');
     assert.strictEqual(rows[0].tree.command?.command, 'izzy.configure');
+    // Each policy says who it lets in and opens at its line in the policies file.
+    const { appProvider } = await extension();
+    const policies = await Promise.all(((await appProvider.getChildren(rows[3].node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
+    assert.deepStrictEqual(policies.map((t) => [label(t), t.description]), [
+      ['ViewRecords', 'Admin, Manager or Viewer'], ['EditRecords', 'Admin or Manager'], ['ManageUsers', 'Admin'], ['ViewAudit', 'Admin'],
+    ]);
+    const open = policies[0].command!;
+    assert.strictEqual(open.command, 'vscode.open');
+    assert.strictEqual((open.arguments![0] as vscode.Uri).fsPath.toLowerCase(), file('Security/Policies.cs').toLowerCase());
+  });
+
+  test('Sign-in: a way izzy would refuse says why; Google’s form says where to register, and is undone', async () => {
+    // Entra ID replaces Individual accounts, which SuperCRM has: listed, and picking it says why not.
+    answer([/^Sign-in$/, 'Microsoft Entra ID']);
+    await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
+    const picker = shown.find((s) => s.kind === 'quickPick' && s.message === 'Sign-in')!;
+    assert.deepStrictEqual(picker.buttons, ['Individual accounts', 'Google', 'Microsoft account', 'GitHub', 'Microsoft Entra ID', 'OpenID Connect']);
+    await shownMessage(/^Microsoft Entra ID: Replaces Individual accounts/);
+    assert.ok(!izzyRuns.some((a) => a[0] === 'auth' && a[1] === 'add'), 'izzy shouldn’t be asked to add it.');
+
+    let args: string[] = [];
+    testHooks.form = async ({ desc, panel }) => {
+      assert.match(panel!.subtitle ?? '', /redirect URI https:\/\/localhost:\d+\/signin-google/);
+      assert.deepStrictEqual(Object.keys(desc.parameters.properties), ['ClientId', 'ClientSecret']);
+      const values = { ClientId: 'test-client' };
+      args = bare(panel!.args(values));
+      // The client secret goes on stdin, through the option izzy names for it.
+      const secret = panel!.args({ ...values, ClientSecret: 'not-sent' });
+      assert.ok(secret.includes('--client-secret-stdin') && !secret.includes('not-sent'), `The secret should go on stdin: ${secret.join(' ')}`);
+      return values;
+    };
+    let applied: string[] = [];
+    answer([/^Sign-in$/, 'Google'], ...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
+    assert.deepStrictEqual(args, ['auth', 'add', 'google', '--client-id', 'test-client']);
+    await shownMessage(UNDID);
+    assert.ok(applied.includes('changed Program.cs') && applied.includes('changed appsettings.json'), `Google should be added. Differences: ${applied.join(', ')}`);
+    assert.ok(izzyRuns.some((a) => a[0] === 'auth' && a[1] === 'add' && a.includes('--expect') && !a.includes('--client-secret-stdin')), 'izzy should write it with --expect, no secret.');
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+
+  test('Add a Policy: policy add with its roles, written with --expect, then undone', async () => {
+    let args: string[] = [];
+    testHooks.form = async ({ panel }) => {
+      assert.strictEqual(panel!.ready?.({}), 'Name the policy.');
+      const values = { Name: 'ViewBilling', Roles: ['Admin', 'Manager', ''], Authenticated: false, Claims: [] };
+      args = bare(panel!.args(values));
+      assert.deepStrictEqual(bare(panel!.args({ Name: 'X', Authenticated: true, Claims: ['department=Sales'] })), ['policy', 'add', 'X', '--authenticated', '--claim', 'department=Sales']);
+      return values;
+    };
+    let applied: string[] = [];
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
+    await vscode.commands.executeCommand('izzy.addPolicy');
+    assert.deepStrictEqual(args, ['policy', 'add', 'ViewBilling', '--role', 'Admin', '--role', 'Manager']);
+    await shownMessage(UNDID);
+    assert.ok(applied.includes('changed Security/Policies.cs'), `The policy should be added. Differences: ${applied.join(', ')}`);
+    assert.ok(izzyRuns.some((a) => a[0] === 'policy' && a[1] === 'add' && a.includes('--expect')));
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+  });
+
+  test('Give a User Roles: izzy checks the account first, and nothing changes until Change', async () => {
+    // No such account: izzy's sentence.
+    await vscode.commands.executeCommand('izzy.giveRoles', { email: 'nobody@example.com', roles: ['Viewer'] });
+    await shownMessage(/^No account has the email nobody@example\.com/);
+    // The sample admin: the change is said in a modal, dismissed here.
+    await vscode.commands.executeCommand('izzy.giveRoles', { email: 'jamie@northstar.example', roles: ['Viewer'] });
+    const m = await shownMessage(/^Give jamie@northstar\.example the role Viewer\?$/);
+    assert.ok(m.modal && /Undo can’t take it back/.test(m.detail ?? ''));
+    const runs = izzyRuns.filter((a) => a[0] === 'user' && a[1] === 'set');
+    assert.ok(runs.length === 2 && runs.every((a) => a.includes('--dry-run')), `Only checks should have run: ${runs.map((a) => a.join(' ')).join(' | ')}`);
   });
 
   test('Set Up Email: izzy’s settings, email add smtp, written with --expect, then undone', async () => {
