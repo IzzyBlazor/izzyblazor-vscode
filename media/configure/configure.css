@@ -162,3 +162,4 @@ h2.title .chip { font-size: .6em; font-weight: 400; vertical-align: middle; marg
 .status:has(.more:not([hidden])) { align-items: flex-start; } .status:has(.more:not([hidden])) .ic { margin-top: 2px; }
 /* An alert under a way's title: the same gap as a section under it. */
 p.sub + .status { margin-top: 16px; }
+p.sub + .f { margin-top: 16px; }

@@ -8,7 +8,6 @@ import { itemCommand } from '../../cli';
 import { policyArgs } from '../../configure';
 import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
 import { status } from '../../sidebar';
-import { testHooks } from '../../testHooks';
 import * as fs from 'node:fs';
 import { answer, differences, extension, file, izzyRuns, reset, shown, shownMessage, shownText, wait } from './helpers';
 
@@ -24,9 +23,9 @@ interface PageReviewMsg { files: { path: string; kind: string; added: number; re
 /** The last view posted to the Configure page. */
 const lastState = () => [...posted].reverse().find((m) => (m as { type: string }).type === 'state') as { tab?: string; view: ConfigureView } | undefined;
 /** Waits until fn gives something. */
-async function until<T>(fn: () => T | undefined, ms = 30_000): Promise<T> {
+async function until<T>(fn: () => T | undefined | Promise<T | undefined>, ms = 30_000): Promise<T> {
   const end = Date.now() + ms;
-  for (;;) { const v = fn(); if (v) { return v; } if (Date.now() > end) { throw new Error('Timed out waiting.'); } await wait(100); }
+  for (;;) { const v = await fn(); if (v) { return v; } if (Date.now() > end) { throw new Error('Timed out waiting.'); } await wait(100); }
 }
 const label = (t: vscode.TreeItem) => (typeof t.label === 'string' ? t.label : t.label?.label ?? '');
 const byLabel = (rows: Row[], name: string) => rows.find((r) => label(r.tree) === name)!;
@@ -76,6 +75,19 @@ suite('Configure', () => {
     assert.strictEqual(policies.command?.command, 'izzy.policies');
   });
 
+  test('the closed Configure row counts izzy’s warnings, named in its tooltip', async () => {
+    const { appProvider } = await extension();
+    // Read in the background: the count shows a moment after the first draw.
+    const group = await until(async () => {
+      const top = await Promise.all(((await appProvider.getChildren()) ?? []).map((n) => appProvider.getTreeItem(n)));
+      const g = top.find((r) => label(r) === 'Configure');
+      return g?.description ? g : undefined;
+    });
+    // SuperCRM has accounts and no UseForwardedHeaders.
+    assert.match(String(group.description), /^\d+ things? to look at$/);
+    assert.match(String(group.tooltip), /^Sign-in: Program\.cs has no UseForwardedHeaders/m);
+  });
+
   test('a row opens the Configure page on its tab, with izzy’s state of all four', async () => {
     const rows = await configureRows();
     posted.length = 0;
@@ -101,6 +113,10 @@ suite('Configure', () => {
     const cmd = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
     assert.match(cmd?.text ?? '', /izzy email add smtp --host smtp\.example\.com --from noreply@example\.com/);
     assert.ok(!/--project/.test(cmd!.text), 'The shown command leaves out --project.');
+    posted.length = 0;
+    await fromPage({ type: 'command', tab: 'email', values: { Host: 'smtp.example.com', From: 'noreply@example.com', Password: 'not-sent' } });
+    const pw = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
+    assert.ok(/--password-stdin/.test(pw?.text ?? '') && !/not-sent/.test(pw!.text), `The password goes on stdin: ${pw?.text}`);
 
     // Discard: izzy previews, the page lists the files, nothing is written.
     const review = async () => {
@@ -135,7 +151,12 @@ suite('Configure', () => {
 
   test('Database in the page: only what changed is sent, reviewed beside it', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
-    await until(() => lastState());
+    const st = await until(() => lastState());
+    // izzy's settings start at the app's values; server fields only for the kinds with a server.
+    const p = st.view.database!.settings.properties;
+    assert.strictEqual(p.Provider.default, 'sqlite');
+    assert.match(String(st.view.database!.connection?.value), /^Data ?Source=Data\/app\.db/i, 'The app’s connection string, without a password.');
+    assert.deepStrictEqual(p.Host['x-providers'], ['sqlserver', 'postgres']);
     // Another kind with its server: the command names only those.
     posted.length = 0;
     await fromPage({ type: 'command', tab: 'database', values: { Provider: 'postgres', Host: 'localhost', Name: 'crm' } });
@@ -201,6 +222,10 @@ suite('Configure', () => {
     const cmd = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
     assert.match(cmd?.text ?? '', /izzy auth add google --client-id test-client$/);
     posted.length = 0;
+    await fromPage({ type: 'command', tab: 'auth', way: 'google', values: { ClientId: 'test-client', ClientSecret: 'not-sent' } });
+    const sec = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
+    assert.ok(/--client-secret-stdin/.test(sec?.text ?? '') && !/not-sent/.test(sec!.text), `The secret goes on stdin: ${sec?.text}`);
+    posted.length = 0;
     const done = fromPage({ type: 'review', tab: 'auth', way: 'google', values: { ClientId: 'test-client' } });
     const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
     assert.ok(r.files.some((f) => f.path === 'Program.cs'), JSON.stringify(r.files));
@@ -251,36 +276,6 @@ suite('Configure', () => {
     closeConfigure();
   });
 
-  test('Sign-in: a way izzy would refuse says why; Google’s form says where to register, and is undone', async () => {
-    // Entra ID replaces Individual accounts, which SuperCRM has: listed, and picking it says why not.
-    answer([/^Sign-in$/, 'Microsoft Entra ID']);
-    await vscode.commands.executeCommand('izzy.configure', { id: 'auth', form: true });
-    const picker = shown.find((s) => s.kind === 'quickPick' && s.message === 'Sign-in')!;
-    assert.deepStrictEqual(picker.buttons, ['Individual accounts', 'Google', 'Microsoft account', 'GitHub', 'Microsoft Entra ID', 'OpenID Connect']);
-    await shownMessage(/^Microsoft Entra ID: Replaces Individual accounts/);
-    assert.ok(!izzyRuns.some((a) => a[0] === 'auth' && a[1] === 'add'), 'izzy shouldn’t be asked to add it.');
-
-    let args: string[] = [];
-    testHooks.form = async ({ desc, panel }) => {
-      assert.match(panel!.subtitle ?? '', /redirect URI https:\/\/localhost:\d+\/signin-google/);
-      assert.deepStrictEqual(Object.keys(desc.parameters.properties), ['ClientId', 'ClientSecret']);
-      const values = { ClientId: 'test-client' };
-      args = bare(panel!.args(values));
-      // The client secret goes on stdin, through the option izzy names for it.
-      const secret = panel!.args({ ...values, ClientSecret: 'not-sent' });
-      assert.ok(secret.includes('--client-secret-stdin') && !secret.includes('not-sent'), `The secret should go on stdin: ${secret.join(' ')}`);
-      return values;
-    };
-    let applied: string[] = [];
-    answer([/^Sign-in$/, 'Google'], ...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
-    await vscode.commands.executeCommand('izzy.configure', { id: 'auth', form: true });
-    assert.deepStrictEqual(args, ['auth', 'add', 'google', '--client-id', 'test-client']);
-    await shownMessage(UNDID);
-    assert.ok(applied.includes('changed Program.cs') && applied.includes('changed appsettings.json'), `Google should be added. Differences: ${applied.join(', ')}`);
-    assert.ok(izzyRuns.some((a) => a[0] === 'auth' && a[1] === 'add' && a.includes('--expect') && !a.includes('--client-secret-stdin')), 'izzy should write it with --expect, no secret.');
-    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
-  });
-
   test('New Policy: policy add with its roles, written with --expect, then undone', async () => {
     // What the page sends: the roles picked and typed, no empty entries.
     assert.deepStrictEqual(policyArgs({ Name: 'X', Roles: [], Authenticated: true, Claims: ['department=Sales'] }), ['policy', 'add', 'X', '--authenticated', '--claim', 'department=Sales']);
@@ -306,51 +301,6 @@ suite('Configure', () => {
     assert.ok(runs.length === 2 && runs.every((a) => a.includes('--dry-run')), `Only checks should have run: ${runs.map((a) => a.join(' ')).join(' | ')}`);
   });
 
-  test('Set Up Email: izzy’s settings, email add smtp, written with --expect, then undone', async () => {
-    let args: string[] = [];
-    testHooks.form = async ({ desc, panel }) => {
-      assert.ok(desc.parameters.properties.Host && desc.parameters.properties.Password, 'The form should have izzy’s email settings.');
-      const values = { Host: 'smtp.example.com', From: 'noreply@example.com' };
-      args = panel!.args(values);
-      // A password goes on stdin, never in the command.
-      const secret = panel!.args({ ...values, Password: 'not-sent' });
-      assert.ok(secret.includes('--password-stdin') && !secret.includes('not-sent'), `The password should go on stdin: ${secret.join(' ')}`);
-      assert.strictEqual(panel!.input?.({ ...values, Password: 'not-sent' }), 'not-sent');
-      return values;
-    };
-    let applied: string[] = [];
-    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
-    await vscode.commands.executeCommand('izzy.configure', { id: 'email', form: true });
-    assert.deepStrictEqual(args.slice(0, 7), ['email', 'add', 'smtp', '--host', 'smtp.example.com', '--from', 'noreply@example.com']);
-    await shownMessage(UNDID);
-    assert.ok(applied.includes('added Email/EmailSender.cs') && applied.includes('changed Program.cs'), `Email should be set up. Differences: ${applied.join(', ')}`);
-    const write = izzyRuns.find((a) => a[0] === 'email' && a[1] === 'add' && a.includes('--expect'));
-    assert.ok(write && !write.includes('--password-stdin'), `izzy should write it with --expect, no password. Ran: ${izzyRuns.map((a) => a.join(' ')).join(' | ')}`);
-    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
-  });
-
-  test('the Database form starts at the app’s values and sends only what changes', async () => {
-    let checked = false;
-    testHooks.form = async ({ desc, panel }) => {
-      const p = desc.parameters.properties;
-      assert.strictEqual(p.Provider.default, 'sqlite');
-      assert.match(String(p.ConnectionString['x-current']), /^Data ?Source=Data\/app\.db/i, 'The connection string field shows the app’s, without a password.');
-      assert.deepStrictEqual(p.Host['x-providers'], ['sqlserver', 'postgres'], 'Server fields are for SQL Server and PostgreSQL only.');
-      assert.deepStrictEqual(bare(panel!.args({ Provider: 'sqlite', File: 'Data/app.db' })), ['database', 'set'], 'Nothing changed: nothing sent.');
-      assert.deepStrictEqual(bare(panel!.args({ Provider: 'sqlserver', Host: 'localhost', Name: 'crm' })),
-        ['database', 'set', '--provider', 'sqlserver', '--host', 'localhost', '--name', 'crm']);
-      // A connection string stays an option, but the shown command hides it.
-      const cs = 'Server=x;Password=hunter2';
-      assert.ok(panel!.args({ ConnectionString: cs }).includes(cs));
-      assert.deepStrictEqual(panel!.hide?.({ ConnectionString: cs }), [cs]);
-      checked = true;
-      return undefined; // closed
-    };
-    await vscode.commands.executeCommand('izzy.configure', { id: 'database', form: true });
-    assert.ok(checked, 'The form should have been shown.');
-    assert.deepStrictEqual(differences(), [], 'Closing the form writes nothing.');
-  });
-
   test('Check the Connection on Database: izzy opens it and counts the migrations', async () => {
     const rows = await configureRows();
     answer([/^The database answered/, () => undefined]);
@@ -359,24 +309,24 @@ suite('Configure', () => {
     assert.match(m.message, /Every migration is applied\.$/);
   });
 
-  test('a form opens again without waiting for izzy, until the app’s files change', async () => {
+  test('the page opens again without waiting for izzy, until the app’s files change', async () => {
     const asked = () => izzyRuns.filter((a) => a[0] === 'database' && a[1] === '--project').length;
-    let opened = 0;
-    testHooks.form = async () => { opened++; return undefined; };
-    await vscode.commands.executeCommand('izzy.configure', { id: 'database', form: true });
+    await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
+    await until(() => lastState());
+    closeConfigure();
     const before = asked();
-    await vscode.commands.executeCommand('izzy.configure', { id: 'database', form: true });
-    assert.strictEqual(asked(), before, 'The second time, the form should open from what izzy said the first time.');
+    await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
+    assert.strictEqual(asked(), before, 'The second time, the page should open from what izzy said the first time.');
     // A change in the app (here appsettings.json, as a database set would make) and izzy is asked again.
     fs.appendFileSync(file('appsettings.json'), '\n');
-    const until = Date.now() + 10_000;
+    const end = Date.now() + 10_000;
     for (;;) {
-      await vscode.commands.executeCommand('izzy.configure', { id: 'database', form: true });
-      if (asked() > before || Date.now() > until) { break; }
+      await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
+      if (asked() > before || Date.now() > end) { break; }
       await wait(300);
     }
     assert.ok(asked() > before, 'After the app changed, izzy should be asked again.');
-    assert.ok(opened >= 3);
+    closeConfigure();
   });
 
   test('the catalog’s Email recipe shows izzy’s real command', () => {

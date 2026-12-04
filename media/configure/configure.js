@@ -516,7 +516,10 @@
     if (newPolicy === null && !all.some((p) => p.name === policy)) { policy = all[0]?.name; }
     const list = all.map((p) => `<button class="item" data-policy="${esc(p.name)}" aria-selected="${newPolicy === null && p.name === policy}"><span class="name">${esc(p.name)}</span><span class="rule">${esc(p.rule)}</span></button>`).join('')
       + `<button class="item new" id="newPolicy" aria-selected="${newPolicy !== null}">${icon('add')}New Policy</button>`;
-    const intro = `<p class="dim" style="margin:0 0 14px">Who may open a page, or use a part of one.${pv?.file ? ` In <button class="link" data-open="${esc(pv.file)}" data-line="1">${esc(pv.file)}</button>.` : ''}</p>`;
+    const where = pv?.file ? ` They’re in <button class="link" data-open="${esc(pv.file)}" data-line="1">${esc(pv.file)}</button>.` : '';
+    const intro = all.length
+      ? status('ok', 'shield', `<b>${plural(all.length, 'policy decides', 'policies decide')} who may open a page, or use a part of one.</b>${where}`)
+      : status('none', 'shield', '<b>Your app has no policies yet.</b> A policy lets people in by their roles or claims, and pages name it.');
     return intro + `<div class="split"><nav class="list" aria-label="Policies">${list}</nav><section>${newPolicy !== null ? policyForm(pv) : policyDetail(all.find((p) => p.name === policy))}</section></div>`;
   }
 
@@ -540,15 +543,18 @@
   function policyForm(pv) {
     const d = newPolicy || {};
     const roles = (pv?.roles || []).map((r) => `<vscode-checkbox data-role="${esc(r)}" label="${esc(r)}" ${(d.Roles || []).includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
-    return `<h2 class="title">New Policy</h2><p class="dim" style="margin:0 0 12px">It goes in ${esc(pv?.file || 'Security/Policies.cs')}, registered in Program.cs. Pages name it to let in only these people.</p>
-      <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">The name pages use, in C#: a capital letter, then letters and digits.</p><p class="bad" id="pNameBad" hidden></p></div>
+    return `<h2 class="title">New Policy</h2><p class="sub">It goes in ${esc(pv?.file || 'Security/Policies.cs')}. Pages name it to let in only these people.</p>
+      <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">A capital letter, then letters and digits.</p><p class="bad" id="pNameBad" hidden></p></div>
       <div class="f"><vscode-label>What it allows</vscode-label><vscode-textfield id="pDesc" placeholder="Editing invoices" value="${esc(d.Description || '')}"></vscode-textfield></div>
-      <div class="f"><vscode-label>Who gets in</vscode-label>${roles ? `<p class="help">People with any of these roles:</p><div class="checks">${roles}</div>` : ''}
-        <vscode-textfield id="pMore" placeholder="${roles ? 'Other roles, separated by commas' : 'Roles, separated by commas: Admin, Billing'}" value="${esc(d.more || '')}"></vscode-textfield>
-        <div class="checks" style="margin-top:8px"><vscode-checkbox id="pAuth" label="Anyone signed in" ${d.Authenticated ? 'checked' : ''}></vscode-checkbox></div>
-        <vscode-textfield id="pClaims" placeholder="Claims: department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
-        <p class="help">A claim as type=value, or a type alone.</p><p class="bad" id="pWhoBad" hidden></p></div>
-      <div class="buttons" style="margin-top:12px">${btn('pReview', 'Review Changes')}${(pv?.policies || []).length ? btn('pCancel', 'Cancel', true) : ''}</div>`;
+      <h3>Who gets in</h3>
+      <div class="f"><vscode-label>Roles</vscode-label>${roles ? `<div class="checks">${roles}</div>` : ''}
+        <vscode-textfield id="pMore" placeholder="${roles ? 'Other roles, separated by commas' : 'Admin, Billing'}" value="${esc(d.more || '')}"></vscode-textfield></div>
+      <div class="f"><vscode-label>Claims</vscode-label><vscode-textfield id="pClaims" placeholder="department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
+        <p class="help">type=value, or a type alone. Separated by commas.</p></div>
+      <div class="f"><vscode-checkbox id="pAuth" label="Anyone signed in" ${d.Authenticated ? 'checked' : ''}></vscode-checkbox></div>
+      <p class="bad" id="pWhoBad" hidden></p>
+      <div class="bar"><div class="line"><span class="what">izzy shows the files it changes before anything is written.</span>${btn('pReview', 'Review Changes')}${(pv?.policies || []).length ? btn('pCancel', 'Cancel', true) : ''}</div>
+        <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands.policies || '')}</span><vscode-icon name="copy" action-icon id="pCopy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
   const split = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -558,6 +564,13 @@
       Roles: [...document.querySelectorAll('[data-role]')].filter((c) => c.checked).map((c) => c.dataset.role),
       more: $('pMore').value, Authenticated: $('pAuth').checked, claims: $('pClaims').value,
     };
+  }
+  const policyValues = (d) => ({ Name: d.Name, Roles: [...new Set([...(d.Roles || []), ...split(d.more)])], Authenticated: d.Authenticated, Claims: split(d.claims), Description: d.Description });
+  let policyTimer;
+  /** The command for what's typed, a moment after typing stops. */
+  function askPolicyCommand() {
+    clearTimeout(policyTimer);
+    policyTimer = setTimeout(() => { if (newPolicy && $('pName')) { host.postMessage({ type: 'command', tab: 'policies', values: policyValues(newPolicy) }); } }, 250);
   }
   function submitPolicy() {
     readPolicy();
@@ -569,7 +582,7 @@
     const none = !roles.length && !claims.length && !d.Authenticated;
     $('pWhoBad').hidden = !none; $('pWhoBad').textContent = none ? 'Choose who gets in: a role, a claim or anyone signed in.' : '';
     if (why || none) { return; }
-    host.postMessage({ type: 'addPolicy', values: { Name: d.Name, Roles: roles, Authenticated: d.Authenticated, Claims: claims, Description: d.Description } });
+    host.postMessage({ type: 'addPolicy', values: { ...policyValues(d), Roles: roles, Claims: claims } });
   }
 
   /** The tabs whose settings are edited in the page: what izzy is sent, and the bar under them. */
@@ -642,14 +655,14 @@
     // Typing in a field: kept as an edit (Elements updates value after a capturing listener: read the inner input).
     const main = $('main');
     main?.addEventListener('input', (e) => {
-      if (tab === 'policies' && $('pName')) { setTimeout(readPolicy); return; }
+      if (tab === 'policies' && $('pName')) { setTimeout(() => { readPolicy(); askPolicyCommand(); }); return; }
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
       E(tab)[el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
       refreshForm();
     });
     main?.addEventListener('change', (e) => {
-      if (tab === 'policies' && $('pName')) { readPolicy(); return; }
+      if (tab === 'policies' && $('pName')) { readPolicy(); askPolicyCommand(); return; }
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
       E(tab)[el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? String(el.checked) : String(el.value);
@@ -662,6 +675,8 @@
     $('newPolicy')?.addEventListener('click', () => { newPolicy = {}; render(); $('pName')?.focus(); });
     $('pCancel')?.addEventListener('click', () => { newPolicy = null; render(); });
     $('pReview')?.addEventListener('click', submitPolicy);
+    $('pCopy')?.addEventListener('click', () => { readPolicy(); host.postMessage({ type: 'copy', tab: 'policies', values: policyValues(newPolicy) }); });
+    if ($('pName')) { askPolicyCommand(); }
     wireBar();
     for (const b of document.querySelectorAll('[data-kind]')) {
       b.addEventListener('click', () => { edits.database.Provider = b.dataset.kind; render(); askCommand(); document.querySelector(`[data-kind="${b.dataset.kind}"]`)?.focus(); });

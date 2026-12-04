@@ -159,6 +159,29 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     this.emitter.fire(undefined);
   }
 
+  /** izzy's warnings about the app's database, sign-in and email, last read; Configure's row counts them. */
+  private readonly configWarnings = new Map<string, string[]>();
+  private readonly configAsking = new Set<string>();
+  /**
+   * The warnings as last read, asked again in the background (izzy's answers are kept, so it's cheap) and the view
+   * drawn again only when they changed. Never waits: the row's count shows a moment after the first draw.
+   */
+  private warningsOf(project: ProjectInfo): string[] | undefined {
+    const key = project.csproj.fsPath;
+    if (this.config && !this.configAsking.has(key)) {
+      this.configAsking.add(key);
+      void Promise.all(CONFIG_IDS.map((id) => this.config!(project, id).then((s) => (s.warnings ?? []).map((w) => `${CONFIG_NAMES[id]}: ${w}`), () => [] as string[])))
+        .then((all) => {
+          const lines = all.flat();
+          const old = this.configWarnings.get(key);
+          this.configWarnings.set(key, lines);
+          if (old?.join('\n') !== lines.join('\n')) { this.emitter.fire(undefined); }
+        })
+        .finally(() => this.configAsking.delete(key));
+    }
+    return this.configWarnings.get(key);
+  }
+
   private apps(): Promise<ProjectInfo[]> {
     this.projects ??= findProjects().then((all) => all.filter((p) => p.izzyVersion));
     return this.projects;
@@ -276,7 +299,11 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     }
     // What the app is (Appearance above, Configure), then what goes in it, then checking and upkeep. Add sits
     // under the closed Configure so the groups opened less often never push it down.
-    nodes.push({ type: 'group', label: 'Configure', icon: 'settings', project, tooltip: 'What the app is set up with: its email, its database, how people sign in and who may open each page.' });
+    // Closed, so it says when something in it needs a look (the proxy warning, a password missing here).
+    const warns = this.warningsOf(project) ?? [];
+    nodes.push({ type: 'group', label: 'Configure', icon: 'settings', project,
+      description: warns.length ? `${warns.length} ${warns.length === 1 ? 'thing' : 'things'} to look at` : undefined,
+      tooltip: warns.length ? warns.join('\n\n') : 'What the app is set up with: its email, its database, how people sign in and who may open each page.' });
     nodes.push({ type: 'group', label: 'Add', icon: 'add', project });
     // Closed groups say why to open them.
     const audit = await latestAudit(project);

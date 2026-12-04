@@ -49,6 +49,7 @@ function page(q) {
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}});
  if(m.type==='giveRoles')setTimeout(()=>post({type:'rolesResult',error:'izzy found no account for '+m.email+'. They need to sign up first.'}),400);
+ if(m.type==='command'&&m.tab==='policies'){const v=m.values;post({type:'command',tab:'policies',text:v.Name?['izzy policy add',v.Name,...v.Roles.map(r=>'--role '+r),v.Authenticated?'--authenticated':'',...v.Claims.map(c=>'--claim '+c),v.Description?'--description "'+v.Description+'"':''].filter(Boolean).join(' '):''});return;}
  if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>

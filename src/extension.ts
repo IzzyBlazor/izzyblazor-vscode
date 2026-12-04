@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { AuthState, authForm, checkText, CONFIG_IDS, CONFIG_NAMES, ConfigCheck, ConfigForm, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles, providerChoices } from './configure';
+import { AuthState, authForm, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles } from './configure';
 import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
@@ -314,10 +314,8 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.init', init);
   cmd('izzy.agent', agentFiles);
   // Project › Configure: email, the database and sign-in, from izzy's state and its settings; policies and roles.
-  // The rows open the Configure page on their tab; `form: true` opens the old form (Database and Sign-in's settings until
-  // they're drawn in the page, and the tests' form checks).
-  cmd('izzy.configure', (arg?: { id?: ConfigTab; project?: ProjectInfo; provider?: string; form?: boolean }) =>
-    (arg?.form && arg.id !== 'policies' ? configureForm(arg.id, arg.project, arg.provider) : configurePage(arg?.id, arg?.project)));
+  // The rows open the Configure page on their tab.
+  cmd('izzy.configure', (arg?: { id?: ConfigTab; project?: ProjectInfo }) => configurePage(arg?.id, arg?.project));
   cmd('izzy.policies', (arg?: { project?: ProjectInfo }) => configurePage('policies', arg?.project));
   // With values (the tests), `policy add` reviewed at once; else the Configure page's Policies tab.
   cmd('izzy.addPolicy', async (arg?: { project?: ProjectInfo; values?: Values }) => {
@@ -1248,58 +1246,10 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     },
     undo: () => undoLastChange(false),
     build: (p) => buildApp(p.root),
-    form: (p, id) => configureForm(id, p),
     giveRoles: (p, v) => giveRoles({ project: p, ...v, page: true }),
     addPolicy: (p, values, page) => addPolicy(p, values, page),
   };
   await showConfigure(project, host, tab ?? 'database');
-}
-
-/** Sets up or changes the app's email, database or sign-in: a form of izzy's settings, then the change reviewed. */
-async function configureForm(id?: ConfigId, project?: ProjectInfo, provider?: string) {
-  id ??= (await vscode.window.showQuickPick(CONFIG_IDS.map((i) => ({ label: CONFIG_NAMES[i], id: i })), { title: 'Configure' }))?.id;
-  if (!id) { return; }
-  project ??= await pickProject({ requireIzzy: true });
-  if (!project) { return; }
-  let state: ConfigState;
-  try { state = await busy(readConfig(project, id)); } catch (e) { await handleCliError(account, e); return; }
-  let form: ConfigForm;
-  if (id === 'auth') {
-    provider ??= await pickSignIn(state as AuthState);
-    if (!provider) { return; }
-    form = authForm(state as AuthState, provider);
-  } else {
-    form = formFor(id, state as EmailState | DatabaseState);
-  }
-  const build = (v: Values) => [...form.words, ...settingFlags(form.desc, v), ...secretArgs(form.desc, v).args, '--project', project!.csproj.fsPath];
-  const values = await collect(form.desc, form.title, build, project.root.fsPath, undefined, 'Review Changes', {
-    subtitle: form.subtitle,
-    input: (v) => secretArgs(form.desc, v).input,
-    hide: (v) => secretArgs(form.desc, v).hide,
-  });
-  if (!values) { return; }
-  const result = await dryRunAndReview(build(values), project, form.label, { input: secretArgs(form.desc, values).input });
-  // A password alone goes to user secrets, outside the app, so no file here tells the kept state it changed.
-  if (result === 'applied') { izzy.forget(); changed(); }
-}
-
-/**
- * Which way to sign in to set up or change: every one izzy offers, each saying whether the app has it. One izzy
- * would refuse stays listed with why, and picking it says so (Google needs accounts first: offered).
- */
-async function pickSignIn(a: AuthState): Promise<string | undefined> {
-  const choices = providerChoices(a);
-  const picked = await vscode.window.showQuickPick(choices.map((c) => ({
-    label: c.title, id: c.id, description: c.has ? 'Set up' : c.blocked ? 'Not available' : undefined,
-    detail: c.blocked ?? (c.has ? 'Change its settings.' : undefined),
-  })), { title: 'Sign-in', placeHolder: a.providers.length ? 'Change a way to sign in, or add one' : 'How should people sign in?' });
-  if (!picked) { return undefined; }
-  const c = choices.find((x) => x.id === picked.id)!;
-  if (!c.blocked) { return c.id; }
-  // A login needs accounts under it: offer to set those up first.
-  const need = choices.find((x) => !x.has && c.blocked!.startsWith(`Needs ${x.title}`));
-  const go = await vscode.window.showWarningMessage(`${c.title}: ${c.blocked}`, ...(need ? [`Set Up ${need.title}…`] : []));
-  return go && need ? need.id : undefined;
 }
 
 /** `policy add`: the extension's form (izzy has no schema for it yet, hand-off 44), then the change reviewed. */
