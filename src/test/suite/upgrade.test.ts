@@ -1,10 +1,10 @@
 // Update IzzyBlazor (hand-off item 15), against the real izzy on a copy of SuperCRM moved back to IzzyBlazor
-// 0.1.0-alpha.1, with a stylesheet that uses a renamed CSS variable and a removed one. The app keeps its own
-// izzy (alpha.31), so the extension's izzy still runs.
+// 0.1.0-alpha.1, with a stylesheet that uses a renamed CSS variable and a removed one. The app's own izzy
+// stays as it is, so the extension's izzy still runs. izzy moves the versions and renames in one change (contract 4).
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { F, has } from '../../capabilities';
+import { isOlder } from '../../cli';
 import { answer, CSPROJ, extension, file, izzyRuns, read, reset, shownMessage, shownText, wait } from './helpers';
 
 const CSS = 'wwwroot/upgrade-test.css';
@@ -17,14 +17,13 @@ suite('Update IzzyBlazor', () => {
   setup(() => reset());
   teardown(() => reset());
 
-  test('the plan, then the update and izzy’s renames, each reviewed', async function () {
-    if (!has(F.upgradePlan)) { this.skip(); }
+  test('the plan, then the update and izzy’s renames, reviewed as one', async function () {
     const csproj = read('SuperCRM.csproj')!;
     const to = /Include="IzzyBlazor" Version="([^"]+)"/.exec(csproj)![1];
     fs.writeFileSync(CSPROJ, csproj.replace(`Include="IzzyBlazor" Version="${to}"`, `Include="IzzyBlazor" Version="${OLD}"`));
     fs.writeFileSync(file(CSS), '.x {\r\n  font-family: var(--ib-font-sans);\r\n  font: var(--ib-font-serif);\r\n}\r\n');
 
-    answer([/^IzzyBlazor \d.*Apply\?$/, 'Apply'], [/^IzzyBlazor’s renames: .*Apply\?$/, 'Apply']);
+    answer([/^IzzyBlazor \d.*Apply\?$/, 'Apply']);
     await vscode.commands.executeCommand('izzy.upgrade');
     const plan = ran('upgrade', '--plan');
     assert.ok(plan, `izzy upgrade --plan should run. Ran: ${izzyRuns.map((a) => a.join(' ')).join(' | ')}`);
@@ -34,24 +33,25 @@ suite('Update IzzyBlazor', () => {
     assert.ok(tabs().some((t) => t.label === 'Update IzzyBlazor'), `The Update IzzyBlazor page should open. Tabs: ${tabs().map((t) => t.label).join(', ')}`);
 
     await vscode.commands.executeCommand('izzy.upgrade.update');
-    // The versions first, without a build, then the renames, each written by izzy with --expect.
-    const update = izzyRuns.find((a) => a[0] === 'update' && a.includes('--expect'));
-    assert.ok(update, `izzy update should write the versions. Ran: ${izzyRuns.map((a) => a.join(' ')).join(' | ')}\n${shownText()}`);
+    // The versions and the renames in one change, without a build, written by izzy with --expect.
+    const writes = izzyRuns.filter((a) => a[0] === 'upgrade' && a[1] === '--apply' && a.includes('--expect'));
+    assert.strictEqual(writes.length, 1, `One write. Ran: ${izzyRuns.map((a) => a.join(' ')).join(' | ')}`);
+    const update = writes[0];
+    assert.ok(update, `izzy upgrade --apply should write the versions and renames. Ran: ${izzyRuns.map((a) => a.join(' ')).join(' | ')}\n${shownText()}`);
     assert.ok(update.includes('--no-build') && !update.includes('--dry-run'), update.join(' '));
-    const upgrade = izzyRuns.find((a) => a[0] === 'upgrade' && a[1] === '--apply' && a.includes('--expect'));
-    assert.ok(upgrade, `izzy upgrade --apply should write the renames. Ran: ${izzyRuns.map((a) => a.join(' ')).join(' | ')}`);
-    assert.ok(izzyRuns.indexOf(update) < izzyRuns.indexOf(upgrade));
 
-    assert.match(read('SuperCRM.csproj')!, new RegExp(`Include="IzzyBlazor" Version="${to.replace(/\./g, '\\.')}"`));
+    // izzy plans the newest IzzyBlazor it finds, which can be newer than the app's own (alpha.32 after alpha.31).
+    const target = update[update.indexOf('--to') + 1];
+    assert.ok(target && target !== OLD && !isOlder(target, to), `update --to ${target}`);
+    assert.match(read('SuperCRM.csproj')!, new RegExp(`Include="IzzyBlazor" Version="${target.replace(/\./g, '\\.')}"`));
     const css = read(CSS)!;
     assert.match(css, /var\(--ib-font-body\)/);
     assert.match(css, /var\(--ib-font-serif\)/, 'A removed name is left for the person.');
     const left = await shownMessage(/needs a change by you/);
-    assert.match(left.message, new RegExp(`on IzzyBlazor ${to.replace(/\./g, '\\.')}\\. 1 use needs a change by you`));
+    assert.match(left.message, new RegExp(`on IzzyBlazor ${target.replace(/\./g, '\\.')}\\. 1 use needs a change by you`));
   });
 
   test('Discard on the update writes nothing', async function () {
-    if (!has(F.upgradePlan)) { this.skip(); }
     const csproj = read('SuperCRM.csproj')!;
     const old = csproj.replace(/Include="IzzyBlazor" Version="[^"]+"/, `Include="IzzyBlazor" Version="${OLD}"`);
     fs.writeFileSync(CSPROJ, old);
@@ -59,6 +59,6 @@ suite('Update IzzyBlazor', () => {
     await vscode.commands.executeCommand('izzy.upgrade');
     await vscode.commands.executeCommand('izzy.upgrade.update');
     assert.strictEqual(read('SuperCRM.csproj'), old);
-    assert.ok(!izzyRuns.some((a) => a[0] === 'upgrade' && a[1] === '--apply'), 'No renames after a discarded update.');
+    assert.ok(!izzyRuns.some((a) => a[0] === 'upgrade' && a[1] === '--apply' && a.includes('--expect')), 'Nothing written after Discard.');
   });
 });

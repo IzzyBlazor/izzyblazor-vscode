@@ -9,7 +9,6 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
-import { F, has } from './capabilities';
 import { CliError, Izzy, jsonIn } from './cli';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
@@ -104,6 +103,32 @@ export function matchRoute(address: string, routes: Route[]): Route | undefined 
   const p = normalizePath(address);
   const fits = routes.filter((r) => routeRegex(r.template).test(p));
   return fits.sort((a, b) => params(a.template).length - params(b.template).length)[0];
+}
+
+/**
+ * The address for a route, its {parameters} filled in: asked for each one ('always', the last value offered), or
+ * only for a required one with no value yet ('missing'). Values are remembered per route and parameter, and the
+ * Preview's Follow editor uses them too. Undefined when the person cancels.
+ */
+export async function fillRoute(memento: vscode.Memento, template: string, title: string, ask: 'always' | 'missing'): Promise<string | undefined> {
+  let address = template;
+  for (const p of params(template)) {
+    const key = `izzy.audit.param:${template}:${p.name}`;
+    let value = memento.get<string>(key, '');
+    if (ask === 'always' || (!p.optional && !value)) {
+      const typed = await vscode.window.showInputBox({
+        title,
+        prompt: `A value for {${p.name}}${p.optional ? ' (optional: leave empty to skip it)' : ''}`,
+        value,
+        validateInput: (v) => (!p.optional && !v.trim() ? `${template} needs a value for {${p.name}}.` : undefined),
+      });
+      if (typed === undefined) { return undefined; }
+      value = typed.trim();
+      await memento.update(key, value);
+    }
+    address = address.replace(new RegExp(`\\{\\*{0,2}${p.name}[^}]*\\}`), encodeURI(value).replace(/%2F/gi, '/'));
+  }
+  return normalizePath(address.replace(/\/{2,}/g, '/'));
 }
 
 function normalizePath(p: string): string {
@@ -594,20 +619,8 @@ export class Audit implements vscode.Disposable {
 
   /** Fills in a route's parameters (remembering the last values), then audits it. */
   private async fromRoute(project: ProjectInfo, route: Route) {
-    let address = route.template;
-    for (const p of params(route.template)) {
-      const key = `izzy.audit.param:${route.template}:${p.name}`;
-      const value = await vscode.window.showInputBox({
-        title: `Audit ${route.template}`,
-        prompt: `A value for {${p.name}}${p.optional ? ' (optional: leave empty to skip it)' : ''}`,
-        value: this.context.workspaceState.get<string>(key, ''),
-        validateInput: (v) => (!p.optional && !v.trim() ? `${route.template} needs a value for {${p.name}}.` : undefined),
-      });
-      if (value === undefined) { return; }
-      await this.context.workspaceState.update(key, value.trim());
-      address = address.replace(new RegExp(`\\{\\*{0,2}${p.name}[^}]*\\}`), encodeURI(value.trim()).replace(/%2F/gi, '/'));
-    }
-    address = normalizePath(address.replace(/\/{2,}/g, '/'));
+    const address = await fillRoute(this.context.workspaceState, route.template, `Audit ${route.template}`, 'always');
+    if (address === undefined) { return; }
 
     const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === route.uri.toString());
     if (doc?.isDirty) {
@@ -622,7 +635,7 @@ export class Audit implements vscode.Disposable {
 
   /** What the view offers under a page that wasn't checked. */
   signInActions(page: PageGroup): SignInAction[] {
-    if (!has(F.signIn) || !page.blocked) { return []; }
+    if (!page.blocked) { return []; }
     if (page.blocked.why === 'denied') { return this.signInState.kept ? ['window', 'signOut'] : ['window']; }
     return this.signInState.sample ? ['sample', 'window'] : ['window'];
   }

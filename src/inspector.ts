@@ -10,7 +10,6 @@ import { ancestors, findTag } from './markup';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { pickProject, ProjectInfo } from './project';
 import { COLOR_GROUPS } from './colorsTab';
-import { F, has } from './capabilities';
 
 type State =
   | { kind: 'idle'; message: string }
@@ -47,7 +46,7 @@ export function isChoice(c: TokenChoice, value: string, type: string): boolean {
 
 
 /**
- * A library color's group from `describe tokens` (CSS variable → group), by name: `SurfaceSunken` is
+ * A library color's group from `list tokens` (CSS variable → group), by name: `SurfaceSunken` is
  * `--ib-color-surface-sunken`. Undefined for one with no CSS variable (Transparent, CurrentColor).
  * TODO(cli): a `group` on inspect's choices would say it directly.
  */
@@ -123,7 +122,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
   private page: 'none' | 'loading' | 'ready' = 'none';
 
   constructor(private readonly izzy: Izzy, private readonly account: Account, private readonly data: ComponentData,
-    /** The library's CSS variables and their groups (describe tokens), for the Color list's groups. */
+    /** The library's CSS variables and their groups (list tokens), for the Color list's groups. */
     private readonly colorGroups?: (project: ProjectInfo) => Promise<Map<string, string>>) {
     this.subs.push(
       vscode.window.onDidChangeTextEditorSelection((e) => this.onSelection(e)),
@@ -414,8 +413,13 @@ ${elementsHead(this.view.webview, nonce)}
   ${BASE_CSS}
   body { padding: 4px 8px 16px 12px; }
   header { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; }
-  .crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; margin: 6px 0 0; color: var(--vscode-descriptionForeground); }
-  .crumbs .sep { opacity: 0.7; } .crumbs .here { color: var(--vscode-foreground); }
+  /* One line; the outermost parents fold into "…" when it doesn't fit (fitCrumbs), which shows them all, wrapped. */
+  .crumbs { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 2px 4px; margin: 6px 0 0; overflow: hidden; white-space: nowrap; color: var(--vscode-descriptionForeground); }
+  .crumbs.open { flex-wrap: wrap; }
+  .crumbs .ci { display: inline-flex; align-items: baseline; gap: 4px; flex: none; }
+  .crumbs .ci[hidden] { display: none; }
+  .crumbs .ci:last-child { max-width: 100%; overflow: hidden; }
+  .crumbs .sep { opacity: 0.7; }
   h2 { font-size: var(--vscode-font-size); font-weight: 600; margin: 0; }
   header .link { margin-left: auto; }
   .summary { color: var(--vscode-descriptionForeground); margin: 0 0 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -475,6 +479,7 @@ ${elementsHead(this.view.webview, nonce)}
   const at = () => { const m = document.getElementById('target'); return m ? Number(m.dataset.at) : undefined; };
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-msg]'); if (b) { e.preventDefault(); vscode.postMessage({ type: b.dataset.msg }); return; }
+    const fo = e.target.closest('[data-fold]'); if (fo) { fo.closest('.crumbs').classList.add('open'); fitCrumbs(); return; }
     const c = e.target.closest('[data-crumb]'); if (c) { vscode.postMessage({ type: 'crumb', value: Number(c.dataset.crumb) }); return; }
     const o = e.target.closest('[data-open]'); if (o) { vscode.postMessage({ type: 'open', value: o.dataset.open, line: Number(o.dataset.line) }); return; }
     const k = e.target.closest('[data-color]'); if (k) { vscode.postMessage({ type: 'color', value: k.dataset.color, name: k.dataset.name }); return; }
@@ -603,6 +608,15 @@ ${elementsHead(this.view.webview, nonce)}
     return k && k.startsWith('o:') ? document.querySelector('[data-option="' + CSS.escape(k.slice(2)) + '"]') : null;
   };
   const groupName = (d) => d.getAttribute('heading') || '';
+  // The parents on one line: hide the outermost ones behind "…" until the rest fit. All of them once "…" is clicked.
+  const fitCrumbs = () => {
+    const n = document.querySelector('.crumbs'); if (!n) return;
+    const fold = n.querySelector('.fold'), items = [...n.querySelectorAll('.ci:not(.fold)')];
+    items.forEach((c) => { c.hidden = false; }); fold.hidden = true;
+    if (n.classList.contains('open')) return;
+    for (let i = 0; i < items.length - 1 && n.scrollWidth > n.clientWidth; i++) { items[i].hidden = true; fold.hidden = false; }
+  };
+  new ResizeObserver(() => fitCrumbs()).observe(document.body);
   window.addEventListener('message', ({ data }) => {
     if (data.type !== 'body') return;
     const root = document.getElementById('root');
@@ -617,7 +631,10 @@ ${elementsHead(this.view.webview, nonce)}
     const all = new Set([...document.querySelectorAll('vscode-collapsible.all')].map(groupName));
     const filterEl = document.querySelector('.filter'), inuseEl = document.querySelector('.setonly');
     const filterText = filterEl ? filterEl.value : '', inuse = !!(inuseEl && inuseEl.classList.contains('on'));
+    const crumbsOpen = !!document.querySelector('.crumbs.open');
     root.innerHTML = data.html;
+    if (sameComponent && crumbsOpen) { const n = document.querySelector('.crumbs'); if (n) n.classList.add('open'); }
+    fitCrumbs();
     if (sameComponent) {
       // The same component again (after a change): put everything back as the person left it.
       const f = document.querySelector('.filter'); if (f) f.value = filterText;
@@ -632,7 +649,7 @@ ${elementsHead(this.view.webview, nonce)}
       apply(); hint();
     }
   });
-  apply(); hint();
+  apply(); hint(); fitCrumbs();
   vscode.postMessage({ type: 'ready' });
   // Run again once the controls are ready.
   customElements.whenDefined('vscode-textfield').then(() => apply());
@@ -707,8 +724,8 @@ ${elementsHead(this.view.webview, nonce)}
       const v = listed(n, p);
       const mine = c && v ? c.list.find((x) => x.own && x.path && isChoice(x, v, c.type)) : undefined;
       const open = mine ? `<vscode-icon name="go-to-file" action-icon data-open="${esc(mine.path)}" data-line="${mine.line ?? 1}" label="Open where ${esc(mine.name)} is defined" title="Open where ${esc(mine.name)} is defined"></vscode-icon>` : '';
-      // Rename and Remove for a color made with izzy add token (written as Token("promo")).
-      const edit = mine?.token && has(F.tokenEdit)
+      // Rename and Remove for a color made with izzy color add (written as Token("promo")).
+      const edit = mine?.token
         ? `<vscode-icon name="edit" action-icon data-color="rename" data-name="${esc(mine.token)}" label="Rename ${esc(mine.name)}" title="Rename ${esc(mine.name)}…"></vscode-icon>`
           + `<vscode-icon name="trash" action-icon data-color="remove" data-name="${esc(mine.token)}" label="Remove ${esc(mine.name)}" title="Remove ${esc(mine.name)}"></vscode-icon>`
         : '';
@@ -759,9 +776,11 @@ ${elementsHead(this.view.webview, nonce)}
     // content (<Columns>, <EmptyContent>) is shown as text, since it has no options of its own.
     const known = new Set(catalog.components.flatMap((c) => [c.name, c.id]));
     const chain = s.doc.isClosed ? [] : ancestors(s.doc.getText(), inspection.start);
-    const crumbs = chain.length ? `<nav class="crumbs" aria-label="Where this component sits">${chain.map((a) => known.has(a.name)
+    // Parents only: the heading under them names this one. "\u2026" stands for the outermost ones when they don't fit (fitCrumbs).
+    const sep = '<span class="sep" aria-hidden="true">\u203a</span>';
+    const crumbs = chain.length ? `<nav class="crumbs" aria-label="Where ${esc(name)} sits"><span class="ci fold" hidden><button type="button" class="link" data-fold="1" title="${esc(chain.map((a) => a.name).join(' \u203a '))}">\u2026</button></span>${chain.map((a, i) => `<span class="ci">${i ? sep : ''}${known.has(a.name)
       ? `<button type="button" class="link crumb" data-crumb="${a.start}" title="Show ${esc(a.name)}'s options">${esc(a.name)}</button>`
-      : `<span class="crumb plain">${esc(a.name)}</span>`).join('<span class="sep" aria-hidden="true">\u203a</span>')}<span class="sep" aria-hidden="true">\u203a</span><span class="crumb here">${esc(name)}</span></nav>` : '';
+      : `<span class="crumb plain">${esc(a.name)}</span>`}</span>`).join('')}</nav>` : '';
     return `<span id="target" data-at="${inspection.start}" hidden></span>${crumbs}<header><h2>${esc(name)}</h2>${inspection.docs ? `<button type="button" class="link" data-msg="docs" title="Open the docs for ${esc(name)}">Docs</button>` : ''}</header>
 ${desc?.summary ? `<p class="summary" title="${esc(desc.summary)}">${esc(desc.summary)}</p>` : ''}
 ${notice}

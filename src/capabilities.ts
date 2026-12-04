@@ -1,5 +1,5 @@
-// What the installed izzy can do: `izzy capabilities --json` (contract 2, alpha.31). Features are turned on
-// by id, not by version. An izzy without the command is contract 1 and has none of the contract-2 features.
+// What the installed izzy can do: `izzy capabilities --json` (contract 3, alpha.32). Features are turned on
+// by id, not by version.
 import type { Izzy } from './cli';
 
 export interface CapabilityCommand {
@@ -50,29 +50,11 @@ export async function loadCapabilities(izzy: Izzy, version: string | undefined, 
 /** Whether the installed izzy has this feature (`changeset.expect`, `theme.sample`, ...). */
 export function has(feature: string): boolean { return current.features.has(feature); }
 
-/** Whether the installed izzy has this command (`upgrade --plan`, `add token`). */
+/** Whether the installed izzy has this command (`upgrade --plan`, `color add`). */
 export function hasCommand(name: string): boolean { return current.commands.some((c) => c.name === name); }
 
 export function contract(): number { return current.contract; }
 
-// Features this extension uses.
-export const F = {
-  expect: 'changeset.expect',
-  themeVars: 'theme.vars',
-  themeSample: 'theme.sample',
-  tokens: 'describe.tokens',
-  tokenEdit: 'token.edit',
-  check: 'check',
-  pictures: 'describe.pictures',
-  code: 'describe.code',
-  keywords: 'item.keywords',
-  modesNote: 'describe.modes-note',
-  crudDefaults: 'describe.crud-defaults',
-  choices: 'inspect.choices',
-  signIn: 'audit.sign-in',
-  signInRequired: 'audit.sign-in-required',
-  upgradePlan: 'upgrade.plan',
-  razorOptions: 'add.razor-options',
-  lists: 'describe.lists',
-  paths: 'describe.paths',
-} as const;
+// Features this extension uses, by id, for features newer than the minimum izzy (MIN_CLI). Every feature up to
+// alpha.32 is in the minimum, so none is checked today.
+export const F = {} as const;

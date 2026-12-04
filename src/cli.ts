@@ -5,9 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { asAscii, needsAscii, restoreAll } from './stdinText';
 
-// ---- The contract as built (contract 2, izzy 0.1.0-alpha.31) ----
+// ---- The contract as built (contract 4, izzy 0.1.0-alpha.33) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
@@ -37,8 +36,7 @@ export interface SettingSchema {
   type: 'string' | 'boolean' | 'integer' | 'number' | 'array';
   /**
    * A list's entries. `x-format: parameter`: each is a component parameter, `Name` or `Name:Type`, and the form asks
-   * for the name and the type apart, offering `x-suggestions` as types (hand-off item 27; the extension adds both
-   * until izzy does, `markParameterLists` in form.ts).
+   * for the name and the type apart, offering `x-suggestions` as types, then the app's models (`addAppTypes`).
    */
   items?: { type: 'string'; 'x-format'?: 'parameter'; 'x-suggestions'?: string[];
     /** The extension's own, not izzy's: the app's model classes, offered after the suggestions under their own heading. */
@@ -98,7 +96,7 @@ export interface ItemDescription extends ListItem {
   examples?: { name: string; title?: string }[];
 }
 
-/** `izzy describe component --all --json`: every component and part, for the app's version. */
+/** `izzy show component --all --json`: every component and part, for the app's version. */
 export interface ComponentCatalog {
   version: string;
   /** "package": the app's own IzzyBlazor.Core; "tool": this izzy's copy. */
@@ -207,7 +205,7 @@ export function setInstalledVersion(v: string | undefined) { installed = v; }
 /** Whether izzy is installed and new enough for this extension (MIN_CLI). */
 export function cliReady(): boolean { return !!installed && !isOlder(installed, MIN_CLI); }
 
-/** Items izzy names on their own (`izzy describe page`, not `izzy describe page page`). */
+/** Items izzy names on their own (`izzy add page`, not `izzy add page page`). */
 const ALONE = new Set(['crud', 'init', 'page', 'razor']);
 
 /** The command words for an item: `block hero`, `starter docs`; `crud`, `init`, `page` and `razor` are named alone. */
@@ -216,18 +214,29 @@ export function itemWords(item: Pick<ListItem, 'id' | 'kind'>): string[] {
   return [item.kind === 'section' ? 'block' : item.kind, item.id];
 }
 
-export const enum Exit { Ok = 0, Error = 1, NeedsPro = 3, NeedsAccount = 4 }
+/** 7: `color remove` refused because the app still uses the color (contract 3); `--json` says where on stdout. */
+/**
+ * The command that describes an item (contract 4): its schema is the command's own `--help --json` for the items
+ * izzy names alone (`add crud <Model>` takes the model as a word), `show <kind> <id>` for the catalog's.
+ */
+export function describeWords(item: Pick<ListItem, 'id' | 'kind'>, model?: string): string[] {
+  if (item.id === 'init') { return ['init', '--help']; }
+  if (ALONE.has(item.id)) { return ['add', item.id, ...(model ? [model] : []), '--help']; }
+  return ['show', ...itemWords(item)];
+}
+
+export const enum Exit { Ok = 0, Error = 1, NeedsPro = 3, NeedsAccount = 4, InUse = 7 }
 
 export class CliError extends Error {
-  constructor(public readonly code: number, message: string, public readonly stderr: string) {
+  constructor(public readonly code: number, message: string, public readonly stderr: string, public readonly stdout = '') {
     super(message);
   }
   get needsPro() { return this.code === Exit.NeedsPro; }
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with: contract 2, where izzy writes what was reviewed. */
-export const MIN_CLI = '0.1.0-alpha.31';
+/** The oldest izzy this extension works with: the latest release (contract 4). */
+export const MIN_CLI = '0.1.0-alpha.33';
 
 // ---- Running it ----
 
@@ -369,7 +378,7 @@ export class Izzy {
         }
         // Errors are plain sentences on stderr today (see Gaps: structured errors).
         const message = stderr.trim().split('\n').filter(Boolean).pop() ?? `izzy exited with code ${code}.`;
-        reject(new CliError(code, message, stderr));
+        reject(new CliError(code, message, stderr, stdout));
       });
       if (opts.input !== undefined) { child.stdin?.end(opts.input); }
       opts.token?.onCancellationRequested(() => child.kill());
@@ -377,12 +386,6 @@ export class Izzy {
   }
 
   async json<T>(args: string[], opts: RunOptions = {}): Promise<T> {
-    // TODO(cli): hand-off 35. izzy doesn't read --stdin as UTF-8: send ASCII stand-ins, then put the page's text back.
-    const input = opts.input;
-    if (input !== undefined && needsAscii(input)) {
-      const ascii = asAscii(input);
-      return restoreAll(await this.json<T>(args, { ...opts, input: ascii }), input, ascii);
-    }
     const out = await this.run([...args, '--json'], opts);
     // Windows consoles can start the output with a byte order mark, and a tool can print a notice around the
     // JSON: parse the JSON itself, and log anything else.
@@ -407,13 +410,17 @@ export class Izzy {
     return this.json<ListItem[]>(['list']);
   }
 
-  describe(item: Pick<ListItem, 'id' | 'kind'>, cwd?: string) {
-    return this.json<ItemDescription>(['describe', ...itemWords(item)], { cwd });
+  /**
+   * An item's description and settings: `show <kind> <id>` for the catalog's, and the command's own schema
+   * (`add page --help --json`, `add crud <Model> --help --json`, `init --help --json`) for those izzy names alone.
+   */
+  describe(item: Pick<ListItem, 'id' | 'kind'>, cwd?: string, extra: string[] = []) {
+    return this.json<ItemDescription>([...describeWords(item), ...extra], { cwd });
   }
 
   /** Every component and part, read from the app's own IzzyBlazor.Core when cwd is inside a restored app. */
   components(cwd?: string) {
-    return this.json<ComponentCatalog>(['describe', 'component', '--all'], { cwd });
+    return this.json<ComponentCatalog>(['show', 'component', '--all'], { cwd });
   }
 
   /** The component at a position in a .razor page; `text` is the editor's buffer, saved or not. */

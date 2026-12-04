@@ -23,22 +23,14 @@ export interface FormOptions {
 export type Step = (ctx: StepContext) => Promise<StepResult>;
 export interface StepContext { values: Values; step: number; total: number; title: string; }
 
-/** The types a component parameter is offered, before the app's own (its type parameters, its models). */
-export const PARAMETER_TYPES = ['string', 'int', 'bool', 'decimal', 'double', 'DateTime', 'DateOnly', 'Guid', 'List<string>', 'EventCallback', 'RenderFragment'];
 const PARAM_NAME = '[A-Z][A-Za-z0-9_]*';
 
-/**
- * Stopgap for hand-off item 27: izzy's list of component parameters (`--parameter`) says only "a list of text".
- * Marks it as izzy is asked to, so the form asks for each one's name and type apart, with types to choose from.
- */
-export function markParameterLists(props: Record<string, SettingSchema>, models: string[]) {
+/** Adds the app's model classes to izzy's component parameter lists (`x-format: parameter`), as a group of their own. */
+export function addAppTypes(props: Record<string, SettingSchema>, models: string[]) {
   for (const s of Object.values(props)) {
-    const marked = s.items?.['x-format'] === 'parameter';
-    if (s.type !== 'array' || !(marked || s['x-option'] === 'parameter')) { continue; }
-    // The app's models join izzy's types either way, as a group of their own.
-    const common = s.items?.['x-suggestions'] ?? PARAMETER_TYPES;
-    s.items = { type: 'string', 'x-format': 'parameter', 'x-suggestions': common, 'x-app-types': models.filter((m) => !common.includes(m)) };
-    if (!marked) { s.description = 'A [Parameter] property for each. Its type is string unless you choose another.'; }
+    if (s.type !== 'array' || s.items?.['x-format'] !== 'parameter') { continue; }
+    const common = s.items['x-suggestions'] ?? [];
+    s.items = { ...s.items, 'x-app-types': models.filter((m) => !common.includes(m)) };
   }
 }
 
@@ -46,7 +38,7 @@ export function markParameterLists(props: Record<string, SettingSchema>, models:
 export function parameterTypeGroups(items: SettingSchema['items'], typeParams: string[] = []): { heading: string; types: string[] }[] {
   return [
     { heading: 'Type parameters', types: typeParams.flatMap((t) => [t, `List<${t}>`, `IEnumerable<${t}>`, `EventCallback<${t}>`]) },
-    { heading: 'Common types', types: items?.['x-suggestions'] ?? PARAMETER_TYPES },
+    { heading: 'Common types', types: items?.['x-suggestions'] ?? [] },
     { heading: 'Your app\u2019s models', types: items?.['x-app-types'] ?? [] },
   ].filter((g) => g.types.length);
 }

@@ -66,7 +66,10 @@ export function ancestors(text: string, offset: number): Ancestor[] {
   while (i < text.length && i < offset) {
     if (text.startsWith('@*', i)) { const e = text.indexOf('*@', i + 2); i = e < 0 ? text.length : e + 2; continue; }
     if (text.startsWith('<!--', i)) { const e = text.indexOf('-->', i + 4); i = e < 0 ? text.length : e + 3; continue; }
-    if (text[i] === '<' && /[A-Za-z/]/.test(text[i + 1] ?? '')) {
+    // A tag starts with < and a letter (or / for a closing tag). An opening one right after a name is a type
+    // argument, not a parent: `@inject ILogger<Login> Logger`, `List<Contact>` in code. A closing tag can follow
+    // text (`Log in</PageTitle>`).
+    if (text[i] === '<' && /[A-Za-z/]/.test(text[i + 1] ?? '') && (text[i + 1] === '/' || !/\w/.test(text[i - 1] ?? ''))) {
       const start = i;
       const closing = text[i + 1] === '/';
       const name = /^<\/?([A-Za-z_][\w.:-]*)/.exec(text.slice(i, i + 200))?.[1] ?? '';

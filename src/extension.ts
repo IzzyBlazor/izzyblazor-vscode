@@ -3,10 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
-import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, tierLabel } from './catalog';
-import { F, has, loadCapabilities } from './capabilities';
-import { applyArgs, ChangeSet, CliError, cliReady, commandLine, EXIT_STALE, findToolManifest, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
-import { choiceStep, collectWithQuickPick, markParameterLists, textStep, useQuickPick, Values } from './form';
+import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog } from './catalog';
+import { loadCapabilities } from './capabilities';
+import { applyArgs, ChangeSet, CliError, cliReady, commandLine, describeWords, EXIT_STALE, findToolManifest, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
+import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, insertComponent, noteMoved, pickExample, razorEditor, safeLine, trackRazorEditors } from './components';
 import { setExtensionUri } from './icons';
@@ -18,10 +18,11 @@ import { GeneratedEntry, showGenerated } from './generatedPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
 import { registerReviewCommands, reviewChanges, ReviewResult } from './review';
 import { Upgrades } from './upgrade';
-import { Audit } from './audit';
+import { Audit, Route } from './audit';
+import { PagesProvider } from './pagesView';
 import { LibraryCheck } from './check';
 import { TokenHelp } from './tokens';
-import { askColorRename, ColorActions, isNewColor, newColorArgs, openUse, removeColorArgs, renameColorArgs, usesInRefusal } from './colors';
+import { askColorRename, ColorActions, isNewColor, newColorArgs, openUse, refusalUses, removeColorArgs, renameColorArgs } from './colors';
 import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
 import { reportText, runChecks, showSetupCheck } from './doctor';
 import { Preview } from './preview';
@@ -123,7 +124,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.doctor.updatePackage', async (csproj: string, version: string) => {
     const project = (await findProjects()).find((p) => p.csproj.fsPath === csproj) ?? await pickProject({ requireIzzy: true });
     if (!project) { return; }
-    if (await dryRunAndReview(['update', '--to', version, '--no-build', '--project', project.csproj.fsPath], project, `IzzyBlazor ${version}`) === 'applied') {
+    if (await dryRunAndReview(['upgrade', '--apply', '--to', version, '--no-build', '--project', project.csproj.fsPath], project, `IzzyBlazor ${version}`) === 'applied') {
       await checkCli();
       appProvider.refresh();
       void libraryCheck?.run(project);
@@ -267,6 +268,16 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(preview);
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   cmd('izzy.stopPreview', () => preview.stop());
+  // The Pages group's preview button: the row's page, asking for a {parameter} with no value yet.
+  cmd('izzy.previewPage', (node?: { route?: Route }) => node?.route && preview.showPage(node.route));
+  // A Pages row's click: its file in the code's editor group, never over the Preview.
+  // The Pages view: the app's pages by title and address; it selects the page you're on.
+  const pages = new PagesProvider(() => preview.shownPath);
+  const pagesView = vscode.window.createTreeView('izzy.pages', { treeDataProvider: pages, showCollapseAll: true });
+  pages.attach(pagesView);
+  context.subscriptions.push(pages, pagesView, preview.onDidNavigate((at) => { void pages.revealAddress(at); }));
+  cmd('izzy.pages.refresh', () => pages.refresh());
+  cmd('izzy.openPage', (node?: { route?: Route }) => node?.route && preview.openFile(node.route));
   const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, tokenHelp);
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
@@ -276,7 +287,6 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.newColor', (arg?: unknown) => newColor(arg));
   cmd('izzy.renameColor', (arg?: unknown) => renameColor(arg));
   cmd('izzy.removeColor', (arg?: unknown) => removeColor(arg));
-  cmd('izzy.addBlockAsPage', (arg?: unknown) => addBlockAsPage(arg));
   cmd('izzy.init', init);
   cmd('izzy.agent', agentFiles);
   cmd('izzy.signIn', () => account.signIn());
@@ -327,7 +337,7 @@ export async function activate(context: vscode.ExtensionContext) {
   await checkCli();
   await account.refresh();
   // The automated tests (src/test) reach the izzy this window runs; nothing else gets an API.
-  return process.env.IZZY_TEST ? { izzy, appProvider } : undefined;
+  return process.env.IZZY_TEST ? { izzy, appProvider, preview, pages } : undefined;
 }
 
 export function deactivate() {}
@@ -426,9 +436,9 @@ async function reaches(item: ListItem): Promise<boolean> {
 }
 
 async function collect(desc: ItemDescription, title: string, buildArgs: (v: Values) => string[], cwd: string | undefined, extra?: Parameters<typeof collectWithQuickPick>[1]['before'], submitLabel?: string,
-  panel?: Pick<PanelOptions, 'placeholders' | 'actions' | 'defaults'>) {
+  panel?: Pick<PanelOptions, 'placeholders' | 'actions' | 'defaults'>, initial?: Values) {
   if (useQuickPick(desc) && !panel) {
-    return collectWithQuickPick(desc, { title, plan: account.state.plan, before: extra });
+    return collectWithQuickPick(desc, { title, plan: account.state.plan, before: extra, initial });
   }
   // Command-specific questions (name, folder) stay as Quick Pick steps; the item's settings go in the panel.
   const pre: Values = {};
@@ -438,7 +448,8 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
     Object.assign(pre, r);
   }
   const values = await collectWithPanel(desc, {
-    title, plan: account.state.plan, initial: pre, submitLabel, cwd,
+    // The fields start from `initial`; a field emptied in the panel isn't in its values, so only `pre` is merged.
+    title, plan: account.state.plan, initial: { ...initial, ...pre }, submitLabel, cwd,
     args: (v) => buildArgs({ ...pre, ...v }),
     dryRun: (args, token) => izzy.dryRun(args, cwd, token),
     ...panel,
@@ -506,14 +517,41 @@ async function addItem(item?: ListItem, at?: { file: string; line: number }) {
   if (!desc) { return; }
   izzy.log.info(`Add ${item.id}: ${Object.keys(desc.parameters.properties).length} settings, ${useQuickPick(desc) ? 'Quick Pick' : 'panel'} form`);
 
-  const buildArgs = (v: Values) => [
-    'add', ...itemWords(desc), ...settingFlags(desc, v), '--project', project.csproj.fsPath,
-    ...(at ? ['--at', `${at.file}:${at.line}`] : []),
-  ];
-  const values = await collect(desc, at ? `Add ${desc.name} at line ${at.line}` : `Add ${desc.name}`, buildArgs, project.root.fsPath);
+  const place = blockPlace(desc, at);
+  const buildArgs = (v: Values) => ['add', ...itemWords(desc), ...(place ? place.flags(v) : settingFlags(desc, v)), '--project', project.csproj.fsPath];
+  const values = await collect(place?.shown ?? desc, `Add ${desc.name}`, buildArgs, project.root.fsPath, undefined, undefined, undefined, place?.initial);
   if (!values) { return; }
   await dryRunAndReview(buildArgs(values), project, desc.name, { item });
 }
+
+/**
+ * Where a block goes, for an item with izzy's `Into` (the page): the page at the top of the form with a Line under
+ * it, both filled from the cursor when the block came from + or the cursor, and both changeable. A line sends
+ * `--at <page>:<line>` (izzy's place for it, above that line); no line sends `--into`, and izzy places it after
+ * the page's title. Line is the form's own, never sent as a setting.
+ */
+export function blockPlace(desc: ItemDescription, at?: { file: string; line: number }) {
+  const props = desc.parameters.properties;
+  const into = Object.keys(props).find((k) => props[k]['x-option'] === 'into');
+  if (!into) { return undefined; }
+  const page: SettingSchema = { ...props[into], title: 'Page', 'x-priority': 'important' };
+  const line: SettingSchema = {
+    type: 'string', title: 'Line', pattern: '[0-9]*', 'x-priority': 'important',
+    description: 'The block goes above this line of the page. Leave it empty and izzy puts it after the page’s title.',
+  };
+  const rest = Object.fromEntries(Object.entries(props).filter(([k]) => k !== into));
+  const shown = { ...desc, parameters: { ...desc.parameters, properties: { [into]: page, [LINE]: line, ...rest } } } as ItemDescription;
+  const flags = (v: Values) => {
+    const n = String(v[LINE] ?? '').trim();
+    const { [LINE]: _l, ...settings } = v;
+    if (!/^[1-9][0-9]*$/.test(n)) { return settingFlags(desc, settings); }
+    const file = String(settings[into] ?? props[into].default ?? '').trim();
+    const { [into]: _i, ...others } = settings;
+    return [...settingFlags(desc, others), '--at', `${file}:${n}`];
+  };
+  return { shown, flags, initial: at ? { [into]: at.file, [LINE]: String(at.line) } as Values : undefined };
+}
+const LINE = '__line';
 
 async function addAtCursor() {
   const editor = vscode.window.activeTextEditor;
@@ -719,7 +757,7 @@ async function addCrud(uri?: vscode.Uri) {
   // izzy describes add crud's settings for each model in this app (its plural, route, store and more): ask for
   // all of them, as other forms do, with the model first.
   const model = fromFile?.name ?? models[0].name;
-  const describeFor = (m: string) => izzy.json<ItemDescription>(['describe', 'crud', '--model', m, '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
+  const describeFor = (m: string) => izzy.json<ItemDescription>([...describeWords({ id: 'crud', kind: 'page' }, m), '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
   let crud: ItemDescription;
   try { crud = await describeFor(model); } catch (e) { await handleCliError(account, e); return; }
   const own: Record<string, SettingSchema> = {
@@ -891,13 +929,8 @@ function typeParamsFirst(props: Record<string, SettingSchema>) {
   for (const [k, s] of entries) { if (k === params) { props[tp[0]] = tp[1]; } props[k] = s; }
 }
 
-/** New Color…: the app's own color, as Accent.<Name> and Color.<Name> and its CSS variables (izzy add token). */
+/** New Color…: the app's own color, as Accent.<Name> and Color.<Name> and its CSS variables (izzy color add). */
 async function newColor(arg?: unknown) {
-  if (!has(F.tokenEdit)) {
-    const c = await vscode.window.showInformationMessage('This izzy can’t add colors to your app. Update izzy.', 'Update izzy');
-    if (c) { void vscode.commands.executeCommand('izzy.installCli'); }
-    return;
-  }
   const project = await projectFrom(arg);
   if (!project) { return; }
   // Without the color: the Appearance page's Colors tab, with a new row to fill in.
@@ -906,7 +939,8 @@ async function newColor(arg?: unknown) {
   // The same name again changes its colors (the Colors tab): izzy says so, which is the point.
   const out: ColorOutcome = {};
   out.result = await dryRunAndReview(newColorArgs(color, project.csproj.fsPath), project, `the color ${color.name}`, {
-    expected: /already has --ib-color-[a-z0-9-]+: its colors are set to these/i,
+    // And with no dark color, that dark mode keeps the light one when it shows there: the tab's empty field says so.
+    expected: /already has --ib-color-[a-z0-9-]+: its colors are set to these|^Dark mode uses #[0-9a-f]+ too/i,
     ...direct(arg, out),
   });
   return out;
@@ -929,14 +963,6 @@ function direct(arg: unknown, out: ColorOutcome) {
   };
 }
 
-/** An izzy that can change the app's colors; else says to update it. */
-async function canEditColors(): Promise<boolean> {
-  if (has(F.tokenEdit)) { return true; }
-  const c = await vscode.window.showInformationMessage('This izzy can’t change your app’s colors. Update izzy.', 'Update izzy');
-  if (c) { void vscode.commands.executeCommand('izzy.installCli'); }
-  return false;
-}
-
 /** The color a Rename or Remove is for, from Properties or the light bulb: `{ name, project? | uri?, to? }`. */
 async function colorFrom(arg: unknown): Promise<{ name: string; to?: string; project: ProjectInfo } | undefined> {
   const a = arg as { name?: unknown; to?: unknown; project?: ProjectInfo; uri?: vscode.Uri } | undefined;
@@ -950,7 +976,6 @@ async function colorFrom(arg: unknown): Promise<{ name: string; to?: string; pro
 }
 
 async function renameColor(arg?: unknown) {
-  if (!(await canEditColors())) { return; }
   const c = await colorFrom(arg);
   if (!c) { return; }
   const to = c.to ?? await askColorRename(c.name, await tokenHelp!.libraryColors(c.project));
@@ -961,7 +986,6 @@ async function renameColor(arg?: unknown) {
 }
 
 async function removeColor(arg?: unknown) {
-  if (!(await canEditColors())) { return; }
   const c = await colorFrom(arg);
   if (!c) { return; }
   const isDirect = !!(arg as { direct?: boolean } | undefined)?.direct;
@@ -974,9 +998,9 @@ async function removeColor(arg?: unknown) {
   const out: ColorOutcome = {};
   out.result = await dryRunAndReview(removeColorArgs(c.name, c.project.csproj.fsPath), c.project, `the removal of ${c.name}`, {
     direct: isDirect,
-    // izzy won't remove a color the app still uses, and names where.
+    // izzy won't remove a color the app still uses (exit 7), and says where.
     refused: async (e) => {
-      const uses = e instanceof CliError ? usesInRefusal(e.message) : undefined;
+      const uses = refusalUses(e);
       if (!uses) { return false; }
       const where = uses.length === 1 ? ` (${uses[0].path}, line ${uses[0].line})` : uses.length ? ` in ${uses.length} places` : '';
       const open = uses.length === 1 ? 'Open It' : uses.length ? 'Show Them' : undefined;
@@ -1005,7 +1029,7 @@ async function newComponent(arg?: unknown) {
   await newFile(project, 'razor', 'New Component', {
     what: 'component',
     initial: folder ? { Folder: folder } : undefined,
-    shown: (p) => { markParameterLists(p, models); typeParamsFirst(p); },
+    shown: (p) => { addAppTypes(p, models); typeParamsFirst(p); },
     intent: (v) => {
       if (!v.Name) { return ''; }
       const generic = v.TypeParam ? ` ${String(v.TypeParam).split(',').map((t) => `${t.trim()}="…"`).join(' ')}` : '';
@@ -1014,17 +1038,6 @@ async function newComponent(arg?: unknown) {
       return `${v.Name}, used as ${tag}${n ? `, with ${n} ${n === 1 ? 'parameter' : 'parameters'}` : ''}.`;
     },
   });
-}
-
-/** A block from the catalog as its own page: pick one, then the block's own form and review. */
-async function addBlockAsPage(arg?: unknown) {
-  const blocks = (await catalog.all()).filter((i) => i.kind === 'block' || i.kind === 'section');
-  const pick = await vscode.window.showQuickPick(
-    blocks.map((i) => ({ label: i.name, description: [i.category, tierLabel(i)].filter(Boolean).join(' \u00b7 '), detail: i.summary, i })),
-    { title: 'Add a block as a page', matchOnDescription: true, matchOnDetail: true },
-  );
-  if (pick) { await addItem(pick.i); }
-  void arg;
 }
 
 async function init() {

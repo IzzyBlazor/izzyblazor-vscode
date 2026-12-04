@@ -4,7 +4,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { contract, F, has } from '../../capabilities';
+import { contract } from '../../capabilities';
 import type { ListItem } from '../../cli';
 import { testHooks } from '../../testHooks';
 import { answer, APP, differences, extension, file, izzyRuns, original, proposedTabs, read, reset, shownMessage, shownText, wait } from './helpers';
@@ -38,8 +38,8 @@ suite('IzzyBlazor against the real izzy', () => {
     const inv = izzy.invocation();
     assert.ok(inv.local, `izzy should be the app’s own (dotnet izzy), not ${inv.command}.`);
     assert.strictEqual(inv.manifestDir?.toLowerCase(), APP.toLowerCase());
-    assert.strictEqual(contract(), 2, 'izzy should answer with contract 2.');
-    assert.ok(has(F.expect), 'izzy should have changeset.expect.');
+    // 4 from alpha.33 (izzy's commands regrouped: show, list tokens, color, upgrade).
+    assert.ok(contract() >= 4, `izzy should answer with contract 4 or later, not ${contract()}.`);
   });
 
   test('Discard writes nothing', async () => {
@@ -49,6 +49,29 @@ suite('IzzyBlazor against the real izzy', () => {
     check(diffs.some((d) => d.startsWith('Reports.razor')), `Reports.razor’s proposed change should be open as a diff, not ${JSON.stringify(diffs)}.`);
     assert.deepStrictEqual(differences(), []);
     assert.strictEqual(proposedTabs().length, 0, 'The diffs should close.');
+  });
+
+  test('a block from + starts at the cursor’s page and line, and both can be changed', async () => {
+    const doc = await vscode.workspace.openTextDocument(file(PAGE));
+    const editor = await vscode.window.showTextDocument(doc);
+    editor.selection = new vscode.Selection(2, 0, 2, 0);
+    // The form starts at the cursor (line 3 of Reports.razor), with Page first and Line under it.
+    let request: { desc: { parameters: { properties: Record<string, { title?: string }> } }; initial?: Record<string, unknown> } | undefined;
+    const fields = () => Object.entries(request!.desc.parameters.properties).slice(0, 2).map(([, s]) => s.title);
+    testHooks.form = async (r) => { request = r as typeof request; return { Into: PAGE, __line: '3' }; };
+    answer(...ALONG, [APPLY, 'Discard']);
+    await vscode.commands.executeCommand('izzy.insertBlock', HERO);
+    assert.deepStrictEqual(fields(), ['Page', 'Line']);
+    assert.deepStrictEqual(request!.initial, { Into: PAGE, __line: '3' });
+    check(izzyRuns.some((a) => a.join(' ').includes(`--at ${PAGE}:3`) && !a.includes('--into')), `izzy should get --at ${PAGE}:3.`);
+
+    // Another page and no line: --into, and izzy places it.
+    izzyRuns.length = 0;
+    testHooks.form = async () => ({ Into: 'Components/Pages/Search.razor' });
+    answer(...ALONG, [APPLY, 'Discard']);
+    await vscode.commands.executeCommand('izzy.insertBlock', HERO);
+    check(izzyRuns.some((a) => a.join(' ').includes('--into Components/Pages/Search.razor') && !a.includes('--at')), 'izzy should get --into the page chosen.');
+    assert.deepStrictEqual(differences(), []);
   });
 
   test('closing the diffs counts as Discard', async () => {

@@ -4,7 +4,6 @@ import * as assert from 'node:assert';
 import type { SettingSchema } from '../../cli';
 import { themeVarsArgs } from '../../theme';
 import { findThemeTag, resetAllEdit } from '../../themeTag';
-import { INERT, themedPage } from '../../themeSample';
 import { APP, CSPROJ, extension } from './helpers';
 
 const ENUM = (t: string) => ({ type: 'string', 'x-kind': 'enum', 'x-type': t }) as SettingSchema;
@@ -16,7 +15,12 @@ suite('Theme page against the real izzy', () => {
     const r = await izzy.json<{ html: string; assets: string }>(['theme', 'sample', '--base', 'http://127.0.0.1:1/assets/', '--project', CSPROJ], { cwd: APP });
     const sections = [...r.html.matchAll(/data-izzy-section="(\w+)"/g)].map((m) => m[1]);
     assert.deepStrictEqual(sections, ['shell', 'type', 'color', 'actions', 'forms', 'data', 'navigation', 'feedback']);
-    assert.ok(r.html.includes('<base href="http://127.0.0.1:1/assets/"'), 'The sample should load its stylesheets from the address given.');
+    // Whole addresses under --base, no <base>: its own links (#) stay on the page, and nothing submits.
+    assert.ok(/<link[^>]+href="http:\/\/127\.0\.0\.1:1\/assets\//.test(r.html), 'The sample should load its stylesheets from the address given.');
+    assert.ok(!/<base\b/i.test(r.html), 'The sample should have no <base>.');
+    const away = [...r.html.matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)].map((m) => m[1]).filter((h) => !h.startsWith('#'));
+    assert.deepStrictEqual(away, [], 'The sample’s links should stay on the page.');
+    assert.ok(!/type="submit"/i.test(r.html), 'The sample should have nothing that submits.');
     assert.ok(!r.html.includes('�'), 'The sample’s text should come through as written (izzy writes UTF-8 here).');
   });
 
@@ -46,10 +50,5 @@ suite('Theme page against the real izzy', () => {
     const lines = ['<head>', '  <IzzyTheme', '    Brand="violet"', '    Gray="@gray"', '    Radius="ThemeRadius.Lg" />', '</head>'].join('\n');
     assert.deepStrictEqual(after(lines), { text: ['<head>', '  <IzzyTheme', '    Gray="@gray" />', '</head>'].join('\n'), kept: ['Gray'] });
     assert.strictEqual(after('<head><IzzyTheme Gray="@gray" /></head>'), undefined);
-  });
-
-  test('the sample’s links and forms go nowhere', () => {
-    const page = themedPage('<html><head><title>x</title></head><body><a href="projects">Projects</a></body></html>', undefined, 'light');
-    assert.ok(page.includes(INERT) && page.indexOf(INERT) < page.indexOf('</head>'), page);
   });
 });

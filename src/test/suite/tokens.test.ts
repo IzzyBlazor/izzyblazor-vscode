@@ -3,9 +3,9 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { F, has } from '../../capabilities';
 import { choiceEntries, ChoiceEntry } from '../../inspector';
-import { colorNameError, colorOnLine, hexError, usesInRefusal } from '../../colors';
+import { colorNameError, colorOnLine, hexError, refusalUses } from '../../colors';
+import { CliError } from '../../cli';
 import { colorsInCss, membersInCs } from '../../appColors';
 import { readAppColors } from '../../appColorFiles';
 import { pickProject } from '../../project';
@@ -33,8 +33,7 @@ suite('CSS variables', () => {
   teardown(() => reset());
 
   test('warnings, the fix for a typo, the hover and completion', async function () {
-    if (!has(F.tokens)) { this.skip(); }
-    // The app's own color, set in another of its stylesheets, as izzy add token writes it.
+    // The app's own color, set in another of its stylesheets, as izzy color add writes it.
     fs.writeFileSync(file(THEME), ':root {\n  --ib-color-promo: light-dark(#c2410c, #fb923c);\n}\n');
     fs.writeFileSync(file(CSS), [
       '.x {',
@@ -52,7 +51,7 @@ suite('CSS variables', () => {
     const doc = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(doc);
 
-    // Only the typo and the internal one: the app's own and the renamed one (izzy check's) aren't warned about here.
+    // Only the typo and the internal one: the app's own and the renamed one (izzy upgrade's) aren't warned about here.
     const list = await variableWarnings(uri, 2);
     const typo = list.find((d) => d.code === 'unknown-variable')!;
     assert.strictEqual(typo.message, 'IzzyBlazor has no CSS variable --ib-colr-surface. Did you mean --ib-color-surface?');
@@ -101,7 +100,6 @@ suite('Your app’s colors in Properties', () => {
   teardown(() => reset());
 
   test('the library’s values, then the app’s own, with the tag’s value picked', async function () {
-    if (!has(F.choices)) { this.skip(); }
     const { izzy } = await extension();
     fs.mkdirSync(file('Theme'), { recursive: true });
     fs.writeFileSync(file('Theme/AppTokens.cs'), [
@@ -134,7 +132,7 @@ suite('Your app’s colors in Properties', () => {
     assert.ok(textBlock.choices?.Color?.some((c) => c.own && c.write === 'Color.Promo'), JSON.stringify(Object.keys(textBlock.choices ?? {})));
 
     // Color's long list in the Colors tab's groups (from describe tokens), the app's own last; Accent's three stay as they were.
-    const tokens = await izzy.json<{ tokens: { name: string; type: string | null; group: string | null }[] }>(['describe', 'tokens', '--project', CSPROJ], { cwd: APP });
+    const tokens = await izzy.json<{ tokens: { name: string; type: string | null; group: string | null }[] }>(['list', 'tokens', '--project', CSPROJ], { cwd: APP });
     const groups = new Map(tokens.tokens.filter((t) => t.type === 'color' && t.group).map((t) => [t.name, t.group!]));
     const color = list(choiceEntries(textBlock.choices!.Color, 'Color', 'Color.Muted', '', groups));
     const headings = color.filter((x) => x.startsWith('# '));
@@ -156,14 +154,13 @@ suite('Your app’s colors in Properties', () => {
   });
 });
 
-// New Color… (hand-off item 11): izzy add token, reviewed and applied like any change, then undone.
+// New Color… (hand-off item 11): izzy color add, reviewed and applied like any change, then undone.
 suite('New Color', () => {
   suiteSetup(async function () { this.timeout(300_000); await extension(); });
   setup(() => reset());
   teardown(() => reset());
 
   test('the name is checked, izzy adds the color, and Undo takes it away', async function () {
-    if (!has(F.tokenEdit)) { this.skip(); }
     const library = new Set(['primary', 'danger']);
     assert.strictEqual(colorNameError('promo', library), undefined);
     assert.strictEqual(colorNameError('sale-green2', library), undefined);
@@ -177,7 +174,7 @@ suite('New Color', () => {
     answer([/^Before you review/, 'Review Changes'], [/: .*\. Apply\?$/, 'Apply'], [/^(Created|Changed) /, () => { applied = differences(); return 'Undo'; }]);
     await vscode.commands.executeCommand('izzy.newColor', { color: { name: 'promo', light: '#c2410c', dark: '#fb923c' } });
     await shownMessage(/^Undid /);
-    const run = izzyRuns.find((a) => a[0] === 'add' && a[1] === 'token' && a.includes('--expect'));
+    const run = izzyRuns.find((a) => a[0] === 'color' && a[1] === 'add' && a.includes('--expect'));
     assert.ok(run && run.includes('--light') && run.includes('#c2410c') && run.includes('--dark') && run.includes('#fb923c'), `Apply should run izzy with the colors and --expect: ${JSON.stringify(izzyRuns)}`);
     // Added, or changed when the copy of SuperCRM already has colors of its own.
     assert.ok(['wwwroot/theme.css', 'Theme/AppTokens.cs'].every((p) => applied.includes(`added ${p}`) || applied.includes(`changed ${p}`)), `${applied.join(', ')}\n${shownText()}`);
@@ -191,7 +188,7 @@ suite('Rename and Remove Color', () => {
   teardown(() => reset());
 
   const PAGE = 'Components/Pages/PromoTest.razor';
-  /** The app with its own color promo, as izzy add token writes it, and a page that uses it. */
+  /** The app with its own color promo, as izzy color add writes it, and a page that uses it. */
   function withPromo() {
     fs.mkdirSync(file('Theme'), { recursive: true });
     fs.writeFileSync(file('wwwroot/theme.css'), ':root {\n  --ib-color-promo: light-dark(#c2410c, #fb923c);\n  --ib-color-on-promo: light-dark(#ffffff, #1c0a00);\n}\n');
@@ -207,7 +204,6 @@ suite('Rename and Remove Color', () => {
   const snapshot = () => Object.fromEntries(['wwwroot/theme.css', 'Theme/AppTokens.cs', PAGE].map((f) => [f, read(f)]));
 
   test('the light bulb offers them where the app defines its color', async function () {
-    if (!has(F.tokenEdit)) { this.skip(); }
     const library = new Set(['primary', 'on-primary']);
     assert.strictEqual(colorOnLine('        public static Accent Promo => Accent.Token("promo");', '', false, library), 'promo');
     assert.strictEqual(colorOnLine('        public static Accent Primary => Accent.Primary;', '', false, library), undefined);
@@ -215,9 +211,9 @@ suite('Rename and Remove Color', () => {
     assert.strictEqual(colorOnLine('  --ib-color-on-promo: y;', css, true, library), 'promo');
     assert.strictEqual(colorOnLine('  --ib-color-primary: z;', css, true, library), undefined);
     assert.strictEqual(colorOnLine('  color: var(--ib-color-promo);', css, true, library), undefined);
-    assert.deepStrictEqual(usesInRefusal('The app still uses promo, so nothing was removed: Components/Pages/A.razor:2, wwwroot/a.css:14. Change those first, or rename it with izzy rename token.'),
-      [{ path: 'Components/Pages/A.razor', line: 2 }, { path: 'wwwroot/a.css', line: 14 }]);
-    assert.strictEqual(usesInRefusal('wwwroot/theme.css has no --ib-color-nope.'), undefined);
+    const use = { path: 'Components/Pages/A.razor', line: 2, column: 17, text: 'Accent.Promo' };
+    assert.deepStrictEqual(refusalUses(new CliError(7, 'The app still uses promo, so nothing was removed: …', '', JSON.stringify({ removed: false, reason: 'in-use', uses: [use] }))), [use]);
+    assert.strictEqual(refusalUses(new CliError(1, 'wwwroot/theme.css has no --ib-color-nope.', '')), undefined);
 
     withPromo();
     const titles = async (rel: string, line: number) => {
@@ -235,7 +231,6 @@ suite('Rename and Remove Color', () => {
   });
 
   test('izzy renames the color and its uses, and won’t remove it while the app uses it', async function () {
-    if (!has(F.tokenEdit)) { this.skip(); }
     withPromo();
     const before = snapshot();
 
@@ -252,7 +247,7 @@ suite('Rename and Remove Color', () => {
     answer([/: .*\. Apply\?$/, 'Apply'], [/^(Created|Changed) /, () => { after = snapshot(); return 'Undo'; }]);
     await vscode.commands.executeCommand('izzy.renameColor', { name: 'promo', to: 'sale', uri: vscode.Uri.file(file(PAGE)) });
     await shownMessage(/^Undid /);
-    assert.ok(izzyRuns.some((a) => a.join(' ').startsWith('rename token promo sale') && a.includes('--expect')), JSON.stringify(izzyRuns));
+    assert.ok(izzyRuns.some((a) => a.join(' ').startsWith('color rename promo sale') && a.includes('--expect')), JSON.stringify(izzyRuns));
     assert.match(after['wwwroot/theme.css'] ?? '', /--ib-color-sale:.*\n.*--ib-color-on-sale:/, shownText());
     assert.match(after['Theme/AppTokens.cs'] ?? '', /Accent Sale => Accent\.Token\("sale"\)/);
     assert.match(after[PAGE] ?? '', /Accent="Accent\.Sale"/);
@@ -266,7 +261,6 @@ suite('Rename and Remove Color', () => {
     assert.ok(!/promo/i.test(after['Theme/AppTokens.cs'] ?? '') && !/promo/.test(after['wwwroot/theme.css'] ?? ''), `${JSON.stringify(after)}\n${shownText()}`);
   });
   test('the Colors tab reads the app’s colors, and adds, changes and renames them at once with Undo', async function () {
-    if (!has(F.tokenEdit)) { this.skip(); }
     const library = new Set(['primary', 'on-primary', 'danger']);
     const css = ':root {\n  /* --ib-color-old: #000; */\n  --ib-color-primary: #123456;\n  --ib-color-promo: light-dark(#c2410c, #fb923c);\n  --ib-color-on-promo: light-dark(#ffffff, #1c0a00);\n  --ib-color-flat: #0e7490;\n  --ib-color-ref: var(--ib-color-primary);\n}\n';
     assert.deepStrictEqual(colorsInCss(css, library), [
@@ -290,7 +284,7 @@ suite('Rename and Remove Color', () => {
     assert.strictEqual(changed?.result, 'applied', shownText());
     assert.deepStrictEqual(changed?.warnings, [], 'izzy’s "already has" warning is what was asked for, so it isn’t passed on.');
     assert.match(read('wwwroot/theme.css') ?? '', /--ib-color-promo:\s*light-dark\(#1d4ed8, #93c5fd\)/);
-    assert.ok(izzyRuns.some((x) => x.join(' ').startsWith('add token promo --light #1d4ed8 --dark #93c5fd') && x.includes('--expect')), JSON.stringify(izzyRuns));
+    assert.ok(izzyRuns.some((x) => x.join(' ').startsWith('color add promo --light #1d4ed8 --dark #93c5fd') && x.includes('--expect')), JSON.stringify(izzyRuns));
     // Two new colors in a row, then a rename: each written as it's made.
     for (const [name, light] of [['sale', '#15803d'], ['plan-gold', '#a16207']]) {
       const out: Outcome | undefined = await vscode.commands.executeCommand<Outcome>('izzy.newColor', { color: { name, light }, project, direct: true });

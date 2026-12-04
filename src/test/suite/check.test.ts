@@ -3,7 +3,6 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { F, has } from '../../capabilities';
 import { answer, extension, file, reset, shownMessage, shownText, wait } from './helpers';
 
 const CSS = 'wwwroot/check-test.css';
@@ -24,7 +23,6 @@ suite('Renamed IzzyBlazor names', () => {
   teardown(() => reset());
 
   test('uses show as warnings, and a renamed one is changed by its quick fix', async function () {
-    if (!has(F.check)) { this.skip(); }
     fs.writeFileSync(file(CSS), '.x {\r\n  font-family: var(--ib-font-sans);\r\n  font: var(--ib-font-serif);\r\n}\r\n');
     const uri = vscode.Uri.file(file(CSS));
     answer();

@@ -1,10 +1,10 @@
 // The Appearance page's Colors tab: the app's own colors as a table to change, add to, rename and remove, and
 // IzzyBlazor's colors under it as the theme draws them. Styles, markup and script for the page in theme.ts, which
-// sends `colors` ({ own, groups, canEdit }) and `colorDone` after each change, and measures the library's colors in
+// sends `colors` ({ own, groups }) and `colorDone` after each change, and measures the library's colors in
 // the sample's frames. Every change is izzy's, written at once with Undo (Israel, Nov 29: a review per color was too
 // slow): adding a row, closing a picker, finishing a hex value or a new name. Remove asks first. No vscode here.
 
-/** The library's color groups shown, in order, from `describe tokens`. The rest (charts, code, components) aren't. */
+/** The library's color groups shown, in order, from `list tokens`. The rest (charts, code, components) aren't. */
 export const COLOR_GROUPS = ['Brand', 'Status', 'Page and surfaces', 'Text and lines', 'Made from other colors'];
 
 export const COLORS_CSS = String.raw`
@@ -75,9 +75,9 @@ export const COLORS_JS = String.raw`
   const rgbOf = (h) => { const f = full(h); return f ? [1, 3, 5].map((i) => parseInt(f.slice(i, i + 2), 16)) : null; };
   const member = (n) => n.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
   const fresh = () => ({ name: '', light: '#0e7490', dark: '' });
-  // A color: its picker and its hex. An empty dark one is "Same as light" (izzy then uses the light color).
+  // A color: its picker and its hex. An empty dark one is izzy's to work out from the light one (the same unless it doesn't show on the dark surface).
   const pick = (key, scheme, value, swatch) => '<span class="pick"><input type="color" data-ckey="' + escH(key) + '" data-cs="' + scheme + '" value="' + escH(full(swatch || value) || '#000000') + '" aria-label="' + escH(key === '+' ? 'New color' : key) + ' in ' + scheme + ' mode" title="Pick the ' + scheme + ' color">'
-    + '<vscode-textfield data-ckey="' + escH(key) + '" data-cs="' + scheme + '" value="' + escH(value || '') + '" placeholder="' + (scheme === 'dark' ? 'Same as light' : '#0e7490') + '" aria-label="' + escH(key === '+' ? 'New color' : key) + ' in ' + scheme + ' mode, as hex"></vscode-textfield></span>';
+    + '<vscode-textfield data-ckey="' + escH(key) + '" data-cs="' + scheme + '" value="' + escH(value || '') + '" placeholder="' + (scheme === 'dark' ? 'Made from light' : '#0e7490') + '" aria-label="' + escH(key === '+' ? 'New color' : key) + ' in ' + scheme + ' mode, as hex"></vscode-textfield></span>';
   // The text on a color and its contrast, in one scheme: a chip drawn as pages draw it.
   const onChip = (fill, text) => {
     const f = rgbOf(fill), t = rgbOf(text);
@@ -98,9 +98,7 @@ export const COLORS_JS = String.raw`
   const renderOwn = () => {
     const box = document.getElementById('own');
     if (!colorData) return;
-    const add = document.getElementById('addColor');
-    add.disabled = !colorData.canEdit;
-    add.title = colorData.canEdit ? 'Add a color of your own' : 'This izzy can’t change your app’s colors. Update izzy.';
+    document.getElementById('addColor').title = 'Add a color of your own';
     const own = colorData.own;
     let rows = '';
     for (const c of own) {
@@ -112,7 +110,7 @@ export const COLORS_JS = String.raw`
       const uses = c.members.length ? c.members.map((m) => '<code>' + escH(m.write) + '</code>').join('') : '<span class="muted">CSS only</span>';
       const on = c.on ? onChip(c.light, c.on.light) + onChip(c.dark, c.on.dark) : '';
       const acts = (c.members[0] ? icon('go-to-file', 'data-copen="' + escH(c.members[0].path) + '" data-line="' + c.members[0].line + '"', 'Open where ' + c.name + ' is defined') : '')
-        + (colorData.canEdit ? icon('edit', 'data-cmsg="rename" data-cname="' + escH(c.name) + '"', 'Rename ' + c.name) + icon('trash', 'data-cmsg="remove" data-cname="' + escH(c.name) + '"', 'Remove ' + c.name) : '');
+        + icon('edit', 'data-cmsg="rename" data-cname="' + escH(c.name) + '"', 'Rename ' + c.name) + icon('trash', 'data-cmsg="remove" data-cname="' + escH(c.name) + '"', 'Remove ' + c.name);
       rows += '<tr data-row="' + escH(c.name) + '"' + (isBusy ? ' class="busy"' : '') + '><td class="nm">' + nameCell + '</td><td>' + pick(c.name, 'light', c.light) + '</td><td>' + pick(c.name, 'dark', same ? '' : c.dark, c.dark) + '</td>'
         + '<td class="oncell">' + (isBusy ? '<span class="muted">Saving…</span>' : on) + '</td><td class="uses">' + uses + '</td><td class="acts">' + acts + '</td></tr>';
       if (renaming === c.name) {
@@ -130,8 +128,7 @@ export const COLORS_JS = String.raw`
         + '<span id="newNote" class="' + (err ? 'err' : 'muted') + '">' + escH(err || 'Press Enter to add it. Another row follows for the next one.') + '</span></div></td></tr>';
     }
     if (!own.length && !adding) {
-      box.innerHTML = '<div class="empty">Your app has no colors of its own yet. ' + (colorData.canEdit
-        ? 'Add one with Add Color, for something such as a promotion, a plan or a category.' : 'This izzy can’t add them: update izzy.') + '</div>';
+      box.innerHTML = '<div class="empty">Your app has no colors of its own yet. Add one with Add Color, for something such as a promotion, a plan or a category.</div>';
       return;
     }
     const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-ckey], #newName, #renameField');
@@ -282,7 +279,7 @@ export const COLORS_JS = String.raw`
       const tabs = document.getElementById('tabs');
       const i = ['theme', 'colors', 'icons'].indexOf(data.tab);
       if (tabs && i >= 0) tabs.selectedIndex = i;
-      if (data.add && colorData && colorData.canEdit && !adding) { adding = fresh(); renderOwn(); setTimeout(() => { const n = document.getElementById('newName'); if (n) n.focus(); }, 50); }
+      if (data.add && colorData && !adding) { adding = fresh(); renderOwn(); setTimeout(() => { const n = document.getElementById('newName'); if (n) n.focus(); }, 50); }
     }
   });
 `;

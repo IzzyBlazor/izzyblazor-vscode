@@ -4,7 +4,6 @@
 // (and a renamed component's closing tag too). izzy writes nothing here: the fix is the text it gives.
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { F, has } from './capabilities';
 import type { Izzy } from './cli';
 import { changed, status } from './sidebar';
 import { findProjects, ProjectInfo } from './project';
@@ -124,12 +123,11 @@ export class LibraryCheck implements vscode.Disposable, vscode.CodeActionProvide
 
   /** Checks every IzzyBlazor app in the folder (on start, and when izzy changes). */
   async checkAll() {
-    if (!has(F.check)) { return; }
     for (const p of (await findProjects()).filter((x) => x.izzyVersion)) { await this.check(p); }
   }
 
   private saved(uri: vscode.Uri) {
-    if (!has(F.check) || !WATCHED.test(uri.fsPath)) { return; }
+    if (!WATCHED.test(uri.fsPath)) { return; }
     void findProjects().then((projects) => {
       // The app the file is in: the deepest folder that holds it.
       const p = projects.filter((x) => x.izzyVersion && (uri.fsPath + path.sep).toLowerCase().startsWith((x.root.fsPath + path.sep).toLowerCase()))
@@ -140,13 +138,13 @@ export class LibraryCheck implements vscode.Disposable, vscode.CodeActionProvide
     });
   }
 
-  /** Runs izzy check for one app and shows what it found. Undefined when izzy couldn't check. */
+  /** Runs izzy upgrade --json (the uses) for one app and shows what it found. Undefined when izzy couldn't check. */
   async check(project: ProjectInfo, opts: { quiet?: boolean } = { quiet: true }): Promise<CheckResult | undefined> {
     let result: CheckResult;
     try {
-      result = await this.izzy.json<CheckResult>(['check', '--project', project.csproj.fsPath], { cwd: project.root.fsPath, quiet: opts.quiet });
+      result = await this.izzy.json<CheckResult>(['upgrade', '--project', project.csproj.fsPath], { cwd: project.root.fsPath, quiet: opts.quiet });
     } catch (e) {
-      this.izzy.log.warn(`izzy check: ${e instanceof Error ? e.message : String(e)}`);
+      this.izzy.log.warn(`izzy upgrade --json: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
     await this.show(project, result.uses ?? []);
@@ -262,11 +260,6 @@ export class LibraryCheck implements vscode.Disposable, vscode.CodeActionProvide
 
   /** Check for Changed IzzyBlazor Names (Command Palette): checks now and says what it found. */
   async run(project?: ProjectInfo) {
-    if (!has(F.check)) {
-      void vscode.window.showInformationMessage('This izzy can’t check for renamed IzzyBlazor names. Update izzy.', 'Update izzy')
-        .then((c) => { if (c) { void vscode.commands.executeCommand('izzy.installCli'); } });
-      return;
-    }
     const projects = project ? [project] : (await findProjects()).filter((p) => p.izzyVersion);
     let found = 0, fixable = 0, failed = 0;
     for (const p of projects) {

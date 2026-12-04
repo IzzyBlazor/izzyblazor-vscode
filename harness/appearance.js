@@ -45,7 +45,7 @@ const vars = `--vscode-foreground:#cccccc;--vscode-descriptionForeground:#9d9d9d
 const boot = `<style>html{${vars}} body{background:var(--vscode-editor-background);}</style>
 <script>window.acquireVsCodeApi=()=>({postMessage:(m)=>console.log('post',JSON.stringify(m)),getState:()=>({tab:1}),setState:()=>{}});</script>`;
 html = html.replace('<head>', '<head>' + boot).replace('<body>', '<body class="vscode-dark">');
-const data = { type: 'colors', own, groups, library, canEdit: true };
+const data = { type: 'colors', own, groups, library };
 let controls = '';
 if (themeFile) {
   const tt = fs.readFileSync(themeFile, 'utf8');

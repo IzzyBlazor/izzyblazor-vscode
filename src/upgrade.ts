@@ -1,7 +1,7 @@
 // Update IzzyBlazor (Pro): what moving the app to a newer release takes, before it moves (`izzy upgrade --plan
-// --json`, hand-off item 15), on a page of its own. Then the move itself in two reviews: `izzy update --to`
-// (the package versions and the app's izzy), and once that's written, `izzy upgrade --apply` (the renames izzy
-// can make). What's left for the person stays on the page and in the Problems panel (`izzy check`).
+// --json`, hand-off item 15), on a page of its own. Then the move itself, reviewed once: `izzy upgrade --apply
+// --to` (the package versions, the app's izzy and the renames izzy can make). What's left for the person stays on
+// the page and in the Problems panel (`izzy upgrade --json`'s uses, check.ts).
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -124,9 +124,8 @@ export class Upgrades implements vscode.Disposable {
     if (m.type === 'open' && m.path) { return openPlace(project, m.path, m.line, m.column); }
     if (m.type === 'again') { const plan = await this.load(project); if (plan) { this.plan = plan; this.show(); } return; }
     if (m.type === 'copy') {
-      // In a terminal izzy update builds the app itself.
-      const update = updateArgs(this.plan, project).filter((a) => a !== '--no-build');
-      await copyText([update, upgradeArgs(project)].map((a) => commandLine(a, project.root.fsPath)).join('\n'), 'the update commands');
+      // In a terminal izzy builds the app itself.
+      await copyText(commandLine(updateArgs(this.plan, project).filter((a) => a !== '--no-build'), project.root.fsPath), 'the update command');
       return;
     }
     if (m.type === 'update') { await this.updateNow(); }
@@ -141,17 +140,13 @@ export class Upgrades implements vscode.Disposable {
     if (this.panel) { const again = await this.load(project); if (again) { this.plan = again; } this.show(); }
   }
 
-  /** The move: the versions first, then the renames, which izzy can only find once the app is on the new version. */
+  /** The move: the versions and izzy's renames in one change (`upgrade --apply --to`), reviewed as one. */
   private async update(project: ProjectInfo, plan: UpgradePlan) {
-    const renames = plan.uses.some((u) => u.renamed);
-    const moved = await this.review(updateArgs(plan, project), project, `IzzyBlazor ${plan.to}`, { build: !renames, item: GATE });
+    const moved = await this.review(updateArgs(plan, project), project, `IzzyBlazor ${plan.to}`, { item: GATE });
     if (moved !== 'applied') { return; }
     // The app's own izzy may have moved too: ask it again, and show the app's new version.
     await vscode.commands.executeCommand('izzy.refresh');
     await vscode.commands.executeCommand('izzy.refreshApp');
-    if (renames) {
-      await this.review(upgradeArgs(project), project, 'IzzyBlazor’s renames', { item: GATE });
-    }
     // What's left for the person: as warnings where it's used.
     await vscode.commands.executeCommand('izzy.check.run', { project });
     const left = plan.uses.filter((u) => !u.renamed).length;
@@ -164,11 +159,7 @@ export class Upgrades implements vscode.Disposable {
 
 function updateArgs(plan: UpgradePlan, project: ProjectInfo): string[] {
   // The review offers the build afterwards, so izzy doesn't build.
-  return ['update', '--to', plan.to, '--no-build', '--project', project.csproj.fsPath];
-}
-
-function upgradeArgs(project: ProjectInfo): string[] {
-  return ['upgrade', '--apply', '--project', project.csproj.fsPath];
+  return ['upgrade', '--apply', '--to', plan.to, '--no-build', '--project', project.csproj.fsPath];
 }
 
 /** A plan's path, found from the app's folder up (izzy's are relative to the solution's folder). */
@@ -282,7 +273,7 @@ ${moving ? `<div class="muted">${esc(project.name)}: ${esc(plan.from)} → ${esc
   <vscode-button secondary data-msg="again" icon="refresh" ${busy ? 'disabled' : ''}>Check Again</vscode-button>
   ${moving ? '<vscode-button secondary data-msg="copy" icon="copy">Copy Commands</vscode-button>' : ''}
 </div>
-${moving ? `<div class="note">You review each change before it’s written: first the new versions, then ${renamed.length ? 'the names izzy changes. Then the build.' : 'the build.'}</div>` : ''}
+${moving ? `<div class="note">You review the change before it’s written: the new versions${renamed.length ? ' and the names izzy changes' : ''}, all at once. Then the build.</div>` : ''}
 ${section('Needs you', needs, 'izzy doesn’t change these. Fix them so the app builds on the new version.')}
 ${section('Names to change', [...renamed.map(use), ...yours.map(use)].join(''), renamed.length ? 'izzy changes the renamed ones for you after the update. The rest show in the Problems panel.' : 'These show in the Problems panel after the update.')}
 ${section(moving ? 'What moves' : 'Versions', packages)}

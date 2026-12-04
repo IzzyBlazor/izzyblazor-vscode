@@ -16,7 +16,7 @@ Every change is shown before it's made, and can be undone.
 ## Requirements
 
 - **.NET 10 SDK** or later.
-- **The `izzy` tool, 0.1.0-alpha.31 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
+- **The `izzy` tool, 0.1.0-alpha.33 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
 
   ```
   dotnet tool install -g IzzyBlazor.Cli --prerelease
@@ -72,6 +72,8 @@ Insert components and blocks into the `.razor` page you're editing, at the curso
 
 If the cursor is inside another tag's attributes, the new tag goes just after that tag.
 
+A block's form starts with **Page** and **Line**, filled in from the cursor. Change either to put it somewhere else; leave Line empty and izzy puts the block after the page's title.
+
 Make new files from **Project › Add**, or right-click a folder › **IzzyBlazor**:
 
 - **New Page…** makes a page with a route, render mode, layout and a link in the navigation. Leave the route empty for one made from the name. WebAssembly and Auto pages go in the app's .Client project.
@@ -83,7 +85,7 @@ Right-click a folder in the Explorer to put the new page or component there.
 Folders and files in these forms have a **Browse…** button, so you never have to type a path.
 
 Each form lists the files it will create and change as you fill it in. When it only creates files, **Create** makes them and opens the new one, with **Undo** in the notification. When it changes files you already have, **Review Changes** opens each changed file as a diff, with **Apply** and **Discard** on it. Apply writes exactly what you reviewed; if a file changed in the meantime, nothing is written and the changes show again. Dismissed the Undo message? **Undo Last Change** stays in the Project view until your next change.
-- **Add to App…** and **Block as a Page…** add a block or page as its own file.
+- **Add to App…** puts a block into one of your pages, as markup you can change, or adds a page as its own file.
 
 When an item has settings, a form asks for them first: Quick Pick steps for a few, a settings page for more (the `izzyblazor.formStyle` setting picks). After a change, the extension can build the app so problems show right away.
 
@@ -101,7 +103,7 @@ Double-click a component's name to open the **Properties** view beside your code
 - **Colors.** Options that take a color (a button's **Accent**, a text's **Color**) list IzzyBlazor's colors, then your app's own under **Your app**, such as one added with `izzy add token`. With one of your own picked, the icon beside the option's name opens where it's defined.
 - **Reset.** Choose **Default**, clear the field, or use **Reset** beside the option's name or in the description at the bottom.
 - **Descriptions.** Point to an option to see its description, type and default.
-- **Breadcrumbs** show where the component sits (Container › Column › DataGrid). Click one to show its options.
+- **Breadcrumbs** show the components it sits in (Container › Column), on one line. Click one to show its options, or … to see the outermost ones.
 - **Lock** in the title bar keeps the view on one component while you look at other markup.
 
 Each change is written into the open editor, so Undo works.
@@ -136,9 +138,12 @@ Each change is made in the editor, so Undo works.
 
 - **Sizes.** Phone (390 × 844), Tablet (768 × 1024) and Desktop, with **Rotate** for landscape. The page renders at the device's real size, so your breakpoints apply.
 - **Reloads.** When you save, the page reloads as soon as the change is applied, keeping its scroll position. After a restart, it reloads once the app is back.
-- **Follow editor** keeps the preview on the page you're editing. The address follows links you click in it.
-- **Forms and sign-in work.** The preview shows the app inside VS Code, which browsers treat like an embedded site, so it adjusts the app's cookies (antiforgery, sign-in) to be sent from there. They're kept apart from your browser's own; the app itself is unchanged.
-- **Open in Browser** opens the page in your browser; **Stop** ends the app.
+- **Follow editor** keeps the preview on the page you're editing. The address follows links you click in it, and going back to that page's file keeps it.
+- **Open This Page's File** (in the toolbar) opens the `.razor` file of the page shown, wherever you've clicked to.
+- The **Pages** view lists your app's pages by their titles, arranged by address, with a lock on the ones that need sign-in, and selects the page you're on as you switch files or click through the preview. Click one to open its file beside the preview, or the preview button to show it. A page with a `{parameter}` asks for a value once.
+- **Beside, above or below.** The layout button in the preview's toolbar picks where it opens next to your code (the `izzyblazor.preview.position` setting). If you drag it somewhere else, it opens there again.
+- **Forms and sign-in work.** The preview shows the app inside VS Code, which browsers treat like an embedded site, so it adjusts the app's cookies (antiforgery, sign-in) to be sent from there. They're kept apart from your browser's own. Links the app writes with its whole address, such as one that opens a dialog, stay in the preview. The app itself is unchanged.
+- **The toolbar.** The address field holds **Reload**, the page's file (click it to open the `.razor` file) and **Follow Editor**, lit while on. Then the size (Phone, Tablet, Desktop, and **Rotate** for the first two), **Open in Browser**, where the preview opens, the app's output, and **Live** with **Stop**, the red square, which ends the app. In a narrow panel the file and the tools are in the ⋯ menu.
 
 Changes reach the app when the file is saved. Turn on `izzyblazor.inspector.saveAfterChange` to see changes made in Properties right away.
 
@@ -148,7 +153,7 @@ Changes reach the app when the file is saved. Turn on `izzyblazor.inspector.save
 
 **Appearance** (in the Project view, or right-click › IzzyBlazor) is one page for how your app looks, with three tabs.
 
-**Colors.** Your app's own colors, beside IzzyBlazor's: for things its colors don't cover, such as a promotion, a plan or a category. Each row has the color in light and dark mode (pick it, or type a hex color), the text on it with its contrast, and how pages use it: `Accent.Promo` or `Color.Promo` in a component's options, `var(--ib-color-promo)` in CSS. Changes are saved as you make them, and **Undo** (beside what was done, or Undo Last Change) takes them back: close a color's picker or finish typing its hex, and it's written. **Add Color** opens a row for a new color; press Enter to add it, and another row follows for the next one. Leave the dark color empty to use the light one in dark mode too. **Rename** in place (pages that use it are changed too); **Remove** asks first, and a color your app still uses isn't removed: you're told where it's used. They're also beside an own color's name in the Properties view, and on the light bulb (Ctrl+., Cmd+. on Mac) where `AppTokens.cs` or `theme.css` defines one. Under your colors, IzzyBlazor's, by group, as your theme draws them in light and dark.
+**Colors.** Your app's own colors, beside IzzyBlazor's: for things its colors don't cover, such as a promotion, a plan or a category. Each row has the color in light and dark mode (pick it, or type a hex color), the text on it with its contrast, and how pages use it: `Accent.Promo` or `Color.Promo` in a component's options, `var(--ib-color-promo)` in CSS. Changes are saved as you make them, and **Undo** (beside what was done, or Undo Last Change) takes them back: close a color's picker or finish typing its hex, and it's written. **Add Color** opens a row for a new color; press Enter to add it, and another row follows for the next one. Leave the dark color empty and izzy works it out from the light one: the same color, unless it wouldn't show on the dark background. **Rename** in place (pages that use it are changed too); **Remove** asks first, and a color your app still uses isn't removed: you're told where it's used. They're also beside an own color's name in the Properties view, and on the light bulb (Ctrl+., Cmd+. on Mac) where `AppTokens.cs` or `theme.css` defines one. Under your colors, IzzyBlazor's, by group, as your theme draws them in light and dark.
 
 **Icons.** The icon set your pages and IzzyBlazor's components draw from: Lucide, the only one today.
 
@@ -188,7 +193,7 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 
 - **Preview with Hot Reload**, which says when the app is running and has a stop button beside it.
 - **Appearance:** theme, colors and icons.
-- **Add:** new page, new component, page for a model, block as a page.
+- **Add:** new page, new component, pages for a model.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
 - **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, Check Setup, and **Generated**: what izzy made in your app, each with a page showing the version and settings it was made with. Closed, it says **Update available** when something is behind.
 
@@ -231,6 +236,7 @@ Reserving the founding price gives you Pro free while Pro is in preview. See [iz
 | `izzyblazor.inspector.open` | When Properties opens by itself: on a `doubleClick` (default), any `click`, or `manual`. |
 | `izzyblazor.theme.startApp` | On the Appearance page's **Your app** view, start the app if it isn't running. On by default. |
 | `izzyblazor.theme.saveAfterChange` | Save `App.razor` after each change on the Appearance page's Theme tab, so the running app picks it up. On by default. |
+| `izzyblazor.preview.position` | Where the preview opens: beside (the default), above or below the page you're editing. |
 | `izzyblazor.inspector.saveAfterChange` | Save the page after each change in Properties, so the preview shows it right away. Off by default. |
 | `izzyblazor.itemPages.reuseTab` | Show catalog and component pages in one reused tab. On by default. |
 | `izzyblazor.formStyle` | How settings are asked for: `auto`, `quickPick` or `panel`. |
@@ -254,6 +260,7 @@ If something doesn't work, run **Check Setup** (Project › Check, or Help and F
 
 - [Documentation](https://izzyblazor.com/docs)
 - [Release notes](https://github.com/IzzyBlazor/izzyblazor/releases)
-- [Report a bug](https://github.com/IzzyBlazor/izzyblazor/issues)
+- [Report a bug in the extension](https://github.com/IzzyBlazor/izzyblazor-vscode/issues/new/choose) (or **IzzyBlazor: Report a Bug**, which fills in your versions)
+- [Report a bug in a component, izzy or a template](https://github.com/IzzyBlazor/izzyblazor/issues/new/choose)
 - [Discussions](https://github.com/IzzyBlazor/izzyblazor/discussions)
 - [Suggest a feature](https://github.com/IzzyBlazor/izzyblazor/discussions/new?category=ideas)

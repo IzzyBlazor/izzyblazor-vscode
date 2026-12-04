@@ -3,7 +3,6 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { F, has } from '../../capabilities';
 import { answer, extension, file, izzyRuns, reset, shownMessage, shownText } from './helpers';
 
 const HOME = 'Components/Pages/Home.razor';
@@ -17,7 +16,6 @@ suite('Accessibility audit and sign-in', () => {
 
   test('a page behind sign-in says so, and is checked as the sample user', async function () {
     this.timeout(600_000);
-    if (!has(F.signIn)) { this.skip(); }
     answer([NEEDS_SIGN_IN, 'Sign In as the Sample User']);
     await vscode.commands.executeCommand('izzy.auditPage', vscode.Uri.file(file(HOME)));
 

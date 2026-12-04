@@ -1,5 +1,5 @@
 // The app's own colors as the Appearance page's Colors tab lists them, read from the app's files: the CSS variables
-// `izzy add token` writes in wwwroot/theme.css (`--ib-color-promo: light-dark(#c2410c, #fb923c)` and its
+// `izzy color add` writes in wwwroot/theme.css (`--ib-color-promo: light-dark(#c2410c, #fb923c)` and its
 // `--ib-color-on-promo`), and the Accent and Color members its C# declares (`Accent.Token("promo")`).
 // Reading only: every change goes through izzy. TODO(cli): hand-off 31 (`izzy list tokens --json`) replaces this.
 // No vscode here, so it can be checked on its own.

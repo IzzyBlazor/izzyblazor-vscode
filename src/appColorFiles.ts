@@ -1,4 +1,4 @@
-// The app's own colors from its files, for the Appearance page's Colors tab: wwwroot/theme.css, where izzy add token
+// The app's own colors from its files, for the Appearance page's Colors tab: wwwroot/theme.css, where izzy color add
 // writes them, and the Accent and Color members in its C#. Reading only. TODO(cli): hand-off 31 replaces this.
 import * as path from 'path';
 import * as vscode from 'vscode';

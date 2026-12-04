@@ -1,7 +1,7 @@
 // Three sidebar sections beside the catalog: Get started (a checklist until it's done), Your app (the
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
+import { release } from 'node:os';
 import * as vscode from 'vscode';
-import { F, has } from './capabilities';
 import { isOlder, ListItem } from './cli';
 import { splitParameter } from './form';
 import { findProjects, ProjectInfo } from './project';
@@ -21,7 +21,7 @@ export const status = {
   runningUrl: undefined as string | undefined,
   /** The last change Undo Last Change would take back ("Note pages"), if any. */
   undo: undefined as string | undefined,
-  /** Uses of renamed or removed IzzyBlazor names izzy check found (undefined until it has looked). */
+  /** Uses of renamed or removed IzzyBlazor names izzy upgrade --json found (undefined until it has looked). */
   renames: undefined as number | undefined,
 };
 
@@ -140,7 +140,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
   private readonly emitter = new vscode.EventEmitter<AppNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   private projects: Promise<ProjectInfo[]> | undefined;
-
   /** `catalog` is izzy's list, for the names of generated items. */
   constructor(private readonly catalog: () => Promise<ListItem[]> = async () => []) {
     sidebarChanged(() => this.refresh());
@@ -197,7 +196,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         act('New Page\u2026', 'file-add', 'izzy.newPage', [arg], undefined, 'A .razor page with a route, render mode and layout, optionally added to the app\u2019s navigation.'),
         act('New Component\u2026', 'symbol-class', 'izzy.newComponent', [arg], undefined, 'A .razor component without a route.'),
         act('Pages for a Model\u2026', 'table', 'izzy.addCrud', [], undefined, 'Pages that list and edit a model class\u2019s records.'),
-        act('Block as a Page\u2026', 'layout', 'izzy.addBlockAsPage', [arg], undefined, 'A block from the catalog, as its own page.'),
       ];
       case 'Check': return [
         act('Check Accessibility\u2026', 'eye', 'izzy.audit', [arg], undefined, 'Check a page, or the whole app with Pro, for accessibility problems.'),
@@ -206,8 +204,8 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       case 'Maintain': {
         const items = await readItems(project);
         return [
-          ...(has(F.upgradePlan) ? [act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : 'Pro',
-            'What moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, files that need you (global.json, Docker, CI) and the names to change. Then the update, reviewed before it’s written.')] : []),
+          act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : 'Pro',
+            'What moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, files that need you (global.json, Docker, CI) and the names to change. Then the update, reviewed before it’s written.'),
           act('Update izzy CLI', 'cloud-download', 'izzy.installCli', [], status.cli === 'outdated' ? `${status.cliVersion ?? ''} \u00b7 too old for this extension`.trim() : status.cliVersion,
             'Updates the izzy tool to its newest version: this app\u2019s own when it pins one in .config/dotnet-tools.json, else the global one.'),
           // The app's package behind izzy: move it to izzy's version (they ship together).
@@ -337,7 +335,11 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
 // ---------------------------------------------------------------- Generated (.izzy/items.json)
 
 /** One item izzy recorded in .izzy/items.json: which catalog item, at which version, with which settings. */
-export interface GeneratedItem { id: string; version?: string; settings: Record<string, unknown> }
+export interface GeneratedItem {
+  id: string; version?: string; settings: Record<string, unknown>;
+  /** From alpha.32 (not on a whole app's entry, nor older ones): what izzy created, main .razor first, and what it edited. */
+  files?: string[]; changed?: string[];
+}
 
 const KIND_ICON: Record<string, string> = { kit: 'package', starter: 'rocket', block: 'layout', page: 'file', component: 'symbol-class' };
 const KIND_WORD: Record<string, string> = { kit: 'App kit', starter: 'Starter', block: 'Block', page: 'Page', component: 'Component' };
@@ -352,6 +354,7 @@ export async function readItems(project: ProjectInfo): Promise<GeneratedItem[]> 
       id: o.id as string,
       version: typeof o.version === 'string' ? o.version : undefined,
       settings: o.settings && typeof o.settings === 'object' ? o.settings as Record<string, unknown> : {},
+      files: paths(o.files), changed: paths(o.changed),
     }));
   } catch {
     return [];
@@ -387,11 +390,21 @@ export function generatedRow(item: GeneratedItem, catalog?: ListItem): { label: 
   return { label, what, description: what ?? '', settings };
 }
 
+const paths = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
+
 /**
- * The item's main file, until izzy records each item's files (hand-off item 30): for an item with a Name, the one
- * <Name>.razor in the app. Anything else, or a name found more than once, has none.
+ * The item's main file. From the files izzy records: the first .razor it made (a page, a component), else the first
+ * .razor it edited (the page a block went on), else the first file it made. An older entry without files: for an
+ * item with a Name, the one <Name>.razor in the app; anything else, or a name found more than once, has none.
  */
 async function mainFile(project: ProjectInfo, item: GeneratedItem): Promise<vscode.Uri | undefined> {
+  if (item.files) {
+    const razor = (l?: string[]) => l?.find((f) => /\.razor$/i.test(f));
+    const rel = razor(item.files) ?? razor(item.changed) ?? item.files[0];
+    if (!rel) { return undefined; }
+    const uri = vscode.Uri.joinPath(project.root, ...rel.split(/[\\/]/));
+    try { await vscode.workspace.fs.stat(uri); return uri; } catch { return undefined; }
+  }
   const name = item.settings.Name;
   if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { return undefined; }
   const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, `**/${name}.razor`), '**/{bin,obj,node_modules,.git}/**', 2);
@@ -424,7 +437,7 @@ export const LINKS = {
   docs: 'https://izzyblazor.com/docs',
   extensionDocs: 'https://izzyblazor.com/docs/tools/vs-code',
   whatsNew: 'https://github.com/IzzyBlazor/izzyblazor/releases',
-  issues: 'https://github.com/IzzyBlazor/izzyblazor/issues/new',
+  issues: 'https://github.com/IzzyBlazor/izzyblazor-vscode/issues/new',
   discussions: 'https://github.com/IzzyBlazor/izzyblazor/discussions',
   suggestFeature: 'https://github.com/IzzyBlazor/izzyblazor/discussions/new?category=ideas',
   previewFeedback: 'https://github.com/IzzyBlazor/izzyblazor/discussions/categories/pro-preview-feedback',
@@ -453,17 +466,38 @@ export class HelpProvider implements vscode.TreeDataProvider<HelpItem> {
   }
 }
 
-/** Opens a new issue with the versions filled in, so a report says what it ran on. */
+/** GitHub's longest address is about 8 KB; the setup check is cut to stay under it. */
+const MAX_URL = 7500;
+
+/**
+ * Opens the extension repository's bug form (`.github/ISSUE_TEMPLATE/1-extension.yml`) with the versions and the
+ * setup check filled in, so a report says what it ran on. A form takes its fields by id; the repository has no blank
+ * issues, and the form sets the labels.
+ */
+export function reportBugUrl(extensionVersion: string, setup?: string): string {
+  // A text box, not a list: GitHub fills only a form's text boxes from the address.
+  const name = process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux';
+  const os = `${name} ${release()} ${process.arch}`;
+  const fields: [string, string][] = [
+    ['template', '1-extension.yml'],
+    ['extension', extensionVersion],
+    ['izzy', status.cliVersion ?? 'not found'],
+    ['vscode', vscode.version],
+    ['os', os],
+  ];
+  const query = (more: [string, string][]) => [...fields, ...more].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  let url = `${LINKS.issues}?${query([])}`;
+  if (setup) {
+    // Whole lines from the top while they fit, then a line saying the rest was left out.
+    const lines = [...setup.split('\n'), `(${process.platform} ${process.arch})`];
+    const fits = (t: string) => `${url}&setup=${encodeURIComponent(t)}`.length <= MAX_URL;
+    let n = lines.length;
+    while (n > 0 && !fits(lines.slice(0, n).join('\n') + (n < lines.length ? '\n…' : ''))) { n--; }
+    if (n > 0) { url += `&setup=${encodeURIComponent(lines.slice(0, n).join('\n') + (n < lines.length ? '\n…' : ''))}`; }
+  }
+  return url;
+}
+
 export function reportBug(extensionVersion: string, setup?: string) {
-  const body = [
-    '**What happened**', '', '', '**What you expected**', '', '', '**Steps**', '1. ', '',
-    '---',
-    `- Extension: ${extensionVersion}`,
-    `- izzy: ${status.cliVersion ?? 'not found'}`,
-    `- VS Code: ${vscode.version}`,
-    `- OS: ${process.platform} ${process.arch}`,
-    ...(setup ? ['', '<details><summary>Setup check</summary>', '', '```', setup, '```', '</details>'] : []),
-  ].join('\n');
-  const url = `${LINKS.issues}?labels=${encodeURIComponent('vscode')}&body=${encodeURIComponent(body)}`;
-  void vscode.env.openExternal(vscode.Uri.parse(url));
+  void vscode.env.openExternal(vscode.Uri.parse(reportBugUrl(extensionVersion, setup)));
 }

@@ -1,12 +1,11 @@
-// The app's own colors: New Color… (`izzy add token`, hand-off item 11). izzy writes the CSS variables and the
+// The app's own colors: New Color… (`izzy color add`, hand-off item 11). izzy writes the CSS variables and the
 // Accent and Color members; the Appearance page's Colors tab asks for the name and colors, then reviews izzy's changes like any other.
 // Rename and Remove (`izzy rename|remove token`) start where a color already shows: the Properties view, and the
 // light bulb on its member in the app's C# or its variable in its CSS.
-// TODO(cli): hand-off 33 (`describe token` for the form, the dark color worked out); 31 (`list tokens`) for the
-// Theme page's Your colors, Rename and Remove from a list; 34 (remove's refusal as JSON, `var()` in .razor).
+// TODO: hand-off 31 (`list tokens`, in alpha.32) for the Theme page's Your colors, Rename and Remove from a list.
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { F, has } from './capabilities';
+import { CliError, Exit, jsonIn } from './cli';
 
 export interface NewColor { name: string; light: string; dark?: string; }
 
@@ -29,9 +28,9 @@ export function hexError(value: string, optional: boolean): string | undefined {
   return HEX.test(v) ? undefined : 'Type a hex color, such as #c2410c.';
 }
 
-/** `izzy add token` for a new color. */
+/** `izzy color add` for a new color. */
 export function newColorArgs(c: NewColor, csproj: string): string[] {
-  return ['add', 'token', c.name.trim(), '--light', c.light.trim(), ...(c.dark?.trim() ? ['--dark', c.dark.trim()] : []), '--project', csproj];
+  return ['color', 'add', c.name.trim(), '--light', c.light.trim(), ...(c.dark?.trim() ? ['--dark', c.dark.trim()] : []), '--project', csproj];
 }
 
 /** Whether a command's argument already says which color to make (the Colors tab, and the tests). */
@@ -40,14 +39,14 @@ export function isNewColor(arg: unknown): arg is { color: NewColor } {
   return !!c && typeof c.name === 'string' && typeof c.light === 'string';
 }
 
-/** `izzy rename token`. */
+/** `izzy color rename`. */
 export function renameColorArgs(name: string, to: string, csproj: string): string[] {
-  return ['rename', 'token', name, to.trim(), '--project', csproj];
+  return ['color', 'rename', name, to.trim(), '--project', csproj];
 }
 
-/** `izzy remove token`. */
+/** `izzy color remove`. */
 export function removeColorArgs(name: string, csproj: string): string[] {
-  return ['remove', 'token', name, '--project', csproj];
+  return ['color', 'remove', name, '--project', csproj];
 }
 
 /** Asks for a color's new name. Undefined when the person cancels. */
@@ -60,13 +59,14 @@ export async function askColorRename(name: string, library: Set<string>): Promis
   return to?.trim() || undefined;
 }
 
-/**
- * Where izzy's refusal to remove a color says the app uses it: "The app still uses promo, so nothing was removed:
- * Components/Pages/A.razor:2, wwwroot/a.css:1. Change those first, …". Stopgap until hand-off 34 (the uses as JSON).
- */
-export function usesInRefusal(message: string): { path: string; line: number }[] | undefined {
-  if (!/still uses/i.test(message)) { return undefined; }
-  return [...message.matchAll(/([^\s,:]+\.[A-Za-z]+):(\d+)/g)].map((m) => ({ path: m[1], line: Number(m[2]) }));
+/** A place `color remove` says the app still uses the color: 1-based line and column, and the text there. */
+export interface ColorUse { path: string; line: number; column?: number; text?: string; }
+
+/** Where the app still uses a color izzy refused to remove (exit 7, its `--json` on stdout); else undefined. */
+export function refusalUses(e: unknown): ColorUse[] | undefined {
+  if (!(e instanceof CliError) || e.code !== Exit.InUse) { return undefined; }
+  const found = jsonIn(e.stdout)?.value as { uses?: ColorUse[] } | undefined;
+  return (found?.uses ?? []).filter((u) => typeof u?.path === 'string' && typeof u.line === 'number');
 }
 
 /**
@@ -89,7 +89,7 @@ export class ColorActions implements vscode.CodeActionProvider {
   constructor(private readonly library: (uri: vscode.Uri) => Promise<Set<string> | undefined>) {}
 
   async provideCodeActions(doc: vscode.TextDocument, range: vscode.Range): Promise<vscode.CodeAction[]> {
-    if (!has(F.tokenEdit) || /[\\/](bin|obj|node_modules)[\\/]|[\\/]wwwroot[\\/]lib[\\/]/i.test(doc.uri.fsPath)) { return []; }
+    if (/[\\/](bin|obj|node_modules)[\\/]|[\\/]wwwroot[\\/]lib[\\/]/i.test(doc.uri.fsPath)) { return []; }
     const css = /\.(css|scss|less)$/i.test(doc.uri.fsPath);
     const line = doc.lineAt(range.start.line).text;
     if (!(css ? line.includes('--ib-color-') : line.includes('Token'))) { return []; }
@@ -108,7 +108,7 @@ export class ColorActions implements vscode.CodeActionProvider {
 }
 
 /** Opens a use izzy named, relative to the app folder. */
-export async function openUse(root: string, use: { path: string; line: number }) {
-  const at = new vscode.Position(Math.max(0, use.line - 1), 0);
+export async function openUse(root: string, use: ColorUse) {
+  const at = new vscode.Position(Math.max(0, use.line - 1), Math.max(0, (use.column ?? 1) - 1));
   await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, use.path)), { selection: new vscode.Range(at, at), preview: true });
 }

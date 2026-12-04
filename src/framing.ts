@@ -189,7 +189,8 @@ export function startRelay(target: string, log: (line: string) => void = () => u
         // (SameSite=None, Secure, and Partitioned so they stay apart from the person's own browsing).
         const cookies = out['set-cookie'];
         if (cookies) { out['set-cookie'] = (Array.isArray(cookies) ? cookies : [String(cookies)]).map(framableCookie); }
-        const html = /^text\/html/i.test(String(out['content-type'] ?? '')) && !out['content-encoding'] && req.method === 'GET';
+        // Pages (a GET, or a form post that answers with one) get the page script and the relay's address.
+        const html = /^text\/html/i.test(String(out['content-type'] ?? '')) && !out['content-encoding'] && req.method !== 'HEAD';
         if (!html) {
           res.writeHead(up.statusCode ?? 502, up.statusMessage, out);
           up.pipe(res);
@@ -198,7 +199,10 @@ export function startRelay(target: string, log: (line: string) => void = () => u
         const chunks: Buffer[] = [];
         up.on('data', (c: Buffer) => chunks.push(c));
         up.on('end', () => {
-          const body = addPageScript(Buffer.concat(chunks).toString('utf8'));
+          // A page rendered on the server builds whole addresses from the request's host, which is the app's own
+          // (NavigationManager: SuperCRM's ?dialog= links). Following one would leave the relay, and with it the
+          // sign-in and the frame-blocking headers taken off: the frame went blank. Point them at the relay.
+          const body = addPageScript(Buffer.concat(chunks).toString('utf8').split(to.origin).join(self));
           delete out['content-length'];
           delete out['transfer-encoding'];
           out['content-length'] = String(Buffer.byteLength(body));

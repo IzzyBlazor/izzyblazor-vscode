@@ -43,8 +43,11 @@ suite('Generated items', () => {
   test('lists what izzy made, with catalog names and without internal settings', async () => {
     const { list, rows } = await generated();
     assert.strictEqual(list.description, '2 items');
+    // The catalog calls the kit "CRM" from izzy alpha.32 ("Izzy CRM" before).
+    const kit = label(rows[0].tree);
+    assert.match(String(kit), /^(Izzy )?CRM$/);
     assert.deepStrictEqual(rows.map((r) => [label(r.tree), r.tree.description]), [
-      ['Izzy CRM', 'App kit'],
+      [kit, 'App kit'],
       ['RuleItem', 'Component'],
     ]);
 
@@ -58,7 +61,7 @@ suite('Generated items', () => {
 
     // Every row opens its page. The kit's offers its project file and documentation, not the catalog's Create App.
     const crmPage = await open(rows[0]);
-    assert.strictEqual(crmPage.title, 'Izzy CRM');
+    assert.strictEqual(crmPage.title, kit);
     assert.match(crmPage.html, /App kit<span class="sep">·<\/span>IzzyBlazor 0\.1\.0-alpha\.30<span class="sep">·<\/span><button class="link" data-cmd="open"[^>]*>[^<]*SuperCRM\.csproj/);
     assert.match(crmPage.html, /Open Project File/);
     assert.match(crmPage.html, /SuperCRM\.csproj/);
@@ -104,5 +107,18 @@ suite('Generated items', () => {
     const none = await generated();
     assert.strictEqual(none.list.description, 'Nothing yet');
     assert.deepStrictEqual(none.rows, []);
+  });
+
+  test('an entry with the files izzy made opens its file: a page its own, a block the page it went on', async () => {
+    // izzy alpha.32 records `files` (main .razor first) and `changed`; the name isn't how the file is found any more.
+    fs.writeFileSync(file('.izzy/items.json'), JSON.stringify({ items: [
+      { id: 'page', version: '0.1.0-alpha.32', key: '1a2b3c4d', settings: { Name: 'Elsewhere' }, files: ['Components/Pages/Deals/Index.razor'], changed: ['Components/Layout/NavMenu.razor'] },
+      { id: 'hero', version: '0.1.0-alpha.32', key: '5e6f7a8b', settings: {}, files: ['wwwroot/images/hero.svg'], changed: ['Components/Pages/Home.razor'] },
+      { id: 'page', version: '0.1.0-alpha.32', key: '9c0d1e2f', settings: { Name: 'Gone' }, files: ['Components/Pages/Gone.razor'] },
+    ] }, null, 2));
+    const { rows } = await generated();
+    assert.match((await open(rows[0])).html, /data-cmd="open"[^>]*>[^<]*Components\/Pages\/Deals\/Index\.razor/);
+    assert.match((await open(rows[1])).html, /data-cmd="open"[^>]*>[^<]*Components\/Pages\/Home\.razor/);
+    assert.ok(!(await open(rows[2])).html.includes('data-cmd="open"'), 'A recorded file that isn’t there has nothing to open.');
   });
 });

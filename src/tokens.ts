@@ -1,11 +1,10 @@
 // Help with the library's CSS variables in .css (also .scss, .less) and .razor files, from `izzy describe tokens
 // --json` (hand-off item 10): completion for `--ib-*`, a hover with the description and light and dark values (a
 // swatch for colors), and a warning on a name the library doesn't have (with a fix to a close one) or an internal one.
-// Names the app sets itself (`--ib-color-promo: …`, as `izzy add token` writes) are the app's own, not mistakes;
+// Names the app sets itself (`--ib-color-promo: …`, as `izzy color add` writes) are the app's own, not mistakes;
 // renamed and removed names are `izzy check`'s (check.ts), so they get no second warning here.
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { F, has } from './capabilities';
 import type { Izzy } from './cli';
 import { pickProject, ProjectInfo } from './project';
 import {
@@ -71,12 +70,12 @@ export class TokenHelp implements vscode.Disposable, vscode.CompletionItemProvid
     return new Set((ctx?.loaded.list.tokens ?? []).filter((t) => t.name.startsWith('--ib-color-')).map((t) => t.name.slice('--ib-color-'.length)));
   }
 
-  /** The library's colors by CSS variable → group (describe tokens), for the Accent and Color lists' groups. */
+  /** The library's colors by CSS variable → group (list tokens), for the Accent and Color lists' groups. */
   async colorGroups(project: ProjectInfo): Promise<Map<string, string>> {
     return new Map((await this.libraryTokens(project)).filter((t) => t.type === 'color' && t.group).map((t) => [t.name, t.group!]));
   }
 
-  /** The library's CSS variables for an app (describe tokens), or none outside an IzzyBlazor app. */
+  /** The library's CSS variables for an app (list tokens), or none outside an IzzyBlazor app. */
   async libraryTokens(project: ProjectInfo): Promise<Token[]> {
     const ctx = await this.context(project.csproj);
     return ctx?.loaded.list.tokens ?? [];
@@ -95,7 +94,7 @@ export class TokenHelp implements vscode.Disposable, vscode.CompletionItemProvid
 
   /** The app a file is in, and the library's list for it. Undefined outside an IzzyBlazor app, or without the list. */
   private async context(uri: vscode.Uri): Promise<{ project: ProjectInfo; loaded: Loaded } | undefined> {
-    if (!has(F.tokens) || inLib(uri.fsPath)) { return undefined; }
+    if (inLib(uri.fsPath)) { return undefined; }
     const project = await pickProject({ requireIzzy: true, uri, quiet: true });
     if (!project || !(uri.fsPath.toLowerCase() + path.sep).startsWith(project.root.fsPath.toLowerCase() + path.sep)) { return undefined; }
     const key = `${project.root.fsPath}|${project.izzyVersion ?? ''}`;
@@ -107,7 +106,7 @@ export class TokenHelp implements vscode.Disposable, vscode.CompletionItemProvid
 
   private async load(project: ProjectInfo): Promise<Loaded | undefined> {
     try {
-      const list = await this.izzy.json<TokenList>(['describe', 'tokens', '--project', project.csproj.fsPath], { cwd: project.root.fsPath, quiet: true });
+      const list = await this.izzy.json<TokenList>(['list', 'tokens', '--project', project.csproj.fsPath], { cwd: project.root.fsPath, quiet: true });
       const tokens = list.tokens ?? [];
       return {
         list,
@@ -116,7 +115,7 @@ export class TokenHelp implements vscode.Disposable, vscode.CompletionItemProvid
         publicNames: tokens.filter((t) => t.public).map((t) => t.name),
       };
     } catch (e) {
-      this.izzy.log.warn(`izzy describe tokens: ${e instanceof Error ? e.message : String(e)}`);
+      this.izzy.log.warn(`izzy list tokens: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
   }

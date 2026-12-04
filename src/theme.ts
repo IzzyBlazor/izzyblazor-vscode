@@ -10,7 +10,6 @@ import { readAppColors } from './appColorFiles';
 import { lastChangeLabel, undoLastChange } from './review';
 import { COLOR_GROUPS, COLORS_CSS, COLORS_HTML, COLORS_JS } from './colorsTab';
 import type { Token } from './tokenText';
-import { F, has } from './capabilities';
 import { execFile } from 'node:child_process';
 import * as http from 'node:http';
 import * as https from 'node:https';
@@ -221,7 +220,7 @@ async function findAppPage(project: ProjectInfo): Promise<vscode.Uri | undefined
   return undefined;
 }
 
-/** What the Colors tab reads: the library's CSS variables and color names (`describe tokens`, through TokenHelp). */
+/** What the Colors tab reads: the library's CSS variables and color names (`list tokens`, through TokenHelp). */
 export interface ColorSource {
   libraryTokens(project: ProjectInfo): Promise<Token[]>;
   libraryColors(project: ProjectInfo): Promise<Set<string>>;
@@ -540,7 +539,7 @@ export class ThemeEditor implements vscode.Disposable {
       name,
       colors: tokens.filter((t) => t.public && t.type === 'color' && t.group === name).map((t) => ({ name: t.name, description: t.description })),
     })).filter((g) => g.colors.length);
-    void this.panel.webview.postMessage({ type: 'colors', own, groups, library: [...library], canEdit: has(F.tokenEdit) });
+    void this.panel.webview.postMessage({ type: 'colors', own, groups, library: [...library] });
   }
 
   /** theme.css and the app's C# change (izzy wrote a color, or the person did): read the colors again. */

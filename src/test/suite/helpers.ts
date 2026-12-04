@@ -5,6 +5,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Izzy } from '../../cli';
+import type { Preview } from '../../preview';
+import type { PagesProvider } from '../../pagesView';
 import { testHooks } from '../../testHooks';
 
 export const APP = process.env.IZZY_TEST_APP!;
@@ -83,7 +85,7 @@ export const shownText = () => shown.map((s) => `  [${s.kind}] ${s.message}${s.b
 
 // ---- The extension and izzy
 
-type Api = { izzy: Izzy; appProvider: vscode.TreeDataProvider<unknown> };
+type Api = { izzy: Izzy; appProvider: vscode.TreeDataProvider<unknown>; preview: Preview; pages: PagesProvider };
 let api: Api | undefined;
 /** izzy's arguments for every run since the test began. */
 export const izzyRuns: string[][] = [];
