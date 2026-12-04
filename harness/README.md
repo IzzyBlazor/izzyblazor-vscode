@@ -10,6 +10,10 @@ Replaced by `npm test` (`src/test`), which runs the same Apply and Undo checks i
 
 `appearance.js` serves the Appearance page (Theme, Colors, Icons) with a stubbed `vscode`, VS Code's dark theme colors and sample data, at http://127.0.0.1:5123/: `node harness/appearance.js "$(pwd)" tokens.json`, where `tokens.json` is `izzy describe tokens --json` for an app. Open it in a browser and pick the Colors tab. Codicons don't show there; everything else does.
 
+## Configure page
+
+`configure.js` serves the Configure page (`media/configure`) with a stub of the host's messages, at http://127.0.0.1:5126/: `node harness/configure.js "$(pwd)" <folder>`, where the folder has `email.json`, `database.json` and `auth.json` (`izzy email|database|auth --json` for an app). Query: `?tab=email|database|auth|policies`, `&state=review|applied|checked|failed|setup`, `&light`. Elements' text fields stay dark in `&light` (the harness doesn't set their input variables). `policies.js` serves the old standalone Policies page the same way.
+
 ## Theme page (reference)
 
 `form.js` serves Project › Configure's form (`formFor` in `configure.ts`) the same way, at http://127.0.0.1:5124/: `node harness/form.js "$(pwd)" database.json`, where `database.json` is `izzy database --json` (or `izzy email --json`, with `email` in the file's name) for an app. The repo path must be absolute. Headless Chrome's `--dump-dom --virtual-time-budget=4000` shows which fields the page hides.

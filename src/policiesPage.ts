@@ -79,14 +79,14 @@ async function load(opts: { select?: string; create?: boolean }) {
   const c = current;
   if (!c) { return; }
   try {
-    c.view = await viewOf(c.project, await c.deps.read(c.project));
+    c.view = await policiesViewOf(c.project, await c.deps.read(c.project));
     post({ type: 'state', view: c.view, ...opts });
   } catch (e) {
     post({ type: 'error', text: `izzy couldn’t read the app’s sign-in: ${e instanceof Error ? e.message : String(e)}` });
   }
 }
 
-async function viewOf(project: ProjectInfo, a: AuthState): Promise<PoliciesView> {
+export async function policiesViewOf(project: ProjectInfo, a: AuthState): Promise<PoliciesView> {
   const policies = a.policies ?? [];
   const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.{razor,cs}'), '**/{bin,obj,node_modules}/**', 5000);
   const files = await Promise.all(found.map(async (u) => ({

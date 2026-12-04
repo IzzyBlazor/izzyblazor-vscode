@@ -196,6 +196,8 @@ export interface ChangeSet {
   hash?: string;
   /** Contract 2: settings izzy picked itself (a new app's ports); pass back as --<name> <value> when applying. */
   generated?: Record<string, string>;
+  /** A secret izzy puts in the project's user secrets (a password, a client secret): its key, never its value. */
+  secrets?: { key: string; action?: string } | null;
 }
 
 /**
@@ -214,6 +216,7 @@ export function changeset(raw: Partial<ChangeSet> | null | undefined): ChangeSet
     settings: r.settings ?? {},
     hash: r.hash,
     generated: r.generated ?? {},
+    secrets: r.secrets ?? null,
   };
 }
 

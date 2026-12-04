@@ -244,7 +244,8 @@ export class Preview implements vscode.Disposable {
       const where = place();
       await vscode.commands.executeCommand(where === 'above' ? 'workbench.action.newGroupBelow'
         : where === 'below' ? 'workbench.action.newGroupAbove' : 'workbench.action.newGroupLeft');
-      column = vscode.ViewColumn.Active;
+      // The new group by its own column: Active can still name the Preview's group a moment after.
+      column = vscode.window.tabGroups.all.find((g) => !g.tabs.some(isPreview))?.viewColumn ?? vscode.ViewColumn.Active;
     }
     const at = new vscode.Position(route.line, 0);
     await vscode.window.showTextDocument(route.uri, { viewColumn: column ?? vscode.ViewColumn.Beside, selection: new vscode.Range(at, at), preview: true });

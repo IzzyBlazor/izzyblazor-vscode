@@ -6,7 +6,7 @@ import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
 import { AuthState, authForm, checkText, CONFIG_IDS, CONFIG_NAMES, ConfigCheck, ConfigForm, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles, providerChoices } from './configure';
-import { showPolicies } from './policiesPage';
+import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -18,7 +18,7 @@ import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProv
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
 import { GeneratedEntry, showGenerated } from './generatedPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
-import { registerReviewCommands, reviewChanges, ReviewResult } from './review';
+import { buildApp, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
 import { Upgrades } from './upgrade';
 import { Audit, Route } from './audit';
 import { PagesProvider } from './pagesView';
@@ -48,6 +48,7 @@ export async function activate(context: vscode.ExtensionContext) {
   extContext = context;
   registerReviewCommands(context);
   initElements(context.extensionUri);
+  initConfigurePage(context.extensionUri);
   setExtensionUri(context.extensionUri);
   context.subscriptions.push(trackRazorEditors());
   const log = vscode.window.createOutputChannel('IzzyBlazor', { log: true });
@@ -313,11 +314,14 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.init', init);
   cmd('izzy.agent', agentFiles);
   // Project › Configure: email, the database and sign-in, from izzy's state and its settings; policies and roles.
-  cmd('izzy.configure', (arg?: { id?: ConfigId; project?: ProjectInfo; provider?: string }) => configure(arg?.id, arg?.project, arg?.provider));
-  cmd('izzy.policies', (arg?: { project?: ProjectInfo; select?: string; create?: boolean }) => policies(arg));
-  // With values (the tests), `policy add` reviewed at once; else the Policies page on New Policy.
+  // The rows open the Configure page on their tab; `form: true` opens the old form (Database and Sign-in's settings until
+  // they're drawn in the page, and the tests' form checks).
+  cmd('izzy.configure', (arg?: { id?: ConfigTab; project?: ProjectInfo; provider?: string; form?: boolean }) =>
+    (arg?.form && arg.id !== 'policies' ? configureForm(arg.id, arg.project, arg.provider) : configurePage(arg?.id, arg?.project)));
+  cmd('izzy.policies', (arg?: { project?: ProjectInfo }) => configurePage('policies', arg?.project));
+  // With values (the tests), `policy add` reviewed at once; else the Configure page's Policies tab.
   cmd('izzy.addPolicy', async (arg?: { project?: ProjectInfo; values?: Values }) => {
-    if (!arg?.values) { return policies({ project: arg?.project, create: true }); }
+    if (!arg?.values) { return configurePage('policies', arg?.project); }
     const project = arg.project ?? await pickProject({ requireIzzy: true });
     return project && addPolicy(project, arg.values);
   });
@@ -528,7 +532,9 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
  * error of izzy's preview the caller explains itself (true when it did).
  */
 async function dryRunAndReview(args: string[], project: ProjectInfo, label: string,
-  { item, build = true, refused, expected, direct, warnings, input }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+  { item, build = true, refused, expected, direct, warnings, input, page }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+    /** The page decides (Configure): the review in the page, the diffs beside it (`ReviewOptions.page`). */
+    page?: ReviewPage;
     /** A secret izzy reads from stdin (`--password-stdin`), sent with the preview and again with the write. */
     input?: string;
     /** Written at once, with Undo but no diffs (the Colors tab); its warnings go to `warnings`. */
@@ -537,7 +543,7 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
     let cs: ChangeSet;
     try {
       cs = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `Preparing ${label}\u2026`, cancellable: true },
+        { location: page ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification, title: `Preparing ${label}\u2026`, cancellable: !page },
         (_p, token) => izzy.dryRun(args, project.root.fsPath, token, input),
       );
     } catch (e) {
@@ -553,6 +559,7 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
       label,
       build: build && !direct,
       direct,
+      page,
       shown: formJustSubmitted(),
       rerunWithOverwrite: () => izzy.dryRun([...args, '--overwrite'], project.root.fsPath, undefined, input),
       // izzy writes the previewed changes, adds the packages and records the item.
@@ -577,7 +584,7 @@ async function addItem(item?: ListItem, at?: { file: string; line: number }) {
   item ??= await searchCatalog(catalog);
   if (!item) { return; }
   // A recipe (Email) is set up with its own commands, as Project › Configure does.
-  if (item.kind === 'recipe' && (CONFIG_IDS as string[]).includes(item.id)) { return configure(item.id as ConfigId); }
+  if (item.kind === 'recipe' && (CONFIG_IDS as string[]).includes(item.id)) { return configurePage(item.id as ConfigId); }
   izzy.log.info(`Add ${item.id}: tier ${item.tier}, signed in as ${account.state.plan}`);
   if (!(await reaches(item))) { izzy.log.info(`Add ${item.id}: stopped at the tier prompt`); return; }
   const project = await pickProject({ requireIzzy: true });
@@ -1216,8 +1223,39 @@ async function readConfig(project: ProjectInfo, id: ConfigId): Promise<ConfigSta
   return izzy.kept<ConfigState>([id, '--project', project.csproj.fsPath], project.root.fsPath);
 }
 
+/**
+ * The Configure page, on a tab: what the app has, its settings in place, the review in the page (configurePage.ts,
+ * media/configure). This side runs izzy for it and opens files and diffs.
+ */
+async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
+  project ??= await pickProject({ requireIzzy: true });
+  if (!project) { return; }
+  const host: ConfigureHost = {
+    read: readConfig,
+    args: (p, id, state, v) => {
+      const form = formFor(id as 'email' | 'database', state as EmailState | DatabaseState);
+      const secret = secretArgs(form.desc, v);
+      return { args: [...form.words, ...settingFlags(form.desc, v as Values), ...secret.args, '--project', p.csproj.fsPath], input: secret.input, hide: secret.hide };
+    },
+    change: async (p, args, label, input, page) => {
+      const result = await dryRunAndReview(args, p, label, { input, page, build: false });
+      if (result === 'applied') { izzy.forget(); changed(); }
+      return result === 'applied';
+    },
+    check: async (p, id) => {
+      try { return { check: (await izzy.json<{ check?: ConfigCheck }>([id, 'check', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath })).check }; } catch (e) { return checkFrom(e); }
+    },
+    undo: () => undoLastChange(false),
+    build: (p) => buildApp(p.root),
+    form: (p, id) => configureForm(id, p),
+    giveRoles: (p) => giveRoles({ project: p }),
+    addPolicy: (p, values, page) => addPolicy(p, values, page),
+  };
+  await showConfigure(project, host, tab ?? 'email');
+}
+
 /** Sets up or changes the app's email, database or sign-in: a form of izzy's settings, then the change reviewed. */
-async function configure(id?: ConfigId, project?: ProjectInfo, provider?: string) {
+async function configureForm(id?: ConfigId, project?: ProjectInfo, provider?: string) {
   id ??= (await vscode.window.showQuickPick(CONFIG_IDS.map((i) => ({ label: CONFIG_NAMES[i], id: i })), { title: 'Configure' }))?.id;
   if (!id) { return; }
   project ??= await pickProject({ requireIzzy: true });
@@ -1264,21 +1302,10 @@ async function pickSignIn(a: AuthState): Promise<string | undefined> {
 }
 
 /** `policy add`: the extension's form (izzy has no schema for it yet, hand-off 44), then the change reviewed. */
-async function addPolicy(project: ProjectInfo, values: Record<string, unknown>): Promise<boolean> {
-  const result = await dryRunAndReview([...policyArgs(values), '--project', project.csproj.fsPath], project, `the ${String(values.Name)} policy`);
+async function addPolicy(project: ProjectInfo, values: Record<string, unknown>, page?: ReviewPage): Promise<boolean> {
+  const result = await dryRunAndReview([...policyArgs(values), '--project', project.csproj.fsPath], project, `the ${String(values.Name)} policy`, { page, build: !page });
   if (result === 'applied') { izzy.forget(); changed(); }
   return result === 'applied';
-}
-
-/** The Policies page: the list beside the selected one's details, and New Policy (`create`). */
-async function policies(arg?: { project?: ProjectInfo; select?: string; create?: boolean }) {
-  const project = arg?.project ?? await pickProject({ requireIzzy: true });
-  if (!project) { return; }
-  await showPolicies(project, {
-    read: (p) => izzy.json<AuthState>(['auth', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }),
-    add: addPolicy,
-    signIn: (p) => void configure('auth', p),
-  }, { select: arg?.select, create: arg?.create });
 }
 
 /** Give a User Roles…'s answers, which skip its questions (the tests). */
@@ -1358,7 +1385,7 @@ async function configureCheck(id?: ConfigId, project?: ProjectInfo) {
   const { ok, text } = checkText(id, check, refusal);
   const show = ok ? vscode.window.showInformationMessage : vscode.window.showWarningMessage;
   const choice = await show(text, ...(ok ? [] : [id === 'email' ? 'Change Email…' : 'Change Database…']));
-  if (choice) { await configure(id, p); }
+  if (choice) { await configurePage(id, p); }
 }
 
 async function agentFiles() {

@@ -1,0 +1,63 @@
+// The Configure page outside VS Code, for a look in a browser:
+//   node harness/configure.js <repo> <folder with email.json, database.json, auth.json> [port]
+// The JSON files are `izzy email --json`, `izzy database --json` and `izzy auth --json` for an app. Open
+// http://127.0.0.1:5126/?tab=email (or database, auth, policies); add &state=review, &state=applied, &state=checked,
+// &state=failed or &state=setup (email set up) to see those states, &light for the light theme.
+// Codicons show; VS Code Elements load from media/vendor. Run npm run compile first.
+const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const [repo, dataDir] = process.argv.slice(2);
+const port = Number(process.argv[4] || 5126);
+const read = (f) => { const t = fs.readFileSync(path.join(dataDir, f), 'utf8'); return JSON.parse(t.slice(t.indexOf('{'))); };
+const email = read('email.json'), database = read('database.json'), auth = read('auth.json');
+const policies = {
+  app: 'SuperCRM', file: 'Security/Policies.cs', signIn: true, roles: ['Admin', 'Manager', 'Viewer'],
+  policies: (auth.policies || []).map((p) => ({ name: p.name, summary: p.summary, rule: p.roles.join(' or '), roles: p.roles, claims: p.claims, authenticated: p.authenticated, path: p.path, line: p.line,
+    pages: p.name === 'ViewRecords' ? [{ title: 'Contacts', address: '/contacts', path: 'Components/Pages/Contacts/Index.razor', line: 2 }, { title: 'Deal pipeline', address: '/deals', path: 'Components/Pages/Deals/Index.razor', line: 2 }] : [],
+    parts: [{ path: 'Components/Layout/MainLayout.razor', line: 30 }] })),
+};
+// Email set up, for &state=setup and the check states.
+const setupEmail = JSON.parse(JSON.stringify(email));
+setupEmail.provider = 'smtp';
+Object.assign(setupEmail.settings.properties.Host, { default: 'smtp.resend.com' });
+Object.assign(setupEmail.settings.properties.UserName, { default: 'resend' });
+Object.assign(setupEmail.settings.properties.From, { default: 'noreply@northstar.example' });
+Object.assign(setupEmail.settings.properties.FromName, { default: 'SuperCRM' });
+setupEmail.password = { set: true, key: 'Email:Password' };
+setupEmail.identity = { throughEmailSender: true };
+
+const vars = (light) => light
+  ? `--vscode-foreground:#3B3B3B;--vscode-descriptionForeground:#6E6E6E;--vscode-editor-background:#FFFFFF;--vscode-panel-border:#E5E5E5;--vscode-widget-border:#E5E5E5;--vscode-focusBorder:#005FB8;--vscode-button-background:#005FB8;--vscode-button-foreground:#fff;--vscode-button-secondaryBackground:#E5E5E5;--vscode-button-secondaryForeground:#3B3B3B;--vscode-input-background:#fff;--vscode-input-foreground:#3B3B3B;--vscode-input-border:#CECECE;--vscode-settings-textInputBorder:#CECECE;--vscode-list-hoverBackground:#F2F2F2;--vscode-list-activeSelectionBackground:#E8E8E8;--vscode-list-activeSelectionForeground:#000;--vscode-textLink-foreground:#005FB8;--vscode-errorForeground:#C72E0F;--vscode-editorWarning-foreground:#895503;--vscode-testing-iconPassed:#2E7D32;--vscode-badge-background:#CCCCCC;--vscode-badge-foreground:#3B3B3B;--vscode-settings-modifiedItemIndicator:#005FB8;--vscode-textBlockQuote-background:#F8F8F8;--vscode-gitDecoration-addedResourceForeground:#2E7D32;--vscode-gitDecoration-deletedResourceForeground:#C72E0F;--vscode-inputValidation-infoBackground:#E6F2FA;--vscode-inputValidation-infoBorder:#005FB8;`
+  : `--vscode-foreground:#CCCCCC;--vscode-descriptionForeground:#9D9D9D;--vscode-editor-background:#1F1F1F;--vscode-panel-border:#2B2B2B;--vscode-widget-border:#313131;--vscode-focusBorder:#0078D4;--vscode-button-background:#0078D4;--vscode-button-foreground:#fff;--vscode-button-secondaryBackground:#313131;--vscode-button-secondaryForeground:#CCCCCC;--vscode-input-background:#313131;--vscode-input-foreground:#CCCCCC;--vscode-input-border:#3C3C3C;--vscode-settings-textInputBorder:#3C3C3C;--vscode-list-hoverBackground:#2A2D2E;--vscode-list-activeSelectionBackground:#04395E;--vscode-list-activeSelectionForeground:#fff;--vscode-textLink-foreground:#4DAAFC;--vscode-errorForeground:#F85149;--vscode-editorWarning-foreground:#CCA700;--vscode-testing-iconPassed:#89D185;--vscode-badge-background:#616161;--vscode-badge-foreground:#F8F8F8;--vscode-settings-modifiedItemIndicator:#0078D4;--vscode-textBlockQuote-background:#2B2B2B;--vscode-gitDecoration-addedResourceForeground:#81B88B;--vscode-gitDecoration-deletedResourceForeground:#C74E39;--vscode-inputValidation-infoBackground:#063B49;--vscode-inputValidation-infoBorder:#007ACC;`;
+
+function page(q) {
+  const light = q.has('light');
+  const st = q.get('state') || '';
+  const tab = q.get('tab') || 'email';
+  const mail = st && st !== 'review' ? setupEmail : email;
+  const checks = st === 'checked' ? { email: { at: Date.now() - 60000, check: { ok: true } }, database: { at: Date.now() - 60000, check: { ok: true, migrations: { pending: [] } } } }
+    : st === 'failed' ? { email: { at: Date.now(), check: { ok: false, error: { kind: 'auth', message: '535 Authentication failed: the user name or password is wrong.' } } } } : {};
+  const view = { app: 'SuperCRM', email: mail, database, auth, policies, checks, errors: {} };
+  const after = st === 'review' ? `post({type:'review',tab:'${tab}',files:[{path:'appsettings.json',kind:'changed',added:9,removed:0},{path:'Program.cs',kind:'changed',added:6,removed:1},{path:'Email/EmailSender.cs',kind:'new',added:48,removed:0}],packages:[],secret:'Email:Password'});`
+    : st === 'applied' ? `post({type:'applied',tab:'${tab}',what:'Changed 2 files and created 1'});` : '';
+  const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}</style>
+<script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
+ if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}});
+ if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy email '+(${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
+<link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
+<link rel="stylesheet" href="/configure/configure.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/configure/configure.js"></script></body></html>`;
+}
+
+http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  const m = /^\/(vendor|configure)\/(.+)$/.exec(u.pathname);
+  if (m) {
+    const f = path.join(repo, 'media', m[1], path.basename(m[2]));
+    const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';
+    fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { 'content-type': type }); res.end(b); } });
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page(u.searchParams));
+}).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port + '/'));

@@ -29,6 +29,28 @@ export interface ReviewOptions {
    * the change and its own Undo). Undo Last Change still takes it back. Warnings are the caller's to show.
    */
   direct?: boolean;
+  /**
+   * The page the change was started from decides: it lists the files with Apply and Discard, and each file's diff
+   * opens in VS Code's diff editor beside it. No notification; after Apply the page says what changed (with Undo).
+   */
+  page?: ReviewPage;
+}
+
+/** A file in a page's review: made, or changed with its added and removed lines. */
+export interface ReviewFile { path: string; kind: 'new' | 'changed'; added: number; removed: number }
+
+/** What a page shows to review a change, and the diff a click on a file opens. */
+export interface PageReview { files: ReviewFile[]; packages: string[]; open: (path: string) => void;
+  /** The user-secrets key a secret goes to (Email:Password), when the change sets one. */
+  secret?: string;
+  /** izzy's warnings, as sentences: the page shows them above the files (no modal first). */
+  warnings: string[] }
+
+export interface ReviewPage {
+  /** Shows the review; resolves true on Apply, false on Discard. */
+  decide: (review: PageReview) => Promise<boolean>;
+  /** After Apply: "Changed 3 files", for the page to say with Undo. */
+  applied?: (what: string) => void;
 }
 
 // The proposed text of a changed file, shown as a diff against the file as it is.
@@ -50,7 +72,7 @@ async function closeProposed() {
 }
 
 export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise<ReviewResult> {
-  if (!cs.creates.length && !cs.inserts.length && !cs.packages.length) {
+  if (!cs.creates.length && !cs.inserts.length && !cs.packages.length && !cs.secrets) {
     void vscode.window.showInformationMessage(`${opts.label}: nothing to change. The app already has it.`);
     return 'empty';
   }
@@ -82,7 +104,7 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
     }
   }
 
-  if (cs.warnings.length && !opts.shown && !opts.direct) {
+  if (cs.warnings.length && !opts.shown && !opts.direct && !opts.page) {
     const go = await vscode.window.showWarningMessage(
       `Before you review ${opts.label}`,
       { modal: true, detail: groupWarnings(cs.warnings) },
@@ -113,9 +135,9 @@ export function registerReviewCommands(context: vscode.ExtensionContext) {
  */
 async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace: boolean): Promise<ReviewResult> {
   const changed = [...new Set(cs.inserts.map((i) => i.path))];
-  const onlyNew = !changed.length && !cs.packages.length && !replace && !!opts.shown;
+  const onlyNew = !changed.length && !cs.packages.length && !replace && !!opts.shown && !opts.page;
   if (!onlyNew && !opts.direct) {
-    const ok = await askToApply(cs, opts, changed);
+    const ok = opts.page ? await askInPage(cs, opts, changed, opts.page) : await askToApply(cs, opts, changed);
     if (!ok) { return 'cancelled'; }
   }
   // What Undo puts back: the changed files, the project files packages go into, and izzy's record of items.
@@ -144,10 +166,79 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
     try { written.set(rel, await vscode.workspace.fs.readFile(vscode.Uri.joinPath(opts.root, rel))); } catch { written.set(rel, undefined); }
   }
   const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
-  if (!opts.direct) { await openMainFile(created, opts.root); }
-  void offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct);
+  if (!opts.direct && !opts.page) { await openMainFile(created, opts.root); }
+  const what = await offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct || !!opts.page);
+  // A page says it itself, with Undo and Build the App beside it.
+  if (opts.page) { opts.page.applied?.(what); return 'applied'; }
   if ((cs.inserts.length || cs.packages.length) && opts.build !== false && !opts.direct) { await afterApply(opts.root); }
   return 'applied';
+}
+
+/** The text a changed file will have: its saved text with izzy's inserts. */
+async function proposedText(cs: ChangeSet, root: vscode.Uri, file: string): Promise<{ before: string; after: string }> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, file));
+  const before = doc.getText();
+  let after = before;
+  for (const ins of cs.inserts.filter((x) => x.path === file).sort((a, b) => b.offset - a.offset)) {
+    after = after.slice(0, ins.offset) + ins.text + after.slice(ins.offset + ins.length);
+  }
+  return { before, after };
+}
+
+/** Lines added and removed between two texts: the lines of each not matched in the other, as a diff counts them. */
+export function lineCounts(before: string, after: string): { added: number; removed: number } {
+  const a = before.split(/\r?\n/), b = after.split(/\r?\n/);
+  // Common start and end, then the longest common subsequence of the middle (small: a change's region).
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) { s++; }
+  let e = 0;
+  while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) { e++; }
+  const x = a.slice(s, a.length - e), y = b.slice(s, b.length - e);
+  if (x.length * y.length > 4_000_000) { return { added: y.length, removed: x.length }; }
+  let prev = new Array<number>(y.length + 1).fill(0);
+  for (let i = 1; i <= x.length; i++) {
+    const row = new Array<number>(y.length + 1).fill(0);
+    for (let j = 1; j <= y.length; j++) { row[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], row[j - 1]); }
+    prev = row;
+  }
+  const common = prev[y.length];
+  return { added: y.length - common, removed: x.length - common };
+}
+
+/**
+ * The page decides: it gets the files (new, and changed with their line counts) and the packages, and a file's
+ * click opens its diff beside the page. The first changed file's diff opens by itself, the page keeping the focus.
+ */
+async function askInPage(cs: ChangeSet, opts: ReviewOptions, changed: string[], page: ReviewPage): Promise<boolean> {
+  registerProposed();
+  const files: ReviewFile[] = [];
+  for (const file of changed) {
+    const { before, after } = await proposedText(cs, opts.root, file);
+    proposed.set(`/${file}`, after);
+    files.push({ path: file, kind: 'changed', ...lineCounts(before, after) });
+  }
+  for (const c of cs.creates) {
+    if (cs.conflicts.includes(c.path)) { continue; }
+    files.push({ path: c.path, kind: 'new', added: c.text !== undefined ? c.text.split(/\r?\n/).length : 0, removed: 0 });
+  }
+  const open = (file: string) => {
+    const uri = vscode.Uri.joinPath(opts.root, file);
+    if (changed.includes(file)) {
+      void vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.from({ scheme: PROPOSED, path: `/${file}` }),
+        `${path.basename(file)}: proposed change`, { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
+    } else {
+      // A new file isn't written yet: its text, read-only.
+      const c = cs.creates.find((x) => x.path === file);
+      proposed.set(`/new/${file}`, c?.text ?? '');
+      void vscode.window.showTextDocument(vscode.Uri.from({ scheme: PROPOSED, path: `/new/${file}` }), { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
+    }
+  };
+  if (changed.length) { open(changed[0]); }
+  try {
+    return await page.decide({ files, packages: cs.packages.map((p) => `${p.id} ${p.version ?? ''}`.trim()), open, secret: cs.secrets?.key, warnings: warningLines(cs.warnings) });
+  } finally {
+    await closeProposed();
+  }
 }
 
 async function askToApply(cs: ChangeSet, opts: ReviewOptions, changed: string[]): Promise<boolean> {
@@ -169,6 +260,7 @@ async function askToApply(cs: ChangeSet, opts: ReviewOptions, changed: string[])
     cs.creates.length ? `${cs.creates.length} new ${cs.creates.length === 1 ? 'file' : 'files'}` : '',
     changed.length ? `${changed.length} changed ${changed.length === 1 ? 'file' : 'files'}` : '',
     cs.packages.length ? `${cs.packages.map((p) => p.id).join(', ')} added` : '',
+    cs.secrets ? 'the secret to user secrets on this machine' : '',
   ].filter(Boolean);
   await vscode.commands.executeCommand('setContext', 'izzy.reviewing', true);
   const answer = new Promise<boolean>((resolve) => { decide = resolve; });
@@ -275,9 +367,9 @@ async function offerUndo(label: string, created: ChangeSet['creates'], root: vsc
     ? `Created ${count(names.length)} and changed ${changedFiles.length}`
     : names.length ? `Created ${fileList(names)}` : changedFiles.length ? `Changed ${fileList(changedFiles)}` : `Added ${label} to the app`;
   setLastChange({ label, run: (confirm) => undo(label, created, root, folders, files, changedFiles, confirm) });
-  if (quiet) { return; }
-  const choice = await vscode.window.showInformationMessage(`${what}.`, 'Undo');
-  if (choice === 'Undo') { await undoLastChange(false); }
+  if (quiet) { return what; }
+  void vscode.window.showInformationMessage(`${what}.`, 'Undo').then((choice) => { if (choice === 'Undo') { void undoLastChange(false); } });
+  return what;
 }
 
 /** Takes a change back. False when the person cancelled, so it can still be undone later. */
@@ -365,6 +457,11 @@ async function afterApply(root: vscode.Uri) {
     const choice = await vscode.window.showInformationMessage('Changes applied. Build the app to check them?', 'Build', 'Not Now');
     if (choice !== 'Build') { return; }
   }
+  await buildApp(root);
+}
+
+/** Builds the app as a task (errors in the Problems panel), then says how it went. */
+export async function buildApp(root: vscode.Uri) {
   await vscode.workspace.saveAll(false);
   const task = new vscode.Task(
     { type: 'shell', izzy: 'build' },
