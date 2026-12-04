@@ -95,8 +95,15 @@ dl.facts dd vscode-icon { vertical-align: middle; }
 .bar { margin-top: 14px; padding: 10px 12px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); display: flex; flex-direction: column; gap: 10px; max-width: 572px; }
 .bar .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .bar .what { flex: 1 1 220px; }
-.cmdline { display: flex; gap: 6px; align-items: flex-start; }
-.cmdline .cmd { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-all; color: var(--vscode-descriptionForeground); }
+/* A command as a code block: VS Code's code block colors, the copy button inside, lines broken between words */
+.cmdline { display: flex; gap: 6px; align-items: flex-start; padding: 6px 6px 6px 10px; border-radius: 3px;
+  background: var(--vscode-textCodeBlock-background, var(--vscode-editorWidget-background));
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); }
+.cmdline .cmd { flex: 1; min-width: 0; padding: 2px 0; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; color: var(--vscode-editor-foreground, var(--vscode-foreground)); line-height: 1.5; }
+.cmdline .cmd .w { white-space: nowrap; }
+.cmdline .cmd:empty { display: none; }
+.cmdline:has(.cmd:empty) { display: none; }
+.card .cmdline { background: var(--vscode-editor-background); }
 
 /* The review, in place of the tab's content */
 .review { max-width: 760px; }

@@ -20,6 +20,8 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const icon = (name, cls = '') => `<vscode-icon name="${name}" class="${cls}"></vscode-icon>`;
+  /** A command with each word kept whole, so a line breaks between words, never at a flag's hyphen. */
+  const cmdHtml = (text) => (!text ? '' : String(text).split(' ').map((w) => `<span class="w">${esc(w)}</span>`).join(' '));
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${plural(Math.round(s / 60), 'minute', 'minutes')} ago` : `${plural(Math.round(s / 3600), 'hour', 'hours')} ago`; };
   const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -34,7 +36,7 @@
     switch (m.type) {
       case 'state': view = m.view; if (m.tab) { tab = m.tab; } for (const k of Object.keys(checking)) { delete checking[k]; } render(); break;
       case 'tab': tab = m.tab; render(); break;
-      case 'command': commands[m.tab] = m.text; const c = $('cmd'); if (c && tab === m.tab) { c.textContent = m.text; } break;
+      case 'command': commands[m.tab] = m.text; const c = $('cmd'); if (c && tab === m.tab) { c.innerHTML = cmdHtml(m.text); } break;
       case 'preparing': reviewing[m.tab] = 'preparing'; delete applied[m.tab]; render(); break;
       case 'review': reviewing[m.tab] = m; render(); break;
       case 'reviewEnd': delete reviewing[m.tab]; render(); break;
@@ -163,7 +165,7 @@
   function barHtml(t, what, ready) {
     return `<div class="bar" id="bar">
       <div class="line"><span class="what">${what}</span>${btn('review', 'Review Changes', false, ready ? '' : 'disabled')}${Object.keys(edits[t]).length ? btn('revert', 'Undo Edits', true) : ''}</div>
-      <div class="cmdline"><span class="cmd" id="cmd">${esc(commands[t] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+      <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands[t] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
   // ------------------------------------------------------------ Email
