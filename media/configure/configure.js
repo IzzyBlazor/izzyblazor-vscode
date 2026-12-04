@@ -25,6 +25,8 @@
   const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   /** The fields whose (i) is open, kept while the page is. */
   const infoOpen = new Set();
+  /** The policies' long lists shown whole (`<policy>.pages`). */
+  const showAll = new Set();
   const keep = () => host.setState({ tab, policy });
 
   window.addEventListener('message', (e) => {
@@ -413,18 +415,21 @@
     if (p.roles.length) { who.push(`<div class="who"><span>People with ${p.roles.length > 1 ? 'any of the roles' : 'the role'}</span>${p.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join('<span class="dim">or</span>')}</div>`); }
     for (const c of p.claims) { who.push(`<div class="who"><span>People with the claim</span><span class="chip">${esc(c.replace('=', ' = '))}</span></div>`); }
     if (p.authenticated) { who.push('<div>Anyone signed in</div>'); }
+    const LONG = 8;
+    const cut = (key, xs) => (xs.length > LONG && !showAll.has(`${p.name}.${key}`) ? xs.slice(0, LONG) : xs);
+    const more = (key, xs) => (xs.length > LONG && !showAll.has(`${p.name}.${key}`) ? `<button class="link showall" data-showall="${esc(p.name)}.${key}">Show All ${xs.length}</button>` : '');
     const uses = (xs, row) => `<ul class="uses">${xs.map((u) => `<li><button data-open="${esc(u.path)}" data-line="${u.line}" title="Open ${esc(u.path)}">${row(u)}</button></li>`).join('')}</ul>`;
-    return `<h2>${esc(p.name)}</h2>${p.summary ? `<p style="margin:0">${esc(p.summary)}</p>` : ''}
-      <h3>Who gets in</h3>${who.join('<div class="dim" style="margin:4px 0">or</div>') || '<div>Anyone</div>'}
+    return `<h2 class="title">${esc(p.name)}</h2>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}
+      <h3 class="first">Who gets in</h3>${who.join('<div class="dim" style="margin:4px 0">or</div>') || '<div>Anyone</div>'}
       <p class="note">${icon('info')}<span>izzy can’t change a policy yet. To change who gets in, edit it in ${p.path ? `<button class="link" data-open="${esc(p.path)}" data-line="${p.line || 1}">${esc(p.path)}</button>` : 'the policies file'}.</span></p>
-      <h3>Pages behind it <span class="dim">${p.pages.length}</span></h3>${p.pages.length ? uses(p.pages, (u) => `<span>${esc(u.title)}</span><span class="addr">${esc(u.address || '')}</span>`) : '<p class="dim">No page names it.</p>'}
-      <h3>Also checked in <span class="dim">${p.parts.length}</span></h3>${p.parts.length ? uses(p.parts, (u) => `<span>${esc(u.path)}</span><span class="addr">line ${u.line}</span>`) : '<p class="dim">Nowhere else.</p>'}`;
+      <h3>Pages behind it <span class="dim">${p.pages.length}</span></h3>${p.pages.length ? uses(cut('pages', p.pages), (u) => `<span>${esc(u.title)}</span><span class="addr">${esc(u.address || '')}</span>`) + more('pages', p.pages) : '<p class="dim">No page names it.</p>'}
+      <h3>Also checked in <span class="dim">${p.parts.length}</span></h3>${p.parts.length ? uses(cut('parts', p.parts), (u) => `<span>${esc(u.path)}</span><span class="addr">line ${u.line}</span>`) + more('parts', p.parts) : '<p class="dim">Nowhere else.</p>'}`;
   }
 
   function policyForm(pv) {
     const d = newPolicy || {};
     const roles = (pv?.roles || []).map((r) => `<vscode-checkbox data-role="${esc(r)}" label="${esc(r)}" ${(d.Roles || []).includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
-    return `<h2>New Policy</h2><p class="dim" style="margin:0 0 12px">It goes in ${esc(pv?.file || 'Security/Policies.cs')}, registered in Program.cs. Pages name it to let in only these people.</p>
+    return `<h2 class="title">New Policy</h2><p class="dim" style="margin:0 0 12px">It goes in ${esc(pv?.file || 'Security/Policies.cs')}, registered in Program.cs. Pages name it to let in only these people.</p>
       <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">The name pages use, in C#: a capital letter, then letters and digits.</p><p class="bad" id="pNameBad" hidden></p></div>
       <div class="f"><vscode-label>What it allows</vscode-label><vscode-textfield id="pDesc" placeholder="Editing invoices" value="${esc(d.Description || '')}"></vscode-textfield></div>
       <div class="f"><vscode-label>Who gets in</vscode-label>${roles ? `<p class="help">People with any of these roles:</p><div class="checks">${roles}</div>` : ''}
@@ -567,6 +572,7 @@
         b.setAttribute('aria-expanded', String(infoOpen.has(k)));
       });
     }
+    for (const b of document.querySelectorAll('[data-showall]')) { b.addEventListener('click', () => { showAll.add(b.dataset.showall); render(); }); }
     $('fixProxy')?.addEventListener('click', () => host.postMessage({ type: 'fix', id: 'forwardedHeaders' }));
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }
     for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }
