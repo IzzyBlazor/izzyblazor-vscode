@@ -829,7 +829,9 @@
     const open = T().Open === t.id;
     const no = notFor(t), need = needs(t), has = hasTpl(t), gate = tplGate(t);
     const chip = tplPro(t) ? pro() : t.tier === 'account' && !signedIn() ? pro('Account') : '';
-    const status = no ? 'Not for this app' : has?.has ? `In the app${has.mode ? ` · ${cap(String(has.mode).toLowerCase())}` : ''}` : has?.starter ? 'The starter’s' : has?.count ? `${has.count} in the app` : need ? need.short : 'Not added';
+    // A status only where it says what the button can't (the canvas, Dec 5): Add… alone means it isn't there yet.
+    const status = no ? 'Not for this app' : has?.has ? `In the app${has.mode ? ` · ${cap(String(has.mode).toLowerCase())}` : ''}` : has?.starter ? 'The starter’s' : has?.count ? `${has.count} in the app` : need ? need.short : '';
+    const mark = has?.has || has?.count ? icon('pass', 'okc') : '';
     let act = '';
     if (signedIn() && !no && !open) {
       if (has?.has && t.id !== 'users') { act = has.file ? `<vscode-button secondary data-open="${esc(has.file)}">Open</vscode-button>` : ''; }
@@ -841,7 +843,7 @@
     return `<div class="tcard ${open ? 'open' : ''} ${no ? 'off' : ''}" data-tpl="${esc(t.id)}">
       <div class="thead">${pic}<div class="ttext"><div class="tname"><b>${esc(t.name)}</b>${chip}<span class="mono dim">${esc(tplRoute(t))}</span></div>
         <p class="tsum">${esc(t.summary)}</p>${no ? `<p class="tneed">${icon('circle-slash', 'dim')}<span>${esc(no)}</span></p>` : needLine(t) ? `<p class="tneed dim">${esc(needLine(t))}</p>` : ''}</div>
-        <div class="tact"><span class="dim">${esc(status)}</span>${act}</div></div>
+        <div class="tact">${status ? `<span class="dim tst">${mark}${esc(status)}</span>` : ''}${act}</div></div>
       ${open ? `<div class="tbody">${tplForm(t)}</div>` : ''}</div>`;
   }
 

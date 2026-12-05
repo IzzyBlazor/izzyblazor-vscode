@@ -235,3 +235,5 @@ body.vscode-light .tcard .tpic img.dark, body.vscode-high-contrast-light .tcard 
 .tcard .arow2 vscode-textfield { flex: 1; max-width: 360px; }
 .addcols.narrow .tcard .thead { flex-wrap: wrap; }
 .addcols.narrow .tcard .tact { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
+.tcard .tst { display: inline-flex; gap: 4px; align-items: center; }
+.tcard .tst .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
