@@ -38,6 +38,8 @@
   const pro = (t = 'Pro') => (labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. It needs a Pro plan once Pro is on sale.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
   const keep = () => host.setState({ item, more: [...moreOpen], tag: listTag });
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  /** izzy's sentences mark code with backticks: shown in the editor's font. */
+  const md = (t) => esc(t).replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
 
   // ------------------------------------------------------------ names and addresses, as izzy makes them
 
@@ -778,7 +780,7 @@
   /** The line under the summary: what it needs and what's special about it. */
   function needLine(t) {
     const req = { users: 'Needs individual accounts.', roles: 'Needs individual accounts.', 'access-denied': 'Needs individual accounts.', 'audit-log': 'Needs sign-in and an Entity Framework database.' }[t.id] || '';
-    const more = { 'access-denied': hasTpl(t)?.starter ? 'Replaces the starter’s page.' : '', legal: 'Can be added more than once.', maintenance: 'Added off: turned on in appsettings.json.' }[t.id] || '';
+    const more = { 'access-denied': hasTpl(t)?.starter ? 'Replaces the starter’s page.' : '', legal: 'Can be added more than once.', maintenance: 'It’s added switched off, so your app runs as usual. During planned work, set Maintenance:Enabled to true in appsettings.json and every visitor sees this page.' }[t.id] || '';
     return [req, more].filter(Boolean).join(' ');
   }
   const tplPro = (t) => t.tier === 'pro';
@@ -871,7 +873,7 @@
         <div class="f">${lab('Its table')}<div>Goes in ${ctx ? `<span class="mono">${esc(ctx)}</span>, the accounts’ context` : 'the accounts’ context'}. It needs a migration after: the result gives the command.</div></div>`;
     }
     if (t.id === 'roles' && t.considerations[0]) {
-      h += card(`<b>Access works differently after this.</b> ${esc(t.considerations[0])}`, '', 'warning', 'warn');
+      h += card(`<b>Access works differently after this.</b> ${md(t.considerations[0])}`, '', 'warning', 'warn');
     }
     if (t.id === 'access-denied' && has?.starter) {
       h += card(`<b>This replaces the starter’s page.</b> Identity sends people without the role to <span class="mono">${esc(has.file)}</span>. izzy overwrites it; the review shows the old page and the new, and Undo puts it back.`, '', 'info', 'plain');
@@ -886,11 +888,9 @@
         : `<vscode-textfield data-tset="${esc(n)}" value="${esc(val)}" placeholder="${esc(ph)}" aria-label="${esc(s.title || n)}" ${n === 'Route' || n === 'Name' ? 'class="mono"' : ''} ${bad[n] ? 'invalid' : ''}></vscode-textfield>`}${under(n, note)}</div>`;
     }
     if (!h && !own.length) { h += '<p class="dim">No settings to choose.</p>'; }
-    if (t.id === 'legal' && t.considerations[0]) { h += card(esc(t.considerations[0]), '', 'warning', 'warn'); }
-    if (t.id === 'maintenance') {
-      h += card('<b>Added off.</b> <span class="mono">Maintenance:Enabled</span> is false in appsettings.json. Set it to true to turn maintenance on.', '', 'info', 'plain');
-      if (t.considerations[1]) { h += card(esc(t.considerations[1]), '', 'info', 'plain'); }
-    }
+    if (t.id === 'legal' && t.considerations[0]) { h += card(md(t.considerations[0]), '', 'warning', 'warn'); }
+    // How it's switched on is said once, under the summary: a box here read as something in the way (Israel).
+    if (t.id === 'maintenance' && t.considerations[1]) { h += card(md(t.considerations[1]), '', 'info', 'plain'); }
     return h;
   }
 
@@ -1032,7 +1032,7 @@
       extra = card(`<b>Needs a migration.</b> Its table isn’t in the database yet: <span class="mono">${esc(cmd)}</span>, then <span class="mono">dotnet ef database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Command</vscode-button>`, 'database', 'warn');
     }
     if (t.id === 'legal') { extra = card('Replace the sample text. It’s a starting point, not advice.', '', 'warning', 'plain'); }
-    if (t.id === 'maintenance') { extra = card('Added off. Set <span class="mono">Maintenance:Enabled</span> to true in appsettings.json to turn it on.', '', 'info', 'plain'); }
+    if (t.id === 'maintenance') { extra = card('It’s switched off, so your app runs as usual. During planned work, set <span class="mono">Maintenance:Enabled</span> to true in appsettings.json and every visitor sees this page.', '', 'info', 'plain'); }
     next = `${btn('previewIt', `${icon('preview')} Preview ${esc(route)}`)}${btn('siteMap', 'Show in Site Map', true)}`;
     if (t.id === 'audit-log' && !view.app?.email && tplBy('users') && !notFor(tplBy('users'))) { next += `<vscode-button secondary data-configure="email">Next: Set Up Email…</vscode-button>`; }
     if (t.id === 'legal') { next += `<vscode-button secondary data-tagain="1">Add Another Legal Page…</vscode-button>`; }
