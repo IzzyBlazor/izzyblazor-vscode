@@ -16,7 +16,7 @@ Replaced by `npm test` (`src/test`), which runs the same Apply and Undo checks i
 
 ## Add page
 
-`add.js` serves the Add page (`media/add`) the same way, at http://127.0.0.1:5127/: `node harness/add.js "$(pwd)" <folder>`, where the folder has `page.json` and `razor.json` (`izzy add page --help --json`, `izzy add razor --help --json`). With `crud.json` and `crud-model.json` (`izzy add crud --help --json`, `izzy add crud <Model> --help --json`) also `?item=crudGrid|crudPages`, `&pro`, `&signedout`, `&nomodels`. Query: `?item=page|razor`, `&name=<Name>` (typed into Name), `&state=review|applied|refused|undone`, `&light`, `&click=<selector>`.
+`add.js` serves the Add page (`media/add`) the same way, at http://127.0.0.1:5127/: `node harness/add.js "$(pwd)" <folder>`, where the folder has `page.json` and `razor.json` (`izzy add page --help --json`, `izzy add razor --help --json`). With `crud.json` and `crud-model.json` (`izzy add crud --help --json`, `izzy add crud <Model> --help --json`) also `?item=crudGrid|crudPages`, `&pro`, `&signedout`, `&nomodels`. With `templates.json` and `blocks.json` (each item's `izzy show page|block <id> --json` as a `PageTemplate`: `id`, `name`, `summary`, `tags`, `tier`, `docs`, `picture`, `requires`, `considerations`, and `parameters.properties` as `settings`) also `?item=tpl:<id>` and `?item=blk:<id>` (Hero's preview carries izzy's level-1 heading warning). Query: `?item=page|razor`, `&name=<Name>` (typed into Name), `&state=review|applied|refused|undone`, `&light`, `&click=<selector>`.
 
 ## Theme page (reference)
 

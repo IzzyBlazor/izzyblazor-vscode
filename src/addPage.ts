@@ -16,10 +16,12 @@ import { ProjectInfo } from './project';
 import { PageReview, ReviewPage } from './review';
 
 /** The items the page adds, in the order of its list. Each of izzy's page templates is an item of its own,
- *  `tpl:<id>` (Users and roles, Audit log, Legal page…), listed under Pages after New Blank Page. Blocks come next. */
-export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages' | `tpl:${string}`;
+ *  `tpl:<id>` (Users and roles, Audit log, Legal page…), listed under Pages after New Blank Page; each block too,
+ *  `blk:<id>` (Hero, Pricing, Footer…), under Blocks at the end. */
+export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages' | `tpl:${string}` | `blk:${string}`;
 export const isCrud = (id: AddItemId) => id === 'crudGrid' || id === 'crudPages';
 export const isTpl = (id: string): id is `tpl:${string}` => id.startsWith('tpl:');
+export const isBlk = (id: string): id is `blk:${string}` => id.startsWith('blk:');
 
 /** `tier`: what it needs, labeled in the list while the person hasn't it. `tags`: izzy's, for the list's tag filter. */
 export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro'; tags?: string[] }
@@ -35,11 +37,23 @@ export const ADD_ITEMS: AddItem[] = [
 /** A codicon for each template izzy has today; another one gets a page's. */
 const TPL_ICONS: Record<string, string> = { users: 'organization', roles: 'shield', 'access-denied': 'lock', 'audit-log': 'history', maintenance: 'tools', legal: 'law' };
 
-/** The list: New Blank Page, then izzy's templates, then the rest. */
-export function addItems(templates: PageTemplate[] = []): AddItem[] {
-  const tpl = templates.map((t): AddItem => ({ id: `tpl:${t.id}`, title: t.name, summary: t.summary, group: 'Pages', icon: TPL_ICONS[t.id] ?? 'file',
-    tier: t.tier === 'pro' ? 'pro' : t.tier === 'account' ? 'account' : undefined, tags: t.tags }));
-  return [ADD_ITEMS[0], ...tpl, ...ADD_ITEMS.slice(1)];
+/** A codicon for each block izzy has today; another one gets a generic one. */
+const BLOCK_ICONS: Record<string, string> = {
+  hero: 'rocket', features: 'layout', pricing: 'credit-card', testimonials: 'quote', team: 'person', faq: 'question', articles: 'book',
+  signup: 'mail', contact: 'comment-discussion', 'empty-state': 'inbox', footer: 'layout-panel', cookies: 'checklist',
+};
+/** The blocks in the site's order, top of a landing page first (izzy lists them by id); others after, as izzy lists them. */
+const BLOCK_ORDER = ['hero', 'features', 'pricing', 'testimonials', 'team', 'faq', 'articles', 'signup', 'contact', 'empty-state', 'footer', 'cookies'];
+export const blockOrder = (blocks: PageTemplate[]) => [...blocks].sort((a, b) => rank(a.id) - rank(b.id));
+const rank = (id: string) => { const k = BLOCK_ORDER.indexOf(id); return k < 0 ? BLOCK_ORDER.length : k; };
+
+const tierOf = (t: PageTemplate) => (t.tier === 'pro' ? 'pro' as const : t.tier === 'account' ? 'account' as const : undefined);
+
+/** The list: New Blank Page, then izzy's templates, then the rest, then izzy's blocks. */
+export function addItems(templates: PageTemplate[] = [], blocks: PageTemplate[] = []): AddItem[] {
+  const tpl = templates.map((t): AddItem => ({ id: `tpl:${t.id}`, title: t.name, summary: t.summary, group: 'Pages', icon: TPL_ICONS[t.id] ?? 'file', tier: tierOf(t), tags: t.tags }));
+  const blk = blockOrder(blocks).map((b): AddItem => ({ id: `blk:${b.id}`, title: b.name, summary: b.summary, group: 'Blocks', icon: BLOCK_ICONS[b.id] ?? 'symbol-misc', tier: tierOf(b), tags: b.tags }));
+  return [ADD_ITEMS[0], ...tpl, ...ADD_ITEMS.slice(1), ...blk];
 }
 
 /** CRUD: izzy's models (`add crud --help --json`'s `models`, with their columns) and its settings for no model in particular. */
@@ -53,7 +67,7 @@ export interface CrudModelInfo extends CrudModel {
   references?: { name: string; property: string; target: string; display: string | null; displayChoices: string[] }[];
 }
 
-/** A page template as izzy describes it (`show page <id> --json`): what it is, needs and asks. */
+/** A page template or a block as izzy describes it (`show page|block <id> --json`): what it is, needs and asks. */
 export interface PageTemplate {
   id: string; name: string; summary: string; tags: string[]; tier: string; docs?: string | null;
   /** izzy's picture, light and dark, and its screens (each with a thumbnail) when it has them. */
@@ -69,6 +83,8 @@ export interface AddApp {
   routes: { address: string; file: string }[];
   /** The app's layouts (MainLayout, EmptyLayout): a choice only when there's more than one. */
   layouts: string[];
+  /** Their files, relative to the app: where a block can go besides a page. */
+  layoutFiles?: string[];
   /** The layout the app's router uses when a page names none (Routes.razor's DefaultLayout). */
   defaultLayout?: string;
   /** The app has a navigation menu (an AppShell or NavMenu) for a page's link. */
@@ -93,11 +109,12 @@ export interface AddView {
   items: AddItem[];
   /** izzy's settings for each item, as it gives them (`parameters.properties`), with the app's models as types. */
   settings: Partial<Record<AddItemId, Record<string, SettingSchema>>>;
-  /** `templates`: izzy couldn't list its page templates. */
-  errors: Partial<Record<AddItemId | 'templates', string>>;
+  /** `templates`, `blocks`: izzy couldn't list its page templates or blocks. */
+  errors: Partial<Record<AddItemId | 'templates' | 'blocks', string>>;
   app?: AddApp;
   crud?: AddCrud;
   templates?: PageTemplate[];
+  blocks?: PageTemplate[];
   /** Signed in (CRUD needs a free account) and Pro: what the gates say. */
   /** pro: Pro features open (a Pro plan or the preview); label: they're labeled "Pro" (anything but a Pro plan); preview: the Pro preview. */
   account: { signedIn: boolean; pro: boolean; label: boolean; preview: boolean };
@@ -118,6 +135,8 @@ export type AddMessage =
   | { type: 'undo' }
   | { type: 'build' }
   | { type: 'openFile'; path: string }
+  /** The first of the files with this text in it, at the text: a block's method that's the app's to finish (SaveAsync). */
+  | { type: 'openFind'; paths: string[]; find: string }
   /** Next steps after a page is added: the Preview on its address, the Site Map on its row. */
   | { type: 'preview'; path: string; address: string }
   | { type: 'siteMap'; path: string }
@@ -152,6 +171,8 @@ export interface AddHost {
   crudModel: (project: ProjectInfo, model: string) => Promise<Record<string, SettingSchema>>;
   /** izzy's page templates (`list --json`'s pages but page, razor and crud), each described. */
   templates: (project: ProjectInfo) => Promise<PageTemplate[]>;
+  /** izzy's blocks (`list --json`'s blocks), each described (`show block <id> --json`). */
+  blocks: (project: ProjectInfo) => Promise<PageTemplate[]>;
   configure: (project: ProjectInfo, tab: 'email' | 'auth' | 'database') => Promise<void>;
   newModel: (project: ProjectInfo, taken: string[]) => Promise<string | undefined>;
   database: (project: ProjectInfo, tables?: boolean) => Promise<void>;
@@ -198,8 +219,8 @@ let lastItem: AddItemId = 'page';
 export const lastAddItem = () => lastItem;
 /** Each kind's last item: Project › Add › CRUD… opens on the CRUD item last used. */
 const lastOfKind: Record<string, AddItemId> = {};
-export const kindOf = (i: AddItemId) => (i === 'page' || isTpl(i) ? 'page' : i === 'razor' ? 'component' : 'crud');
-export const lastAddItemOf = (kind: 'page' | 'component' | 'crud'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid' } as const)[kind];
+export const kindOf = (i: AddItemId) => (i === 'page' || isTpl(i) ? 'page' : i === 'razor' ? 'component' : isBlk(i) ? 'block' : 'crud');
+export const lastAddItemOf = (kind: 'page' | 'component' | 'crud' | 'block'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid', block: 'blk:hero' } as const)[kind];
 
 /** Opens the page on an item; `initial` fills settings in (a folder right-clicked in the Explorer). */
 export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItemId = 'page', initial?: Record<string, unknown>) {
@@ -243,9 +264,11 @@ async function load() {
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
   let crud: AddCrud | undefined;
   let templates: PageTemplate[] | undefined;
+  let blocks: PageTemplate[] | undefined;
   const [app] = await Promise.all([
     c.host.app(c.project).catch(() => undefined),
     c.host.templates(c.project).then((x) => { templates = x; for (const t of x) { settings[`tpl:${t.id}`] = t.settings; } }, (e) => { errors.templates = why(e); }),
+    c.host.blocks(c.project).then((x) => { blocks = blockOrder(x); for (const b of x) { settings[`blk:${b.id}`] = b.settings; } }, (e) => { errors.blocks = why(e); }),
     ...ADD_ITEMS.filter((i) => !isCrud(i.id)).map(async (i) => {
       try { settings[i.id] = await c.host.describe(c.project, i.id); } catch (e) { errors[i.id] = why(e); }
     }),
@@ -253,13 +276,14 @@ async function load() {
   ]);
   if (current !== c) { return; }
   if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
-  c.view = { ...c.view, items: addItems(templates), settings, errors, app, crud, templates, account: c.host.account(), tables: c.host.tables(c.project) };
+  c.view = { ...c.view, items: addItems(templates, blocks), settings, errors, app, crud, templates, blocks, account: c.host.account(), tables: c.host.tables(c.project) };
   post({ type: 'state', view: c.view });
 }
 
 /** "the page Invoices", "the component ContactCard": what the review and Undo call it. */
-export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
+export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[], blocks?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
   : isTpl(id) ? (templates?.find((t) => `tpl:${t.id}` === id)?.name ?? id.slice(4))
+  : isBlk(id) ? (blocks?.find((b) => `blk:${b.id}` === id)?.name ?? id.slice(4))
   : `the ${id === 'page' ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`);
 
 async function onMessage(m: AddMessage) {
@@ -287,7 +311,7 @@ async function onMessage(m: AddMessage) {
           const cs = await c.host.dryRun(c.project, args, mine.token);
           if (mine.token.isCancellationRequested) { return; }
           post({ type: 'summary', item: m.item, key, created: cs.creates.map((x) => x.path), changed: [...new Set(cs.inserts.map((x) => x.path))],
-            packages: cs.packages.map((p) => p.id), conflicts: cs.conflicts });
+            packages: cs.packages.map((p) => p.id), conflicts: cs.conflicts, warnings: cs.warnings });
         } catch (e) {
           if (mine.token.isCancellationRequested) { return; }
           const tier = e instanceof CliError && (e.needsPro || e.needsAccount);
@@ -301,7 +325,7 @@ async function onMessage(m: AddMessage) {
       if (c.review) { return; }
       clearTimeout(c.timer);
       c.preview?.cancel();
-      const label = addLabel(m.item, m.values, c.view.templates);
+      const label = addLabel(m.item, m.values, c.view.templates, c.view.blocks);
       post({ type: 'preparing', item: m.item });
       let refusal: string | undefined;
       const applied = await c.host.change(c.project, c.host.args(c.project, m.item, m.values), label, pageReview(c, m.item), (why) => { refusal = why; }).catch(() => false);
@@ -322,6 +346,18 @@ async function onMessage(m: AddMessage) {
     }
     case 'build': await c.host.build(c.project); return;
     case 'openFile': await vscode.window.showTextDocument(fileOf(c, m.path), { viewColumn: vscode.ViewColumn.Beside }); return;
+    case 'openFind': {
+      for (const p of m.paths) {
+        const doc = await vscode.workspace.openTextDocument(fileOf(c, p)).then((d) => d, () => undefined);
+        const at = doc ? doc.getText().indexOf(m.find) : -1;
+        if (!doc || at < 0) { continue; }
+        const range = new vscode.Range(doc.positionAt(at), doc.positionAt(at + m.find.length));
+        await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, selection: range });
+        return;
+      }
+      if (m.paths[0]) { await vscode.window.showTextDocument(fileOf(c, m.paths[0]), { viewColumn: vscode.ViewColumn.Beside }); }
+      return;
+    }
     case 'preview': await c.host.preview(c.project, fileOf(c, m.path), m.address); return;
     case 'siteMap': await c.host.siteMap(fileOf(c, m.path)); return;
     case 'output': c.host.output(); return;
@@ -378,8 +414,10 @@ function pageReview(c: NonNullable<typeof current>, item: AddItemId): ReviewPage
     }),
     applied: (what, created, changed) => {
       post({ type: 'applied', item, what, created, changed });
-      // The new page or component opens beside the Add page, which keeps the focus for its next steps.
-      const main = created.find((f) => /\.razor$/i.test(f)) ?? created[0];
+      // The new page or component opens beside the Add page, which keeps the focus for its next steps; for a block,
+      // the page or layout it went into (Hero's only new file is its placeholder picture).
+      const razor = (f: string) => /\.razor$/i.test(f) && !/_Imports\.razor$/i.test(f);
+      const main = isBlk(item) ? changed.find(razor) ?? created.find(razor) : created.find((f) => /\.razor$/i.test(f)) ?? created[0];
       if (main) { void vscode.window.showTextDocument(fileOf(c, main), { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: false }); }
     },
     stale: () => { stale = true; },

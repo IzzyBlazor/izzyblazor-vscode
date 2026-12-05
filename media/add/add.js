@@ -58,7 +58,7 @@
   // ------------------------------------------------------------ New Blank Page and New Component
 
   const izzyOf = (i) => view?.settings?.[i] || {};
-  const name = () => (isCrud(item) ? String(C().Model ?? '') : isTpl(item) ? item : String(E(item).Name ?? '').trim());
+  const name = () => (isCrud(item) ? String(C().Model ?? '') : isTpl(item) || isBlk(item) ? item : String(E(item).Name ?? '').trim());
   const typeParams = () => (E('razor').TypeParam ? ['TItem'] : []);
   /** The page's address as izzy will make it: the one typed, else from the name. */
   const routeOf = () => {
@@ -83,6 +83,7 @@
   function izzyValues(i) {
     if (isCrud(i)) { return crudValues(); }
     if (isTpl(i)) { return tplValues(i); }
+    if (isBlk(i)) { return blkValues(i); }
     const out = {};
     for (const [n, s] of Object.entries(izzyOf(i))) {
       if ((n === 'Layout' && !showLayout()) || (n === 'Access' && !showAccess())) { continue; }
@@ -105,6 +106,7 @@
   function problems() {
     if (isCrud(item)) { return crudProblems(); }
     if (isTpl(item)) { return tplProblems(); }
+    if (isBlk(item)) { return blkProblems(); }
     const p = {};
     const n = String(E(item).Name ?? '').trim();
     if (n && !PASCAL.test(n)) {
@@ -134,8 +136,8 @@
     }
     return p;
   }
-  const LABELS = { Admins: 'email', Title: 'title', StatusPage: 'status page', Name: 'name', Route: 'route', Folder: 'folder', Parameters: 'parameters', Model: 'model', Actions: 'actions', Address: 'address', Words: 'words' };
-  const ready = () => !!name() && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady()) && (!isTpl(item) || tplReady());
+  const LABELS = { Admins: 'email', Title: 'title', StatusPage: 'status page', Name: 'name', Route: 'route', Folder: 'folder', Parameters: 'parameters', Model: 'model', Actions: 'actions', Address: 'address', Words: 'words', __line: 'line', SettingsRoute: 'address', PageName: 'name' };
+  const ready = () => !!name() && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady()) && (!isTpl(item) || tplReady()) && (!isBlk(item) || blkReady());
 
   /** One line under a field: what's wrong (with its fix), else its note. */
   const under = (n, note) => {
@@ -942,8 +944,8 @@
   const tplReady = () => !!openTpl() && !tplGate(openTpl()) && !tplBlocked();
 
   function wireTemplates() {
-    if (!isTpl(item)) { return; }
-    const t = openTpl();
+    if (!isTpl(item) && !isBlk(item)) { return; }
+    const t = openTpl() || openBlk();
     for (const b of document.querySelectorAll('[data-tmode]')) { b.addEventListener('click', () => { TV('users').Mode = b.dataset.tmode; again(`[data-tmode="${b.dataset.tmode}"]`); }); }
     // A thumbnail swaps the picture in place: drawing the page again reloaded every image, and it flickered (Israel).
     for (const b of document.querySelectorAll('[data-shot]')) {
@@ -1039,6 +1041,302 @@
     return { head: `Added ${esc(t.name || 'the page')} at ${esc(route)}.`, next, extra };
   }
 
+  // ------------------------------------------------------------ Blocks: each an item of its own, under Blocks
+
+  const isBlk = (i) => String(i).startsWith('blk:');
+  const blkOf = (i) => (isBlk(i) ? (view?.blocks || []).find((b) => `blk:${b.id}` === i) : undefined);
+  const openBlk = () => blkOf(item);
+  /** What's typed for a block; its place is `Into` and `__line` (the line, sent as `--at`), and `Place` (into or line). */
+  const BV = (b) => E(`blk:${b.id}`);
+  const LINE = '__line';
+  /** izzy's text as it will write it: the app's name where it says {{ProjectName}}. */
+  const named = (t) => String(t ?? '').replace(/\{\{ProjectName\}\}/g, view?.name || 'your app');
+  /** izzy's enum values in words: MonthlyAndYearly → Monthly and yearly. */
+  const words = (x) => { const t = String(x).replace(/([a-z])([A-Z])/g, '$1 $2'); return t.charAt(0) + t.slice(1).toLowerCase(); };
+  const intoKey = (b) => Object.keys(b.settings).find((n) => b.settings[n]['x-option'] === 'into');
+  /** izzy's Into starts "The layout…" for a block that goes in a layout (Footer, Cookie consent): it lists layouts only. */
+  const forLayout = (b) => /^the layout/i.test(String(b.settings[intoKey(b)]?.description || ''));
+  const layoutFiles = () => view?.app?.layoutFiles || [];
+  const defaultLayoutFile = () => layoutFiles().find((f) => base(f) === `${defaultLayout()}.razor`) || layoutFiles().find((f) => base(f) === 'MainLayout.razor') || layoutFiles()[0] || '';
+  /** Where it goes: what's picked, else izzy's default, else (a layout's block izzy places nowhere) the app's layout. */
+  const intoOf = (b) => {
+    const k = intoKey(b);
+    if (!k) { return ''; }
+    if (BV(b).Into !== undefined) { return String(BV(b).Into); }
+    return String(b.settings[k].default || '') || (forLayout(b) ? defaultLayoutFile() : '');
+  };
+  const placeMode = (b) => BV(b).Place || (BV(b)[LINE] ? 'line' : 'into');
+  /** The address to preview the block at: its page's, or / for a layout. */
+  const blkRoute = (b) => { const f = intoOf(b), r = (view?.app?.routes || []).find((x) => x.file === f); return r ? plainAddress(r.address) : forLayout(b) || layoutFiles().includes(f) ? '/' : ''; };
+  const blkDefault = (b, n) => { const s = b.settings[n] || {}; return s.type === 'boolean' ? isOn(s.default) : named(s.default ?? ''); };
+  const blkVal = (b, n) => (n in BV(b) ? BV(b)[n] : blkDefault(b, n));
+  /** A setting that means nothing with another's value: Hero's screenshot address and image when it shows neither. */
+  function blkShows(b, n) {
+    if (!b.settings.Media) { return true; }
+    const media = String(blkVal(b, 'Media'));
+    if (n === 'Address') { return media === 'Screenshot'; }
+    if (n === 'ImageSrc' || n === 'ImageAlt') { return media !== 'None'; }
+    return true;
+  }
+  /** izzy's settings as the page shows them: not hidden, not the place (drawn under Where it goes). */
+  const shownSettings = (b) => Object.entries(b.settings).filter(([n, s]) => !s['x-hidden'] && n !== intoKey(b) && blkShows(b, n));
+  /** A choice that's Pro (FAQ's Split, Footer's Columns), picked without Pro. */
+  const blkProPick = (b) => shownSettings(b).find(([n, s]) => (s['x-tiers'] || {})[String(blkVal(b, n))] === 'pro');
+  const blkGate = (b) => (!signedIn() ? 'account' : b.tier === 'pro' && !isPro() ? 'pro' : blkProPick(b) && !isPro() ? 'value' : '');
+
+  /** A link setting's address when the app has no page there: { at, legal } (Legal fills a privacy or terms page). */
+  function missingLink(b, n) {
+    if (!/Href$/.test(n)) { return null; }
+    const v = String(blkVal(b, n) || '').trim();
+    if (!v || /^([a-z]+:|#|\/\/)/i.test(v)) { return null; }
+    const at = plainAddress(v.split(/[?#]/)[0]);
+    if (takenBy(at)) { return null; }
+    // Cookie consent makes its own settings page.
+    if (b.settings.SettingsRoute && plainAddress(String(blkVal(b, 'SettingsRoute'))) === at) { return null; }
+    const legal = /^\/(privacy|terms|legal)/.test(at) && (view?.templates || []).some((t) => t.id === 'legal');
+    return { at, legal };
+  }
+  const missingLinks = (b) => shownSettings(b).map(([n]) => missingLink(b, n)).filter(Boolean).filter((l, k, all) => all.findIndex((x) => x.at === l.at) === k);
+  const linkButton = (l, link = true) => (link ? `<button class="link" data-newpage="${esc(l.at)}" ${l.legal ? 'data-legal="1"' : ''}>${l.legal ? 'Add the Legal Page…' : `New Blank Page at ${esc(l.at)}…`}</button>`
+    : `<vscode-button secondary data-newpage="${esc(l.at)}" ${l.legal ? 'data-legal="1"' : ''}>${l.legal ? `Add the Legal Page at ${esc(l.at)}…` : `New Blank Page at ${esc(l.at)}…`}</vscode-button>`);
+  const linkHtml = (b, n) => { const l = missingLink(b, n); return l ? `There is no page at <span class="mono">${esc(l.at)}</span> yet. ${linkButton(l)}` : ''; };
+
+  /** What's in the way before izzy runs, beyond a gate and a typing mistake: no place picked, no line. */
+  function blkBlocked() {
+    const b = openBlk();
+    if (!b || !intoKey(b)) { return ''; }
+    if (!intoOf(b)) { return forLayout(b) ? 'Pick the layout the block goes in.' : 'Pick the page the block goes in.'; }
+    if (placeMode(b) === 'line' && !String(BV(b)[LINE] ?? '').trim()) { return 'Enter the line the block goes above.'; }
+    return '';
+  }
+  const blkReady = () => !!openBlk() && !blkGate(openBlk()) && !blkBlocked();
+
+  function blkProblems() {
+    const p = {}, b = openBlk();
+    if (!b) { return p; }
+    const line = String(BV(b)[LINE] ?? '').trim();
+    if (intoKey(b) && placeMode(b) === 'line' && line && !/^[1-9][0-9]*$/.test(line)) { p[LINE] = { text: 'Use digits only for the line, like 12.' }; }
+    for (const [n, s] of shownSettings(b)) {
+      if (s.type !== 'string' || s.enum) { continue; }
+      const v = String(blkVal(b, n) ?? '').trim();
+      // A component's name (Cookie consent's notice and page).
+      if (/Name$/.test(n) && !PASCAL.test(v)) { p[n] = { text: v ? 'A C# name has only letters and digits and starts with a capital letter.' : 'Give it a name.', fix: v && PASCAL.test(pascal(v)) ? pascal(v) : '' }; }
+      // A page the block makes (Cookie consent's settings page).
+      if (/Route$/.test(n) && v) { const at = plainAddress(v), t = takenBy(at); if (t) { p[n] = { text: `${at} is already the address of ${t.file}. Pick another.` }; } }
+    }
+    return p;
+  }
+
+  /** izzy's values: what differs from its default (an emptied text too, which leaves that part out), and the place. */
+  function blkValues(i) {
+    const b = blkOf(i);
+    if (!b) { return {}; }
+    const out = {};
+    for (const [n, s] of shownSettings(b)) {
+      const v = blkVal(b, n);
+      if (s.type === 'boolean') { if (isOn(v) !== isOn(s.default)) { out[n] = isOn(v); } continue; }
+      const t = String(v ?? '').trim();
+      if (t !== named(s.default ?? '').trim()) { out[n] = t; }
+    }
+    const k = intoKey(b);
+    if (k) {
+      const into = intoOf(b);
+      if (placeMode(b) === 'line') { out[k] = into; out[LINE] = String(BV(b)[LINE] ?? '').trim(); }
+      else if (into && into !== String(b.settings[k].default || '')) { out[k] = into; }
+    }
+    return out;
+  }
+
+  /** A block's page: the gate, its name with Docs, izzy's notes on what's the app's to finish, its picture, its
+   *  settings, then where it goes (the Blocks board: the item gets the whole page). */
+  function blkPage(b) {
+    const gate = blkGate(b);
+    let h = '';
+    if (gate === 'account') {
+      h += card('<b>Blocks need a free IzzyBlazor account.</b> Sign in once, in the browser. Nothing is added before that.', btn('signIn', 'Sign In…') + btn('signUp', 'Create a Free Account…', true));
+    } else if (gate === 'pro') {
+      h += card(`<b>${esc(b.name)} is in IzzyBlazor Pro.</b> You can look at the picture and the docs here. Adding it needs Pro.`, btn('getPro', 'Get Pro…'));
+    } else if (gate === 'value') {
+      const [n, s] = blkProPick(b);
+      const free = (s.enum || []).find((x) => (s['x-tiers'] || {})[x] !== 'pro');
+      h += card(`<b>The ${esc(words(blkVal(b, n)).toLowerCase())} ${esc(String(s.title || n).toLowerCase())} is in IzzyBlazor Pro.</b>${free ? ` The ${esc(words(free).toLowerCase())} ${esc(String(s.title || n).toLowerCase())} is free.` : ''}`,
+        btn('getPro', 'Get Pro…') + (free ? `<vscode-button secondary data-bfree="${esc(n)}" data-v="${esc(free)}">Use ${esc(words(free))}</vscode-button>` : ''));
+    }
+    h += `<div class="thd"><h2 class="title">${esc(b.name)}</h2>${tierChip(b.tier)}${b.docs ? `<button class="link" data-docs="${esc(b.docs)}">Docs ↗</button>` : ''}</div>
+      <p class="sub dim">${esc(b.summary)}</p>`;
+    // izzy's notes before the settings: what it needs, and what's the app's to finish. One about a setting (Hero's
+    // heading level) is said by that setting when izzy finds it applies; one about the place (Footer's `--at`) is the
+    // place's own note.
+    const named0 = shownSettings(b).map(([n]) => n);
+    const notes = [...(b.requires || []).map((r) => `<b>This block needs:</b> ${md(r)}`),
+      ...(b.considerations || []).filter((c) => !/--\w/.test(c) && !named0.some((n) => c.includes(`\`${n}\``))).map(md)];
+    if (notes.length) { h += `<div class="card2 plain notes">${notes.map((x) => `<div class="nl">${icon('info', 'ic')}<span>${x}</span></div>`).join('')}</div>`; }
+    h += shotHtml(b);
+    const off = gate === 'account' || gate === 'pro';
+    h += `<div class="form ${off ? 'dimmed' : ''}" data-form>${blkForm(b)}${placeHtml(b)}</div>`;
+    return h;
+  }
+
+  /** izzy's settings: up to four choices as a switch, more as a dropdown, yes/no as a checkbox, text as typed
+   *  (filled with izzy's default, the app's name in it, so emptying one leaves that part out). izzy's description is
+   *  the label's tooltip; under a link, whether the app has the page. */
+  function blkForm(b) {
+    let h = '';
+    const list = shownSettings(b);
+    // A link beside the text it's for (Primary text | Primary link), as the board draws them.
+    const plain = (s) => s && s.type === 'string' && !s.enum;
+    const paired = (k) => /Href$/.test(list[k]?.[0] || '') && plain(list[k]?.[1]) && plain(list[k - 1]?.[1]) && list[k - 1][0].startsWith(list[k][0].slice(0, -4));
+    for (const [k, [n, s]] of list.entries()) {
+      if (paired(k + 1)) { h += '<div class="pair">'; }
+      const v = blkVal(b, n), title = s.title || n, tiers = s['x-tiers'] || {};
+      const label = (x, k) => `${esc((s['x-enum-titles'] || [])[k] || words(x))}${tiers[x] === 'pro' && labelPro() ? ` ${pro()}` : ''}`;
+      let field;
+      if (s.enum && s.enum.length <= 4) {
+        field = `<div class="seg" role="radiogroup" aria-label="${esc(title)}">${s.enum.map((x, k) => `<button role="radio" data-bseg="${esc(n)}" data-v="${esc(x)}" aria-pressed="${String(v) === x}">${label(x, k)}</button>`).join('')}</div>`;
+      } else if (s.enum) {
+        field = `<vscode-single-select data-f="${esc(n)}" aria-label="${esc(title)}">${s.enum.map((x, k) => `<vscode-option value="${esc(x)}" ${String(v) === x ? 'selected' : ''}>${label(x, k)}</vscode-option>`).join('')}</vscode-single-select>`;
+      } else if (s.type === 'boolean') {
+        field = check(n, title, isOn(v));
+      } else if (named(s.default).length > 60) {
+        field = `<vscode-textarea data-f="${esc(n)}" value="${esc(v)}" rows="2" resize="vertical" aria-label="${esc(title)}"></vscode-textarea>`;
+      } else {
+        field = textField(n, v, title, '', /Href$|Route$|Name$|Src$|^Photo$/.test(n) ? 'class="mono"' : '');
+      }
+      const link = linkHtml(b, n);
+      h += `<div class="f" data-field="${esc(n)}">${s.type === 'boolean' ? '' : `<div class="lab"><span class="ln" title="${esc(s.description || '')}">${esc(title)}</span></div>`}${field}
+        ${under(n)}<p class="fl help" id="link-${esc(n)}" ${link ? '' : 'hidden'}>${link}</p><p class="fl warnl" data-bwarn="${esc(n)}" hidden></p></div>`;
+      if (paired(k)) { h += '</div>'; }
+    }
+    return h;
+  }
+
+  /** Where it goes: into a page (or layout) where izzy puts it, or above a line of one (`--at <file>:<line>`). */
+  function placeHtml(b) {
+    if (!intoKey(b)) { return ''; }
+    const mode = placeMode(b), lay = forLayout(b), cur = intoOf(b);
+    const pages = lay ? [] : [...new Map((view?.app?.routes || []).filter((r) => /\.razor$/i.test(r.file)).map((r) => [r.file, r])).values()]
+      .sort((x, y) => plainAddress(x.address).localeCompare(plainAddress(y.address)));
+    const choices = [...pages.map((r) => [r.file, `${base(r.file)} · ${plainAddress(r.address)}`]), ...layoutFiles().map((f) => [f, `${base(f)} · layout`])];
+    if (cur && !choices.some(([f]) => f === cur)) { choices.unshift([cur, `${base(cur)}${(view?.app?.routes || []).some((r) => r.file === cur) ? '' : ' · no address'}`]); }
+    const what = lay ? 'Layout' : 'Page';
+    const sel = `<vscode-single-select data-f="Into" aria-label="${what}" combobox>${cur ? '' : `<vscode-option value="" selected>Choose a ${what.toLowerCase()}</vscode-option>`}${choices.map(([f, t]) => `<vscode-option value="${esc(f)}" ${f === cur ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`;
+    const desc = String(b.settings[intoKey(b)].description || '');
+    const note = mode === 'line' ? '' : lay ? 'The block goes at the end of the layout, so every page that uses it shows the block.'
+      : /after its/i.test(desc) ? 'The block goes after the page’s title.' : /at the end/i.test(desc) ? 'The block goes at the end of the page.' : '';
+    const seg = `<div class="seg" role="radiogroup" aria-label="Where it goes"><button role="radio" data-bplace="into" aria-pressed="${mode === 'into'}">${lay ? 'In a layout' : 'In a page'}</button><button role="radio" data-bplace="line" aria-pressed="${mode === 'line'}">At a line</button></div>`;
+    const line = mode === 'line' ? `<div class="f" data-field="${LINE}">${lab('Line')}<vscode-textfield data-f="${LINE}" value="${esc(BV(b)[LINE] ?? '')}" placeholder="12" aria-label="Line" class="num"></vscode-textfield>${under(LINE, 'The block goes above this line.')}</div>` : '';
+    return `<section class="place" aria-label="Where it goes"><h3 class="st">Where it goes</h3>${seg}
+      <div class="f" data-field="Into">${lab(what)}${sel}${under('Into', note)}</div>${line}</section>`;
+  }
+
+  /** izzy's warnings from its preview, under the setting they name (Hero's HeadingLevel), with its fix when it says
+   *  one ("set HeadingLevel to 2"). */
+  function blkWarnings() {
+    const b = openBlk();
+    if (!b) { return; }
+    const s = summary[K(item)];
+    const ws = s && typeof s === 'object' && !s.error ? s.warnings || [] : [];
+    for (const el of document.querySelectorAll('[data-bwarn]')) {
+      const n = el.dataset.bwarn, w = ws.find((x) => x.includes(n));
+      el.hidden = !w;
+      if (!w) { el.innerHTML = ''; continue; }
+      const fix = new RegExp(`set ${n} to (\\w+)`).exec(w)?.[1];
+      el.innerHTML = `${icon('warning', 'wi')}<span>${esc(w.replace(/^[\w-]+: /, ''))}${fix && String(blkVal(b, n)) !== fix ? ` <button class="link" data-bfree="${esc(n)}" data-v="${esc(fix)}">Use ${esc(words(fix))}</button>` : ''}</span>`;
+      for (const x of el.querySelectorAll('[data-bfree]')) { x.addEventListener('click', () => { BV(b)[n] = x.dataset.v; again(`[data-bseg="${n}"][data-v="${x.dataset.v}"]`); }); }
+    }
+  }
+
+  /** "Adds Hero to Home.razor and creates hero-screenshot.svg." */
+  function blkMakes(s) {
+    const b = openBlk(), into = intoOf(b), created = s.created || [], changed = s.changed || [];
+    if (!created.length && !changed.length) { return 'izzy has nothing to change.'; }
+    const line = placeMode(b) === 'line' ? String(BV(b)[LINE] ?? '').trim() : '';
+    const others = changed.filter((f) => f !== into);
+    const parts = [changed.includes(into) ? `adds ${b.name} to ${base(into)}${line ? ` above line ${line}` : ''}` : '', created.length ? `creates ${filesText(created)}` : '', others.length ? `changes ${andList(others.map(base))}` : ''].filter(Boolean);
+    return `${cap(andList(parts))}.${forLayout(b) && changed.includes(into) ? ' Every page that uses the layout shows it.' : ''}`;
+  }
+
+  /** What's left to the app and the pages its links need, said again in the review. */
+  function blkNotes() {
+    const b = openBlk();
+    if (!b) { return []; }
+    const finish = (b.considerations || []).filter((c) => /yours to add|add (that|both) where/i.test(c));
+    return [...finish, ...missingLinks(b).map((l) => `There is no page at ${l.at} yet, so the block’s link to it goes nowhere.`)];
+  }
+
+  /** What else changed besides the page it went into: "Created hero-screenshot.svg." */
+  function blkDid(p) {
+    const others = p.changed.filter((f) => f !== p.file);
+    const parts = [p.created.length ? `created ${filesText(p.created)}` : '', others.length ? `changed ${andList(others.map(base))}` : ''].filter(Boolean);
+    return parts.length ? `${cap(andList(parts))}.` : '';
+  }
+
+  /** The result's next steps: Preview, Open, the method the app finishes, and pages its links need. */
+  function blkApplied(p) {
+    const b = blkOf(p.item) || {};
+    const head = `Added ${esc(b.name || 'the block')} to ${esc(base(p.file || ''))}.`;
+    const finish = (b.considerations || []).find((c) => /`(\w+)` method/.test(c));
+    const method = finish && /`(\w+)` method/.exec(finish)[1];
+    let next = p.route ? btn('previewIt', `${icon('preview')} Preview ${esc(p.route)}`) : '';
+    if (p.file) { next += `<vscode-button secondary data-open="${esc(p.file)}">Open ${esc(base(p.file))}</vscode-button>`; }
+    if (method) { next += `<vscode-button secondary data-openfind="${esc(method)}">Open ${esc(method)}</vscode-button>`; }
+    next += (p.links || []).map((l) => linkButton(l, false)).join('');
+    const extra = finish ? card(`<b>Yours to finish.</b> ${md(finish)}`, '', 'edit', 'plain') : '';
+    return { head, next, extra };
+  }
+
+  function wireBlocks() {
+    if (!isBlk(item)) { return; }
+    const b = openBlk();
+    if (!b) { return; }
+    for (const x of document.querySelectorAll('[data-bseg]')) { x.addEventListener('click', () => { BV(b)[x.dataset.bseg] = x.dataset.v; again(`[data-bseg="${x.dataset.bseg}"][data-v="${x.dataset.v}"]`); }); }
+    for (const x of document.querySelectorAll('[data-bplace]')) { x.addEventListener('click', () => { BV(b).Place = x.dataset.bplace; again(x.dataset.bplace === 'line' ? `[data-f="${LINE}"]` : `[data-bplace="into"]`); }); }
+    for (const x of document.querySelectorAll('.gate [data-bfree], .card2 [data-bfree]')) { x.addEventListener('click', () => { BV(b)[x.dataset.bfree] = x.dataset.v; again(); }); }
+    const ap = phase[K(item)];
+    for (const x of document.querySelectorAll('[data-openfind]')) {
+      x.addEventListener('click', () => host.postMessage({ type: 'openFind', find: x.dataset.openfind, paths: [...(ap?.created || []), ...(ap?.changed || [])].filter((f) => /\.razor$/i.test(f)) }));
+    }
+    blkWarnings();
+  }
+
+  /** After typing in a block's text: the lines under its fields (links, mistakes), then the bar. */
+  function blkRefresh() {
+    const b = openBlk(), p = problems();
+    for (const el of document.querySelectorAll('[data-field]')) {
+      const n = el.dataset.field, u = $('under-' + n);
+      if (u) {
+        const bad = p[n], note = n === LINE ? 'The block goes above this line.' : u.classList.contains('help') ? u.textContent : '';
+        u.className = `fl ${bad ? 'bad' : 'help'}`;
+        u.hidden = !bad && !note;
+        u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}</span>` : esc(note || '');
+      }
+      const tf = el.querySelector(`vscode-textfield[data-f="${n}"]`);
+      if (tf) { if (p[n]) { tf.setAttribute('invalid', ''); } else { tf.removeAttribute('invalid'); } }
+      const l = $('link-' + n);
+      if (l && b) { const html = linkHtml(b, n); l.hidden = !html; l.innerHTML = html; wireLinks(l); }
+    }
+    send();
+  }
+
+  /** "New Blank Page at /get-started…" and "Add the Legal Page…": that item, its address filled in. */
+  function wireLinks(root = document) {
+    for (const x of root.querySelectorAll('[data-newpage]')) {
+      x.addEventListener('click', () => {
+        const at = x.dataset.newpage.replace(/^\/+/, '');
+        if (x.dataset.legal) {
+          const legal = (view?.templates || []).find((t) => t.id === 'legal');
+          // Legal's own address (privacy) needs nothing; another (terms) gets its name and title from the address.
+          if (legal && at !== String(legal.settings.Route?.default ?? '')) { Object.assign(E('tpl:legal'), { Route: at, Name: pascal(at), Title: cap(at.replace(/-/g, ' ')) }); }
+          choose('tpl:legal');
+        } else {
+          Object.assign(E('page'), { Name: pascal(at), Route: at });
+          if (phase.page?.kind) { delete phase.page; }
+          choose('page');
+        }
+      });
+    }
+  }
+
   // ------------------------------------------------------------ messages from the IDE
 
   window.addEventListener('message', (e) => {
@@ -1055,7 +1353,7 @@
         render(); send(); break;
       }
       case 'command': commands[K(m.item)] = m.text; if (K(m.item) === K(item) && $('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } break;
-      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
+      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
       case 'preparing': phase[K(m.item)] = 'preparing'; render(); break;
       case 'review': phase[K(m.item)] = { kind: 'review', ...m }; render(); break;
       case 'reviewEnd': if (phase[K(m.item)] === 'discarded') { edits[K(m.item)] = {}; } delete phase[K(m.item)]; render(); send(); break;
@@ -1063,7 +1361,8 @@
       case 'applied': {
         const v = izzyValues(m.item);
         phase[K(m.item)] = { kind: 'applied', what: m.what, created: m.created || [], changed: m.changed || [], values: { ...E(m.item) }, izzy: v, label: label(m.item),
-          item: m.item, route: m.item === 'page' ? plainAddress(routeOf()) : isCrud(m.item) && !v.Models ? crudRoute() : tplOf(m.item) ? tplRoute(tplOf(m.item)) : '', one: String(v.Singular || cdef('Singular') || v.Model || ''), plural: String(v.Plural || cdef('Plural') || v.Model || '') };
+          item: m.item, route: m.item === 'page' ? plainAddress(routeOf()) : isCrud(m.item) && !v.Models ? crudRoute() : tplOf(m.item) ? tplRoute(tplOf(m.item)) : blkOf(m.item) ? blkRoute(blkOf(m.item)) : '',
+          file: blkOf(m.item) ? intoOf(blkOf(m.item)) : undefined, links: blkOf(m.item) ? missingLinks(blkOf(m.item)) : [], one: String(v.Singular || cdef('Singular') || v.Model || ''), plural: String(v.Plural || cdef('Plural') || v.Model || '') };
         // Applied: the next one starts empty; Undo can bring these back.
         edits[K(m.item)] = {};
         render(); break;
@@ -1082,7 +1381,7 @@
   });
 
   /** "the page Invoices", "CRUD for Deal". */
-  const label = (i) => (isCrud(i) ? `CRUD for ${andList(picked()) || 'a model'}` : isTpl(i) ? (tplOf(i)?.name || 'a page template') : `the ${i === 'page' ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
+  const label = (i) => (isCrud(i) ? `CRUD for ${andList(picked()) || 'a model'}` : isTpl(i) ? (tplOf(i)?.name || 'a page template') : isBlk(i) ? (blkOf(i)?.name || 'a block') : `the ${i === 'page' ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
 
   // ------------------------------------------------------------ the page
 
@@ -1099,7 +1398,7 @@
     const where = `${item}:${typeof p === 'object' ? p?.kind : p || ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
     app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="What to add"><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="What to add">${listHtml()}</div></nav>`}
-      <div class="pane"><main id="main" class="${isTpl(item) && settings ? 'wide' : ''}">${narrow && settings ? pick : ''}${body()}</main>${settings && view?.settings?.[item] && (!isCrud(item) || true) ? barHtml() : ''}</div></div>`;
+      <div class="pane"><main id="main" class="${(isTpl(item) || isBlk(item)) && settings ? 'wide' : ''}">${narrow && settings ? pick : ''}${body()}</main>${settings && view?.settings?.[item] && (!isCrud(item) || true) ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
     if (pane) { pane.scrollTop = top; }
@@ -1127,7 +1426,10 @@
 
   function body() {
     const it = view?.items?.find((x) => x.id === item);
-    if (!it) { return isTpl(item) && !view?.templates && !view?.errors?.templates ? `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for its page templates…</span></div>` : ''; }
+    if (!it) {
+      if (isBlk(item) && view?.errors?.blocks) { return card(`<b>izzy couldn’t get the list of blocks.</b> ${esc(view.errors.blocks)}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
+      return (isTpl(item) && !view?.templates && !view?.errors?.templates) || (isBlk(item) && !view?.blocks) ? `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>${isBlk(item) ? 'Getting the blocks from izzy…' : 'Asking izzy for its page templates…'}</span></div>` : '';
+    }
     const p = phase[K(item)];
     if (p === 'preparing') { return `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>izzy is working out the changes…</span></div>`; }
     if (p?.kind === 'review') { return reviewHtml(p); }
@@ -1139,6 +1441,7 @@
     if (!view.settings?.[item]) { return head + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div>`; }
     if (isCrud(item)) { return `${models().length ? gateHtml() : ''}${head}${undone}<div class="form" data-form>${crudHtml()}</div>`; }
     if (isTpl(item)) { return `${undone}<div class="tpl">${tplPage(openTpl())}</div>`; }
+    if (isBlk(item)) { return `${undone}<div class="tpl blk">${blkPage(openBlk())}</div>`; }
     return `${head}${undone}<div class="form" data-form>${item === 'page' ? pageForm() : razorForm()}</div>`;
   }
 
@@ -1153,6 +1456,7 @@
    *  "Review Changes" hid what you'd get). Configure keeps Review Changes: it changes settings, it doesn't add. */
   function addButton() {
     if (item === 'razor') { return 'Add Component…'; }
+    if (isBlk(item)) { return 'Add Block…'; }
     if (item === 'crudGrid') { return 'Add the Data Grid…'; }
     if (item === 'crudPages') { return C().Part ? 'Add the Page…' : 'Add CRUD Pages…'; }
     return 'Add Page…';
@@ -1169,6 +1473,8 @@
     else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); }
     else if (isTpl(item) && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add this page.'; }
     else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); }
+    else if (isBlk(item) && blkGate(openBlk())) { const g = blkGate(openBlk()); html = g === 'account' ? 'Sign in to add this block.' : g === 'pro' ? `${esc(openBlk().name)} needs Pro.` : `Your ${esc(String(blkProPick(openBlk())[1].title || 'setting').toLowerCase())} choice needs Pro.`; }
+    else if (isBlk(item) && blkBlocked()) { html = esc(blkBlocked()); }
     else if (bad.length) { html = bad.length === 1 && LABELS[bad[0]] ? `Fix the ${isCrud(item) && bad[0] === 'Route' ? 'address' : LABELS[bad[0]]} to see what will be created.` : `Fix the ${bad.length} settings marked to see what will be created.`; }
     else if (!name() && !(isCrud(item) && picked().length)) { html = isCrud(item) ? 'Pick a model to see what will be created.' : `Give the ${item === 'page' ? 'page' : 'component'} a name to see what will be created.`; }
     else if (!s || s === 'asking' || s.key !== JSON.stringify(izzyValues(item))) { html = 'izzy is working it out…'; }
@@ -1190,6 +1496,7 @@
   /** "Creates Components/Pages/Invoices.razor at /invoices and adds a link to NavMenu.razor." */
   function makes(s) {
     const created = s.created || [], changed = s.changed || [];
+    if (isBlk(item)) { return blkMakes(s); }
     if (!created.length && !changed.length) { return 'izzy has nothing to change.'; }
     const v = izzyValues(item);
     const nav = item === 'page' ? !!v.Nav : isCrud(item) && v.Nav !== false;
@@ -1218,6 +1525,7 @@
   function intent(i) {
     if (isCrud(i)) { return crudIntent(); }
     if (isTpl(i)) { const t = tplOf(i); return t ? `${t.name} at ${tplRoute(t)}. ${t.summary}` : ''; }
+    if (isBlk(i)) { const b = blkOf(i); if (!b) { return ''; } const line = placeMode(b) === 'line' ? String(BV(b)[LINE] ?? '').trim() : ''; return `${b.name} ${line ? `above line ${line} of` : 'in'} ${base(intoOf(b))}. ${b.summary}`; }
     const v = izzyValues(i);
     if (i === 'page') {
       const who = v.Access === 'Everyone' ? ' that everyone may open' : v.Access === 'Authenticated' ? ' that anyone signed in may open' : v.Access ? ` that people who have ${v.Access} may open` : '';
@@ -1240,8 +1548,8 @@
       ${icon(f.kind === 'new' ? 'new-file' : 'edit')}<span class="p">${esc(f.path)}</span><span class="chip">${f.kind === 'new' ? 'New' : 'Changed'}</span>
       <span class="plus">${f.added ? `+${f.added}` : ''}</span>${f.removed ? `<span class="minus">−${f.removed}</span>` : ''}</button></li>`).join('');
     const pkgs = (r.packages || []).map((p) => card(`This adds the ${esc(p)} package.`, '', 'package', 'plain')).join('');
-    const notes = [isCrud(item) ? crudShows() : '', ...(r.warnings || [])].filter(Boolean);
-    const notesHtml = notes.length ? `<div class="card2 plain notes">${notes.map((w, k) => `<div class="nl">${icon(k === 0 && isCrud(item) ? 'info' : 'warning', 'ic')}<span>${esc(w)}</span></div>`).join('')}</div>` : '';
+    const notes = [...[isCrud(item) ? crudShows() : '', ...(isBlk(item) ? blkNotes() : [])].filter(Boolean).map((w) => ['info', w]), ...(r.warnings || []).map((w) => ['warning', w])];
+    const notesHtml = notes.length ? `<div class="card2 plain notes">${notes.map(([ic, w]) => `<div class="nl">${icon(ic, 'ic')}<span>${md(w)}</span></div>`).join('')}</div>` : '';
     const stale = r.stale ? card('Nothing was written. A file changed after the review, so izzy looked again. These are the changes now.', '', 'refresh', 'warn') : '';
     return `<section class="review" aria-label="Review">${stale}<h2 class="title">Add ${esc(label(item))}: review the changes</h2>
       <p class="sub">${esc(intent(item))} ${n ? cap(count) : ''}</p>
@@ -1266,6 +1574,8 @@
     let head, next = '', extra = '';
     if (isTpl(item)) {
       ({ head, next, extra } = tplApplied(p));
+    } else if (isBlk(item)) {
+      ({ head, next, extra } = blkApplied(p));
     } else if (item === 'page') {
       head = `Added ${esc(p.label)} at ${esc(p.route)}.`;
       const navFile = p.changed.find((f) => /nav|layout/i.test(base(f)));
@@ -1287,7 +1597,7 @@
       head = `Added CRUD for ${esc(v.Model || '')} at ${esc(p.route)}.`;
       next = `${btn('previewIt', `${icon('preview')} Preview ${esc(p.route)}`)}${btn('siteMap', 'Show in Site Map', true)}`;
     }
-    return `${card(`<b>${head}</b> ${esc(didText(p))}`, btn('undo', `${icon('discard')} Undo`, true) + btn('build', 'Build the App', true), 'pass', 'ok')}${extra}
+    return `${card(`<b>${head}</b> ${esc(isBlk(item) ? blkDid(p) : didText(p))}`, btn('undo', `${icon('discard')} Undo`, true) + btn('build', 'Build the App', true), 'pass', 'ok')}${extra}
       ${next ? `<h3 class="next">Next</h3><div class="buttons">${next}</div>` : ''}
       <p><button class="link" id="another">Add Another…</button></p>`;
   }
@@ -1318,6 +1628,7 @@
   function refresh() {
     if (!view?.settings?.[item] || phase[K(item)]?.kind && phase[K(item)].kind !== 'undone') { return; }
     if (isCrud(item)) { send(); return; }
+    if (isBlk(item)) { blkRefresh(); return; }
     const p = problems();
     const notes = {
       page: { Name: 'Use a C# name, like InvoiceList.', Route: 'Leave it empty and izzy makes it from the name.' },
@@ -1405,7 +1716,7 @@
       const path0 = e.composedPath()[0];
       const pn = e.target.closest?.('[data-pname]');
       if (pn) { setParam(Number(pn.dataset.pname), 'name', String(path0.value ?? pn.value ?? '')); return; }
-      const el = e.target.closest?.('vscode-textfield[data-f]');
+      const el = e.target.closest?.('vscode-textfield[data-f], vscode-textarea[data-f]');
       if (!el) { return; }
       E(item)[el.dataset.f] = String(path0.value ?? el.value ?? '');
       refresh();
@@ -1414,11 +1725,11 @@
       const pt = e.target.closest?.('[data-ptype]');
       if (pt) { if (pt.value) { setParam(Number(pt.dataset.ptype), 'type', pt.value); } return; }
       const el = e.target.closest?.('[data-f]');
-      if (!el || el.tagName === 'VSCODE-TEXTFIELD' || !el.dataset.f) { return; }
+      if (!el || el.tagName === 'VSCODE-TEXTFIELD' || el.tagName === 'VSCODE-TEXTAREA' || !el.dataset.f) { return; }
       const n = el.dataset.f;
       E(item)[n] = el.tagName === 'VSCODE-CHECKBOX' ? el.checked : String(el.value);
       // What depends on it shows or hides (the item template, the store's connection, the access note): drawn again, the focus kept.
-      if (isCrud(item) || ['TypeParam', 'Access', 'Mode', 'CodeBehind', 'Css'].includes(n)) {
+      if (isCrud(item) || isBlk(item) || ['TypeParam', 'Access', 'Mode', 'CodeBehind', 'Css'].includes(n)) {
         if (n === 'TypeParam' && !el.checked) { E('razor').ItemTemplate = false; }
         again(`[data-f="${n}"]`); return;
       }
@@ -1474,7 +1785,7 @@
     $('restore')?.addEventListener('click', () => { const p = phase[K(item)]; edits[K(item)] = { ...(p.before || {}) }; delete phase[K(item)]; render(); send(); });
     $('another')?.addEventListener('click', () => { edits[K(item)] = {}; delete phase[K(item)]; render(); send(); document.querySelector('[data-f="Name"]')?.focus(); });
     const ap = phase[K(item)];
-    const main0 = ap?.created?.find((f) => f.endsWith('.razor'));
+    const main0 = ap?.file || ap?.created?.find((f) => f.endsWith('.razor'));
     $('previewIt')?.addEventListener('click', () => host.postMessage({ type: 'preview', path: main0, address: ap.route }));
     $('siteMap')?.addEventListener('click', () => host.postMessage({ type: 'siteMap', path: main0 }));
     for (const b of document.querySelectorAll('[data-open]')) { b.addEventListener('click', () => host.postMessage({ type: 'openFile', path: b.dataset.open })); }
@@ -1485,6 +1796,8 @@
     $('getPro')?.addEventListener('click', () => host.postMessage({ type: 'getPro' }));
     wireCrud();
     wireTemplates();
+    wireBlocks();
+    wireLinks();
     for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
     for (const b of document.querySelectorAll('[data-tagain]')) { b.addEventListener('click', () => { delete phase[K(item)]; render(); send(); }); }
     for (const b of document.querySelectorAll('[data-goitem]')) { b.addEventListener('click', () => choose(b.dataset.goitem)); }

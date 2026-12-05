@@ -253,3 +253,17 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .tpl .arow2 { display: flex; gap: 6px; align-items: center; }
 .tpl .arow2 vscode-textfield { flex: 1; }
 .tpl .another { margin-top: 6px; }
+
+/* Blocks: the picture as wide as a template's, the settings at a form's width; a text and its link side by side. */
+.blk .form { max-width: 720px; }
+.blk .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+.narrow .blk .pair { grid-template-columns: minmax(0, 1fr); }
+/* Where it goes: a section of its own, under the shared h3's divider, its heading and switch in line with the fields. */
+.blk .place { display: flex; flex-direction: column; gap: 8px; }
+.blk .place h3.st { margin: 16px 0 0; padding: 16px 0 0 12px; }
+.blk .place .seg { align-self: flex-start; }
+.blk vscode-textfield.num { width: 100px; }
+.fl.warnl { display: flex; gap: 6px; align-items: flex-start; color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); }
+.fl.warnl .wi { flex: none; margin-top: 1px; }
+.fl.warnl span { color: var(--vscode-foreground); }
+.blk .place > .seg { margin-left: 12px; }

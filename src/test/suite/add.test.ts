@@ -161,6 +161,51 @@ suite('Add page', () => {
     assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
   });
 
+  test('Blocks: each an item under Blocks in the site’s order, the place as --into or --at, izzy’s heading warning, Sign-up applied with --expect and undone', async () => {
+    // Add › Block… opens the page on Hero the first time.
+    await vscode.commands.executeCommand('izzy.addKind', { kind: 'block' });
+    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'blk:hero');
+    const view = await ready('blk:hero');
+    const ids = (view.blocks ?? []).map((b) => b.id);
+    assert.ok(['hero', 'features', 'pricing', 'testimonials', 'team', 'faq', 'articles', 'signup', 'contact', 'empty-state', 'footer', 'cookies'].every((x) => ids.includes(x)), `izzy’s blocks: ${ids.join(', ')}`);
+    assert.strictEqual(ids[0], 'hero', 'The top of a landing page first.');
+    // The list ends with the blocks, each with its tags and its own settings.
+    const listed = view.items.map((x) => x.id);
+    assert.deepStrictEqual(listed.slice(-ids.length), ids.map((x) => `blk:${x}`), listed.join(', '));
+    assert.ok(view.items.filter((x) => x.id.startsWith('blk:')).every((x) => x.group === 'Blocks' && x.tags?.length), JSON.stringify(view.items));
+    assert.ok(view.settings['blk:hero']?.HeadingLevel && view.settings['blk:footer']?.Into, 'Each block’s settings are its item’s.');
+    assert.ok(view.app!.layoutFiles?.includes('Components/Layout/MainLayout.razor'), JSON.stringify(view.app!.layoutFiles));
+
+    // The commands as the page sends them: an emptied text is sent empty; a line is --at; a layout is --into.
+    const command = async (id: string, values: Record<string, unknown>) => {
+      posted.length = 0;
+      await fromAddPage({ type: 'values', item: `blk:${id}`, values, preview: false });
+      return lastOf<{ text: string }>('command')?.text ?? '';
+    };
+    assert.match(await command('hero', { SecondaryText: '', HeadingLevel: '2' }), /izzy add block hero --secondary-text (''|"") --heading-level 2$/);
+    assert.match(await command('pricing', { Into: 'Components/Pages/Home.razor', __line: '3' }), /izzy add block pricing --at Components\/Pages\/Home\.razor:3$/);
+    assert.match(await command('footer', { ShowBrand: false, Into: 'Components/Layout/MainLayout.razor' }), /izzy add block footer --show-brand false --into Components\/Layout\/MainLayout\.razor$/);
+
+    // Hero on Home.razor: izzy's preview warns about a second level-1 heading, which the page puts by Heading level.
+    await wait(1000);
+    posted.length = 0;
+    await fromAddPage({ type: 'values', item: 'blk:hero', values: {}, preview: true });
+    const hero = await until(() => lastOf<{ changed?: string[]; warnings?: string[]; error?: string }>('summary'));
+    assert.ok(hero.changed?.some((f) => /Home\.razor$/.test(f)) && hero.warnings?.some((w) => /HeadingLevel/.test(w)), JSON.stringify(hero));
+
+    // Sign-up: the review, Apply with --expect, Undo.
+    await fromAddPage({ type: 'item', item: 'blk:signup' });
+    const values = { Kind: 'Newsletter' };
+    izzyRuns.length = 0;
+    const r = await review('blk:signup', values, true);
+    assert.ok(r.files.some((f) => /Home\.razor$/.test(f.path) && f.kind === 'changed'), JSON.stringify(r.files));
+    assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'block' && a[2] === 'signup' && a.includes('--kind') && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
+    assert.ok(differences().some((d) => /^changed .*Home\.razor$/.test(d)), differences().join(', '));
+    await fromAddPage({ type: 'undo' });
+    assert.deepStrictEqual(lastOf<{ done: boolean }>('undone'), { type: 'undone', done: true });
+    assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
+  });
+
   test('Add… opens the Add page on the item it was last on; Add › Page… and CRUD… on their kind’s item last used', async () => {
     await vscode.commands.executeCommand('izzy.newPage');
     await until(() => lastOf<{ item: string }>('item')?.item === 'page' || undefined);

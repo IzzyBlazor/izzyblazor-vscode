@@ -8,7 +8,7 @@ import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, PageTemplate, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -319,8 +319,6 @@ export async function activate(context: vscode.ExtensionContext) {
   // Project › Add's shortcuts by kind (Israel, Dec 5): each opens the page on its kind, on the item last used.
   cmd('izzy.addKind', (arg?: { kind?: 'page' | 'component' | 'crud' | 'block'; project?: ProjectInfo }) => {
     const kind = arg?.kind ?? 'page';
-    // Blocks aren't on the Add page yet: until then, the catalog's blocks.
-    if (kind === 'block') { return searchCatalog(catalog, ['block']).then((item) => (item ? openItem(item) : undefined)); }
     return addPage(lastAddItemOf(kind), arg?.project ? { project: arg.project } : undefined);
   });
   cmd('izzy.newPage', (arg?: unknown) => addPage('page', arg));
@@ -895,20 +893,32 @@ async function addPage(item: AddItemId, arg?: unknown) {
     const admins = Array.isArray(Admins) ? Admins.map(String).filter((x) => x.trim()).flatMap((x) => ['--admin', x.trim()]) : [];
     return ['add', 'page', id, ...(d ? settingFlags(d, rest) : []), ...admins, ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
   };
+  // Blocks: izzy's descriptions, by id; the place is `--into <file>`, or `--at <file>:<line>` with a line (blockPlace).
+  const blkDescs = new Map<string, ItemDescription>();
+  const blockArgs = (p: ProjectInfo, id: string, v: Record<string, unknown>) => {
+    const d = blkDescs.get(id);
+    const place = d && blockPlace(d);
+    return ['add', 'block', id, ...(place ? place.flags(v as Values) : d ? settingFlags(d, v) : []), '--project', p.csproj.fsPath];
+  };
+  const described = async (p: ProjectInfo, x: ListItem, kind: 'page' | 'block', into: Map<string, ItemDescription>): Promise<PageTemplate> => {
+    const d = await izzy.describe({ id: x.id, kind }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] };
+    into.set(x.id, d);
+    return {
+      id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? x.tier ?? 'account'), docs: d.docs ?? null,
+      picture: d.picture ?? null,
+      screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
+      requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
+    };
+  };
   const host: AddHost = {
     templates: async (p) => {
       const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
       const ids = all.filter((x) => x.kind === 'page' && !['page', 'razor', 'crud'].includes(x.id));
-      return Promise.all(ids.map(async (x): Promise<PageTemplate> => {
-        const d = await izzy.describe({ id: x.id, kind: 'page' }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] };
-        tplDescs.set(x.id, d);
-        return {
-          id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? 'account'), docs: d.docs ?? null,
-          picture: d.picture ?? null,
-          screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
-          requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
-        };
-      }));
+      return Promise.all(ids.map((x) => described(p, x, 'page', tplDescs)));
+    },
+    blocks: async (p) => {
+      const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
+      return Promise.all(all.filter((x) => x.kind === 'block' || x.kind === 'section').map((x) => described(p, x, 'block', blkDescs)));
     },
     configure: async (p, tab) => { await configurePage(tab, p); },
     crud: async (p) => {
@@ -943,6 +953,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
     args: (p, id, v) => {
       if (isCrud(id)) { return crudArgs(p, v); }
       if (isTpl(id)) { return templateArgs(p, { ...v, Template: id.slice(4) }); }
+      if (isBlk(id)) { return blockArgs(p, id.slice(4), v); }
       const desc = descs.get(id);
       return ['add', id, ...(desc ? settingFlags(desc, v) : []), '--project', p.csproj.fsPath];
     },
@@ -976,15 +987,14 @@ async function addPage(item: AddItemId, arg?: unknown) {
   };
   // A model's .cs file right-clicked in the Explorer picks that model.
   const modelFile = isCrud(item) && arg instanceof vscode.Uri && /\.cs$/i.test(arg.fsPath) ? path.relative(project.root.fsPath, arg.fsPath).split(path.sep).join('/') : undefined;
-  await showAdd(project, host, item, modelFile ? { ModelPath: modelFile } : folder && !isCrud(item) ? { Folder: folder } : undefined);
+  await showAdd(project, host, item, modelFile ? { ModelPath: modelFile } : folder && (item === 'page' || item === 'razor') ? { Folder: folder } : undefined);
 }
 
 /** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */
 async function addApp(project: ProjectInfo): Promise<AddApp> {
-  const [routes, layouts, nav, auth, defaultLayout, db, email, items] = await Promise.all([
+  const [routes, layoutUris, nav, auth, defaultLayout, db, email, items] = await Promise.all([
     findRoutes(project).catch(() => [] as Route[]),
-    vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50)
-      .then((us) => us.map((u) => path.basename(u.fsPath, '.razor')).sort(), () => [] as string[]),
+    vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50).then((us) => us, () => [] as vscode.Uri[]),
     hasNavigation(project).catch(() => false),
     readConfig(project, 'auth').then((s) => s as AuthState, () => undefined),
     // The router's DefaultLayout="typeof(Layout.MainLayout)", in Routes.razor (or App.razor in older apps).
@@ -1000,8 +1010,10 @@ async function addApp(project: ProjectInfo): Promise<AddApp> {
     readConfig(project, 'email').then((s) => s as EmailState, () => undefined),
     readItems(project),
   ]);
+  const layouts = layoutUris.map((u) => path.basename(u.fsPath, '.razor')).sort();
+  const layoutFiles = layoutUris.map((u) => path.relative(project.root.fsPath, u.fsPath).split(path.sep).join('/')).sort();
   return {
-    defaultLayout,
+    defaultLayout, layoutFiles,
     routes: routes.map((r) => ({ address: r.template, file: path.relative(project.root.fsPath, r.uri.fsPath).split(path.sep).join('/') })),
     layouts, nav, signIn: !!auth && isSetUp(auth), policies: (auth?.policies ?? []).map((x) => x.name),
     db: db ? { provider: db.provider ? providerName(db.provider) : undefined, context: db.context?.name, connection: db.connection?.name } : undefined,

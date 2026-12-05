@@ -422,3 +422,10 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** in `show <kind> <id> --json`, for `picture` and each of `screens`: both sizes, `{ "light": …, "dark": …, "light2x": …, "dark2x": …, "width": 1080, "height": 675 }` (the size it's meant to be shown at, in CSS pixels; `light`/`dark` the 1× files, `light2x`/`dark2x` the 2×). The same for the thumbnails is not needed.
     - **Why:** with both, the page draws a picture at its own size and lets the browser pick the file for the display (`srcset`), so its text is as sharp as the app's own on any display.
     - **Stopgap:** screens are taken as 2× and drawn at half their width, pictures as 1× and drawn at their width, each never larger, so nothing is stretched; clicking the picture shows it at 100% (one image pixel to one screen pixel), to scroll and read.
+
+## Add › Blocks (Dec 5)
+
+55. **A block's Pro layouts fail.** In izzy 0.1.0-alpha.33, signed in on the Pro preview (`izzy account --json`: `"plan": "preview"`), every block setting value that `x-tiers` marks `pro` stops the preview with exit 1: `izzy add block faq --layout Split --dry-run --json` prints "faq: an insert's textFrom names layouts/Split.razor, which isn't in its files." The same for `features --layout Rows`, `footer --layout Columns --into Components/Layout/MainLayout.razor`, and `testimonials --layout Cards` and `--layout Stats`. The free layouts work.
+    - **Asked:** the Pro layouts' files in the blocks izzy downloads for a Pro (or preview) account, so these previews make their changes; and, for a plan without Pro, the same refusal the other Pro items give (exit code and message naming Pro), not the missing file.
+    - **Why:** the Add page offers each block's layouts as a switch, the Pro ones labeled, and Add Block… previews and applies what izzy makes.
+    - **Stopgap:** without Pro the page stops a Pro layout before izzy runs (Get Pro… or Use <the free one>); with Pro or the preview, izzy's sentence shows in the bar, and Add Block… shows its refusal in the page.

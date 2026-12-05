@@ -4,6 +4,8 @@
 // `izzy add crud --help --json` (the models) and crud-model.json `izzy add crud <Model> --help --json`, answered for any model. Open
 // templates.json is the page templates as addPage.ts's PageTemplate[], each an item `tpl:<id>` (item=tpl:legal; &crm the
 // CRM kit, &noaccounts no individual accounts, &email email set up, &tag=<tag> the list's tag filter).
+// blocks.json is izzy's blocks the same way (each `izzy show block <id> --json` as a PageTemplate), each an item `blk:<id>`
+// (item=blk:hero; the preview says Hero's level-1 heading warning, as izzy does on SuperCRM's Home.razor).
 // http://127.0.0.1:5127/?item=page (or razor); &state=review, &state=applied, &state=refused or &state=undone show
 // those states (item=crudGrid or crudPages for CRUD; &pro, &preview (Pro open, labels kept), &signedout for the account), &light the light theme, &name=<Name> types a name, &click=<selector> clicks once drawn (repeatable).
 // Codicons show; VS Code Elements load from media/vendor.
@@ -18,11 +20,13 @@ const crudAll = fs.existsSync(path.join(dataDir, 'crud.json')) ? read('crud.json
 const crudModel = fs.existsSync(path.join(dataDir, 'crud-model.json')) ? read('crud-model.json').parameters.properties : null;
 const templates = fs.existsSync(path.join(dataDir, 'templates.json')) ? JSON.parse(fs.readFileSync(path.join(dataDir, 'templates.json'), 'utf8')) : null;
 for (const t of templates || []) { settings[`tpl:${t.id}`] = t.settings; t.screens ||= []; }
+const blocks = fs.existsSync(path.join(dataDir, 'blocks.json')) ? JSON.parse(fs.readFileSync(path.join(dataDir, 'blocks.json'), 'utf8')) : null;
+for (const b of blocks || []) { settings[`blk:${b.id}`] = b.settings; b.screens ||= []; }
 if (crudAll) { settings.crudGrid = settings.crudPages = crudAll.parameters.properties; }
 settings.razor.Parameters.items['x-app-types'] = ['Contact', 'Company', 'Deal', 'Activity', 'Note', 'UserRow'];
 const app = {
   routes: [{ address: '/', file: 'Components/Pages/Home.razor' }, { address: '/deals', file: 'Components/Pages/Deals/Index.razor' }, { address: '/Account/AccessDenied', file: 'Components/Account/Pages/AccessDenied.razor' }],
-  layouts: ['EmptyLayout', 'MainLayout'], defaultLayout: 'MainLayout', nav: true, db: { provider: 'SQLite', context: 'ApplicationDbContext', connection: 'DefaultConnection' }, signIn: true, policies: ['ViewRecords', 'EditRecords', 'ManageUsers', 'ViewAudit'],
+  layouts: ['EmptyLayout', 'MainLayout'], layoutFiles: ['Components/Layout/EmptyLayout.razor', 'Components/Layout/MainLayout.razor'], defaultLayout: 'MainLayout', nav: true, db: { provider: 'SQLite', context: 'ApplicationDbContext', connection: 'DefaultConnection' }, signIn: true, policies: ['ViewRecords', 'EditRecords', 'ManageUsers', 'ViewAudit'],
 };
 // As addPage.ts's addItems.
 const TPL_ICONS = { users: 'organization', roles: 'shield', 'access-denied': 'lock', 'audit-log': 'history', maintenance: 'tools', legal: 'law' };
@@ -32,6 +36,7 @@ const items = [
   { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Components', icon: 'symbol-class' },
   { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'account' },
   { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'pro' },
+  ...(blocks || []).map((b) => ({ id: `blk:${b.id}`, title: b.name, summary: b.summary, group: 'Blocks', icon: 'symbol-misc', tier: 'account', tags: b.tags })),
 ];
 const vars = (light) => fs.readFileSync(path.join(repo, 'harness', 'configure.js'), 'utf8').match(light ? /\? `([^`]+)`/ : /: `(--vscode-foreground:#CCCCCC[^`]+)`/)[1];
 
@@ -39,8 +44,10 @@ function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
   const item = q.get('item') || 'page';
-  const view = { name: 'SuperCRM', items, settings, errors: {}, templates, app: { ...app, individual: !q.has('noaccounts'), email: q.has('email'), crmKit: q.has('crm'), users: null, made: [] }, account: { signedIn: !q.has('signedout'), pro: q.has('pro') || q.has('preview'), label: !q.has('pro'), preview: q.has('preview') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
-  const files = item === 'page'
+  const view = { name: 'SuperCRM', items, settings, errors: {}, templates, blocks, app: { ...app, individual: !q.has('noaccounts'), email: q.has('email'), crmKit: q.has('crm'), users: null, made: [] }, account: { signedIn: !q.has('signedout'), pro: q.has('pro') || q.has('preview'), label: !q.has('pro'), preview: q.has('preview') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
+  const files = item.startsWith('blk:')
+    ? [{ path: 'Components/Pages/Home.razor', kind: 'changed', added: 24, removed: 0 }, ...(item === 'blk:hero' ? [{ path: 'wwwroot/images/hero-screenshot.svg', kind: 'new', added: 40 }] : [])]
+    : item === 'page'
     ? [{ path: 'Components/Pages/Invoices.razor', kind: 'new', added: 10, removed: 0 }, { path: 'Components/Layout/NavMenu.razor', kind: 'changed', added: 6, removed: 0 }]
     : [{ path: 'Components/Shared/ContactCard.razor', kind: 'new', added: 15 }, { path: 'Components/Shared/ContactCard.razor.css', kind: 'new', added: 4 }];
   const after = st === 'review' ? `post({type:'review',item:'${item}',files:${JSON.stringify(files)},packages:[],warnings:[]});`
@@ -55,6 +62,7 @@ function page(q) {
  if(m.type==='ready')setTimeout(()=>{post({type:'item',item:'${item}'});post({type:'state',view:${JSON.stringify(view)}});${typing}setTimeout(()=>{${after}},${name ? 600 : 50});${clicks}});
  if(m.type==='crudModel'){const s=${JSON.stringify(crudModel)};setTimeout(()=>post({type:'crudModel',model:m.model,settings:s}),200);return;}
  if(m.type==='values'){const v=m.values;post({type:'command',item:m.item,text:'izzy add '+m.item+Object.entries(v).map(([k,x])=>Array.isArray(x)?x.map(y=>' --'+k.toLowerCase().replace(/s$/,'')+' '+y).join(''):' --'+k.toLowerCase()+(x===true?'':' '+x)).join('')});
+  if(m.preview&&m.item.startsWith('blk:')){const into=v.Into||'Components/Pages/Home.razor';setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item==='blk:hero'?['wwwroot/images/hero-screenshot.svg']:m.item==='blk:cookies'?['Components/Blocks/CookieNotice.razor','Components/Pages/Cookies.razor','Consent.cs']:[],changed:[into].concat(m.item==='blk:cookies'?['Program.cs','Components/_Imports.razor']:[]),packages:[],conflicts:[],warnings:m.item==='blk:hero'&&v.HeadingLevel!=='2'?["hero: "+into+" already has a level-1 heading, and the hero's headline is one too. Remove one, or set HeadingLevel to 2."]:[]}),300);return;}
   if(m.preview)setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item.startsWith('tpl:')?['Components/Pages/'+({legal:'Privacy',maintenance:'Maintenance'}[m.item.slice(4)]||'Admin/'+m.item.slice(4))+'.razor']:m.item.startsWith('crud')?['Components/Pages/'+v.Model+'s/'+v.Model+'sGrid.razor','Components/Pages/'+v.Model+'s/'+v.Model+'Dialog.razor']:m.item==='page'?['Components/Pages/'+v.Name+'.razor']:['Components/'+v.Name+'.razor'].concat(v.Css?['Components/'+v.Name+'.razor.css']:[]),changed:m.item.startsWith('crud')?['Program.cs','Components/Layout/NavMenu.razor']:m.item==='page'&&v.Nav?['Components/Layout/NavMenu.razor']:[],packages:[],conflicts:[]}),300);}
  },getState:()=>(${JSON.stringify({ tag: q.get('tag') || '' })}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
