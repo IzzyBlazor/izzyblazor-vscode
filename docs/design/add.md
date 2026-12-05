@@ -102,7 +102,7 @@ Not available yet: removing them (**Waits for izzy**, not asked).
 
 ### Other page designs: Access denied, Legal, Maintenance (free account)
 
-Added Dec 4 (Israel, on the canvas: "what about other pages such as maintenance, access denied, legal"). izzy's catalog has nine pages: the blank page and component (New Page, New Component), CRUD, the three admin pages above, and these three. Today all six designs are only in the Catalog view's Pages group, added through the catalog's form. Draw them with Admin Pages as one set of **ready-made pages** the app can have, each saying whether the app has it.
+Added Dec 4 (Israel, on the canvas: "what about other pages such as maintenance, access denied, legal"). izzy's catalog has nine pages: the blank page and component (New Page, New Component), CRUD, the three admin pages above, and these three. Each is `izzy add page <id>` like the admin ones: `add page access-denied`, `add page legal --title … --route … --email …`, `add page maintenance --route … --statuspage …` (checked against alpha.33: legal makes `Components/Pages/Privacy.razor`; maintenance makes its page and `Maintenance.cs` and changes Program.cs and appsettings.json; access-denied is a conflict with the starter's page until `--overwrite`). Today all six designs are only in the Catalog view's Pages group, added through the catalog's form. Draw them with Admin Pages as one set of **ready-made pages** the app can have, each saying whether the app has it.
 
 | Page | What it gives | Settings (`show page <id> --json`) | What to show the person |
 | --- | --- | --- | --- |
