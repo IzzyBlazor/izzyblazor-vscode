@@ -1168,9 +1168,10 @@
     // heading level) is said by that setting when izzy finds it applies; one about the place (Footer's `--at`) is the
     // place's own note.
     const named0 = shownSettings(b).map(([n]) => n);
-    const notes = [...(b.requires || []).map((r) => `<b>This block needs:</b> ${md(r)}`),
-      ...(b.considerations || []).filter((c) => !/--\w/.test(c) && !named0.some((n) => c.includes(`\`${n}\``))).map(md)];
-    if (notes.length) { h += `<div class="card2 plain notes">${notes.map((x) => `<div class="nl">${icon('info', 'ic')}<span>${x}</span></div>`).join('')}</div>`; }
+    // Each labeled for what it is, so a requirement doesn't read like a to-do (Israel: one box of look-alike lines was hard to read).
+    const kept = (b.considerations || []).filter((c) => !/--\w/.test(c) && !named0.some((n) => c.includes(`\`${n}\``)));
+    const groups = [['Needs', b.requires || []], ['Yours to finish', kept.filter(isFinish)], ['Good to know', kept.filter((c) => !isFinish(c))]].filter(([, xs]) => xs.length);
+    if (groups.length) { h += `<dl class="bnotes">${groups.map(([t, xs]) => `<dt>${esc(t)}</dt><dd>${xs.map((x) => `<p>${md(x)}</p>`).join('')}</dd>`).join('')}</dl>`; }
     h += shotHtml(b);
     const off = gate === 'account' || gate === 'pro';
     h += `<div class="form ${off ? 'dimmed' : ''}" data-form>${blkForm(b)}${placeHtml(b)}</div>`;
@@ -1256,11 +1257,14 @@
     return `${cap(andList(parts))}.${forLayout(b) && changed.includes(into) ? ' Every page that uses the layout shows it.' : ''}`;
   }
 
+  /** izzy's note on what the app adds itself: "add that where its `Send` method says", "… is yours to add". */
+  const isFinish = (c) => /yours to add|add (that|both|it) where/i.test(c);
+
   /** What's left to the app and the pages its links need, said again in the review. */
   function blkNotes() {
     const b = openBlk();
     if (!b) { return []; }
-    const finish = (b.considerations || []).filter((c) => /yours to add|add (that|both) where/i.test(c));
+    const finish = (b.considerations || []).filter(isFinish);
     return [...finish, ...missingLinks(b).map((l) => `There is no page at ${l.at} yet, so the block’s link to it goes nowhere.`)];
   }
 

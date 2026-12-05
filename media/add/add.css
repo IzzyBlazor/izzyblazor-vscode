@@ -267,3 +267,10 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .fl.warnl .wi { flex: none; margin-top: 1px; }
 .fl.warnl span { color: var(--vscode-foreground); }
 .blk .place > .seg { margin-left: 12px; }
+/* A block's notes from izzy: a label for each kind (Needs, Yours to finish, Good to know), lines at a paragraph's width. */
+.blk .bnotes { display: grid; grid-template-columns: max-content minmax(0, 72ch); gap: 8px 20px; margin: 0; }
+.blk .bnotes dt { font-weight: 600; color: var(--vscode-descriptionForeground); }
+.blk .bnotes dd { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.blk .bnotes dd p { margin: 0; }
+.narrow .blk .bnotes { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.narrow .blk .bnotes dd + dt { margin-top: 8px; }
