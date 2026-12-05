@@ -290,8 +290,6 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .addcols .item.cmpi .cat { font-size: 12px; flex: none; }
 .addcols .item[aria-selected="true"] .cat { color: inherit; opacity: .85; }
 .list .lcount { font-size: 12px; padding: 6px 8px 4px; margin: 0; }
-.cmp .cstage { display: flex; justify-content: center; padding: 16px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); }
-.cmp .cstage .tshot { max-width: 440px; }
 .cmp .modes { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
 .cmp .modes .lab { font-weight: 600; }
 .cmp .mode { display: inline-flex; gap: 4px; align-items: center; }
@@ -309,7 +307,10 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .cmp .fold > summary { cursor: pointer; font-weight: 600; }
 .cmp .fold > summary .dim { font-weight: 400; }
 .cmp .fold > vscode-textfield { display: block; width: 100%; max-width: 280px; margin-top: 6px; }
-.pane main.lib { max-width: 760px; }
+.pane main.lib { max-width: 688px; }
+/* The board's frame: 640 × 320 for every component, the picture at its width; `safe center` keeps a tall one's top. */
+.cmp .cframe { margin: 0; width: 640px; max-width: 100%; aspect-ratio: 2 / 1; box-sizing: border-box; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; display: flex; align-items: safe center; justify-content: center; }
+.cmp .cframe img { display: block; flex: none; width: 100%; height: auto; }
 /* The API's tables as drawn (Components board): the name and its note under it (42%), the type with an enum's values as
    chips (the default shaded), the default (16%); headings in small caps; a line between rows. At 600 each row stacks. */
 .cmp .otbl { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 6px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; }

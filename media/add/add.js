@@ -1428,7 +1428,12 @@
     let h = `<div class="thd"><h2 class="title">${esc(c.name)}</h2><span class="mono dim">&lt;${esc(c.tag)}${tp.map((t) => ` ${esc(t)}="…"`).join('')}&gt;</span>${tierChip(c.tier)}${info?.docs ? `<button class="link" data-docs="${esc(info.docs)}">Docs ↗</button>` : ''}</div>
       <p class="sub dim">${esc(c.summary)}</p>`;
     if (!info) { return `${h}<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy about ${esc(c.name)}…</span></div>`; }
-    if (info.picture) { h += `<div class="cstage">${shotHtml({ id: c.id, name: c.name, picture: info.picture, screens: [] })}</div>`; }
+    // One 640 × 320 frame for every component (the board): the picture at the frame's width, centred; a taller one is cut
+    // at the frame's edges until izzy's pictures are made for it (hand-off 57; Israel: fine during the preview).
+    if (info.picture) {
+      const alt = `${c.name}, as izzy draws it`;
+      h += `<figure class="cframe" role="img" aria-label="${esc(alt)}"><img class="light" src="${esc(info.picture.light)}" alt=""><img class="dark" src="${esc(info.picture.dark || info.picture.light)}" alt=""></figure>`;
+    }
     const modes = info.modes || {};
     const chip = (k, t) => { const [ic, how] = MODE_ICON[modes[k]] || MODE_ICON.full; return `<span class="mode ${modes[k] || 'full'}" title="${esc(`This component ${how} on ${t.toLowerCase()} pages.`)}">${icon(ic)}${t}</span>`; };
     h += `<div class="modes"><span class="lab">Render modes</span>${chip('static', 'Static')}${chip('interactive', 'Interactive')}</div>${modes.notes ? `<p class="help modenote">${md(modes.notes)}</p>` : ''}`;
@@ -1563,6 +1568,7 @@
   }
   function wireComponents() {
     if (!isCmp(item)) { return; }
+    for (const img of document.querySelectorAll('.cframe img')) { img.addEventListener('error', () => img.closest('.cframe')?.remove()); }
     for (const id of ['listCat', 'pickCat']) { $(id)?.addEventListener('change', () => { cmpCat = $(id).value; keep(); render(); $(id)?.focus(); }); }
     $('cmpFile')?.addEventListener('change', () => { place.file = $('cmpFile').value; place.touched = true; render(); cmpSend(); });
     $('cmpLine')?.addEventListener('input', (e) => { place.line = String(e.composedPath()[0].value ?? ''); place.touched = true; placeChanged(); });
