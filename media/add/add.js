@@ -1358,10 +1358,8 @@
   const openCmp = () => (isCmp(item) ? cmpBy(String(item).slice(4)) : undefined);
   /** izzy's description of each component, asked for as it's picked ('asking' until it comes). */
   const cmpInfo = {};
-  /** The category menu: one category as a flat list, or '' for all of them grouped. */
+  /** The category menu: one category, or '' for all. */
   let cmpCat = saved.cat || '';
-  /** Categories opened or closed by hand; otherwise only the picked one's is open. */
-  const catOpen = {};
   /** Where it goes, for every component: filled from the last .razor page's cursor until the person changes it. */
   const place = { file: '', line: '', touched: false };
   /** What izzy would write there (`cmpPreview`), the one inserted last, and Insert running. */
@@ -1373,7 +1371,7 @@
   let optFilter = '';
   const folds = {};
 
-  const categories = () => [...new Set(comps().map((x) => x.category))];
+  const categories = () => [...new Set(comps().map((x) => x.category))].sort((a, b) => a.localeCompare(b));
   const placeKey = () => `${String(item).slice(4)}|${place.file}|${Number(place.line) || 0}`;
   const askCmp = (id) => { if (id && !cmpInfo[id]) { cmpInfo[id] = 'asking'; host.postMessage({ type: 'component', id }); } };
   function followCursor() {
@@ -1392,36 +1390,29 @@
     cmpBarLine();
   }
 
-  // The list: Recent, then izzy's categories folding, with counts; the category menu makes it one flat category;
-  // typing filters across all, with each match's category beside it.
+  // The list: Recent, then every component by name (a name you know is quicker to find than its category);
+  // the category menu (by name too) narrows it to one; typing filters, with each match's category beside it.
+  const byName = (xs) => [...xs].sort((a, b) => a.name.localeCompare(b.name));
   const catSelect = (id) => `<vscode-single-select id="${id}" class="tagsel" aria-label="Category"><vscode-option value="" ${cmpCat ? '' : 'selected'}>All categories</vscode-option>${categories().map((t) => `<vscode-option value="${esc(t)}" ${t === cmpCat ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`;
   const cmpRow = (x, indent, cat) => `<button class="item cmpi ${indent ? 'in' : ''}" role="option" data-item="cmp:${esc(x.id)}" aria-selected="${`cmp:${x.id}` === item}" title="${esc(x.summary)}"><span class="name">${esc(x.name)}</span>${cat ? `<span class="dim cat">${esc(x.category)}</span>` : ''}${tierChip(x.tier)}</button>`;
   function cmpItemsHtml() {
     if (!view?.components) { return ''; }
     const f = listFilter.trim().toLowerCase();
+    const xs = byName(comps().filter((x) => !cmpCat || x.category === cmpCat));
     if (f) {
-      const hits = comps().filter((x) => (!cmpCat || x.category === cmpCat) && (x.name.toLowerCase().includes(f) || x.tag.toLowerCase().includes(f)));
-      const cats = new Set(hits.map((x) => x.category)).size;
-      return `<p class="lcount dim">${hits.length ? `${plural(hits.length, 'match', 'matches')} in ${plural(cats, 'category', 'categories')}` : 'No component has that in its name.'}</p>${hits.map((x) => cmpRow(x, false, !cmpCat)).join('')}`;
+      const hits = xs.filter((x) => x.name.toLowerCase().includes(f) || x.tag.toLowerCase().includes(f));
+      return `<p class="lcount dim">${hits.length ? plural(hits.length, 'match', 'matches') : 'No component has that in its name.'}</p>${hits.map((x) => cmpRow(x, false, !cmpCat)).join('')}`;
     }
-    if (cmpCat) { return comps().filter((x) => x.category === cmpCat).map((x) => cmpRow(x)).join(''); }
-    const recent = (view.recent || []).map(cmpBy).filter(Boolean);
-    const cur = openCmp()?.category;
-    const groups = categories().map((g) => {
-      const xs = comps().filter((x) => x.category === g);
-      const open = catOpen[g] ?? g === cur;
-      return `<button class="catrow" data-cat="${esc(g)}" aria-expanded="${open}">${icon(open ? 'chevron-down' : 'chevron-right')}<span class="name">${esc(g)}</span><span class="dim">${xs.length}</span></button>${open ? xs.map((x) => cmpRow(x, true)).join('') : ''}`;
-    }).join('');
-    return `${recent.length ? `<div class="grp">Recent</div>${recent.map((x) => cmpRow(x)).join('')}` : ''}<div class="grp">All</div>${groups}`;
+    const recent = cmpCat ? [] : (view.recent || []).map(cmpBy).filter(Boolean);
+    return `${recent.length ? `<div class="grp">Recent</div>${recent.map((x) => cmpRow(x)).join('')}<div class="grp">All</div>` : ''}${xs.map((x) => cmpRow(x)).join('')}`;
   }
-  /** At 600: the list as two menus, the component (Recent first, then each category under its heading) and the category. */
+  /** At 600: the list as two menus, the component (Recent first, then all by name) and the category. */
   function cmpPicker() {
     const recent = (view.recent || []).map(cmpBy).filter(Boolean);
     const head = (t) => `<vscode-option disabled data-heading>${esc(t)}</vscode-option>`;
     const opt = (x) => `<vscode-option value="cmp:${esc(x.id)}" ${`cmp:${x.id}` === item ? 'selected' : ''}>${esc(x.name)}</vscode-option>`;
-    const cats = cmpCat ? [cmpCat] : categories();
-    const groups = cats.map((g) => head(g) + comps().filter((x) => x.category === g).map(opt).join('')).join('');
-    return `<div class="picker"><vscode-single-select id="pick" combobox aria-label="Component">${recent.length && !cmpCat ? head('Recent') + recent.map((x) => opt(x).replace(/ selected>/, '>')).join('') : ''}${groups}</vscode-single-select>${catSelect('pickCat')}</div>`;
+    const all = byName(comps().filter((x) => !cmpCat || x.category === cmpCat)).map(opt).join('');
+    return `<div class="picker"><vscode-single-select id="pick" combobox aria-label="Component">${recent.length && !cmpCat ? head('Recent') + recent.map((x) => opt(x).replace(/ selected>/, '>')).join('') + head('All') : ''}${all}</vscode-single-select>${catSelect('pickCat')}</div>`;
   }
 
   // The page: name, tag, Docs, the picture at its own size, render modes with izzy's note, Where it goes, the API.
@@ -1563,12 +1554,6 @@
     $('cmpProps')?.addEventListener('click', () => host.postMessage({ type: 'properties' }));
     $('copy')?.addEventListener('click', () => { if (cmpPrev?.command) { host.postMessage({ type: 'copyText', text: cmpPrev.command }); } });
     cmpBarLine();
-  }
-  /** A category's row opens or closes it, the list drawn again in place. */
-  function wireCats() {
-    for (const b of document.querySelectorAll('[data-cat]')) {
-      b.addEventListener('click', () => { const g = b.dataset.cat; catOpen[g] = b.getAttribute('aria-expanded') !== 'true'; const el = $('items'); if (el) { el.innerHTML = listHtml(); wireItems(); } document.querySelector(`[data-cat="${CSS.escape(g)}"]`)?.focus(); });
-    }
   }
   function wireComponents() {
     if (!isCmp(item)) { return; }
@@ -2021,7 +2006,6 @@
       });
     }
     $('clearFilter')?.addEventListener('click', () => { listFilter = ''; listTag = ''; keep(); render(); $('listFilter')?.focus(); });
-    wireCats();
   }
   function wireList() {
     wireItems();
