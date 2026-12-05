@@ -108,7 +108,7 @@ Built from the canvas (D1 to D8) in alpha.106, then looked at: **the layout is o
 
 **Questions for the canvas:**
 
-1. **Where the columns go.** Up front, right after the model? One table of the model's columns with a row each and Shown / Search / Filter as columns (needed ones locked, with why; a column that can't filter says izzy's `filterWhy`) instead of three separate checkbox lists? Or a preview of the list or grid the pages will have, its columns in order, beside the settings?
+1. **Where the columns go.** Up front, right after the model? One table of the model's columns with a row each and Shown / Search / Filter as columns (needed ones locked, with why; a column that can't filter says izzy's `filterWhy`) instead of three separate checkbox lists? Or a preview of the list or grid the pages will have, its columns in order, beside the settings? Israel, on the canvas' model row "Deal 14 fields · links Contact, Company": a count you can't open is a tease. Whatever names a model's fields should show them where it says it.
 2. **The model picker.** 13 rows at 300 px pushes everything down, and you pick a model once. A compact picker (a dropdown or combobox with each model's facts and modes, unusable ones with why) with the chosen model's summary under it? Keep the full list only when the app has few models?
 3. **Hierarchy.** Which settings belong up front (model, mode, columns, what people can do, who may open them?) and which are rarely changed (store, words, address, folder, icon, render mode, layout)? A two-column layout at 1400 (the settings, and the columns or preview beside them)?
 4. **Pro labels** on Search (picking its columns is Pro; no search is free) where the columns are chosen, not in a separate list.
