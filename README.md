@@ -72,7 +72,7 @@ Insert components and blocks into the `.razor` page you're editing, at the curso
 
 If the cursor is inside another tag's attributes, the new tag goes just after that tag.
 
-A block's form starts with **Page** and **Line**, filled in from the cursor. Change either to put it somewhere else; leave Line empty and izzy puts the block after the page's title.
+A block opens the **Add** page on that block, with **Where it goes** set to the page and line at the cursor. Change either to put it somewhere else, or switch to **In a page** and let izzy pick the spot.
 
 Make new files from **Project › Add**, or right-click a folder › **IzzyBlazor**. Both open the **Add** page, with what you can add down the side and the picked one's settings beside it:
 
@@ -86,9 +86,7 @@ The bar under the settings says what izzy will make and shows its command. **Add
 Folders and files in these forms have a **Browse…** button, so you never have to type a path.
 
 Each form lists the files it will create and change as you fill it in. When it only creates files, **Create** makes them and opens the new one, with **Undo** in the notification. When it changes files you already have, **Review Changes** opens each changed file as a diff, with **Apply** and **Discard** on it. Apply writes exactly what you reviewed; if a file changed in the meantime, nothing is written and the changes show again. Dismissed the Undo message? **Undo Last Change** stays in the Project view until your next change.
-- **Add to App…** puts a block into one of your pages, as markup you can change, or adds a page as its own file.
-
-When an item has settings, a form asks for them first: Quick Pick steps for a few, a settings page for more (the `izzyblazor.formStyle` setting picks). After a change, the extension can build the app so problems show right away.
+- **Add to App…** on a block's or page template's catalog page opens the **Add** page on that item, where you choose where it goes. A block goes into one of your pages as markup you can change. A page template is added as its own file.
 
 *Free blocks need a free account; Pro blocks, kits, and CRUD Pages and the CRUD Web API store need Pro.*
 

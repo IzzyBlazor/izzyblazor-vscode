@@ -597,44 +597,48 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
   return 'stale';
 }
 
-async function addItem(item?: ListItem, at?: { file: string; line: number }) {
+/** The Add page's item for a catalog item: a block, a page template, or the blank page, component and CRUD. */
+function addItemOf(item: ListItem): AddItemId | undefined {
+  if (item.kind === 'block' || item.kind === 'section') { return `blk:${item.id}`; }
+  if (item.kind !== 'page') { return undefined; }
+  return item.id === 'page' ? 'page' : item.id === 'razor' ? 'razor' : item.id === 'crud' ? 'crudGrid' : `tpl:${item.id}`;
+}
+
+async function addItem(item?: ListItem, at?: { file: string; line: number; uri?: vscode.Uri }) {
   item ??= await searchCatalog(catalog);
   if (!item) { return; }
   // A recipe (Email) is set up with its own commands, as Project › Configure does.
   if (item.kind === 'recipe' && (CONFIG_IDS as string[]).includes(item.id)) { return configurePage(item.id as ConfigId); }
+  // Blocks and page templates: the Add page on the item, which shows its own gates; from + or a drop, at the line.
+  const onPage = addItemOf(item);
+  if (onPage) {
+    return addPage(onPage, at?.uri ?? (at ? undefined : vscode.window.activeTextEditor?.document.uri),
+      at ? { Into: at.file, __line: String(at.line), Place: 'line' } : undefined);
+  }
+  // A component goes in at the cursor; a starter or kit makes a new app.
+  if (item.kind === 'component') { const c = item; return insertComponent(izzy, c, false, (e) => handleCliError(account, e, c)); }
+  if (item.kind === 'starter' || item.kind === 'kit') { return newApp(item); }
+  // Anything else izzy lists later: its own settings form.
   izzy.log.info(`Add ${item.id}: tier ${item.tier}, signed in as ${account.state.plan}`);
   if (!(await reaches(item))) { izzy.log.info(`Add ${item.id}: stopped at the tier prompt`); return; }
   const project = await pickProject({ requireIzzy: true });
   if (!project) { izzy.log.info(`Add ${item.id}: no IzzyBlazor app chosen or found (${(await findProjects()).map((p) => `${p.name}=${p.izzyVersion ?? 'no IzzyBlazor'}`).join(', ') || 'no .csproj'})`); return; }
-  izzy.log.info(`Add ${item.id}: app ${project.name} (IzzyBlazor ${project.izzyVersion})`);
   const desc = await busy(izzy.describe(item)).catch((e) => { void handleCliError(account, e, item); return undefined; });
   if (!desc) { return; }
-  izzy.log.info(`Add ${item.id}: ${Object.keys(desc.parameters.properties).length} settings, ${useQuickPick(desc) ? 'Quick Pick' : 'panel'} form`);
-
-  const place = blockPlace(desc, at);
-  const buildArgs = (v: Values) => ['add', ...itemWords(desc), ...(place ? place.flags(v) : settingFlags(desc, v)), '--project', project.csproj.fsPath];
-  const values = await collect(place?.shown ?? desc, `Add ${desc.name}`, buildArgs, project.root.fsPath, undefined, undefined, undefined, place?.initial);
+  const buildArgs = (v: Values) => ['add', ...itemWords(desc), ...settingFlags(desc, v), '--project', project.csproj.fsPath];
+  const values = await collect(desc, `Add ${desc.name}`, buildArgs, project.root.fsPath);
   if (!values) { return; }
   await dryRunAndReview(buildArgs(values), project, desc.name, { item });
 }
 
 /**
- * Where a block goes, for an item with izzy's `Into` (the page): the page at the top of the form with a Line under
- * it, both filled from the cursor when the block came from + or the cursor, and both changeable. A line sends
- * `--at <page>:<line>` (izzy's place for it, above that line); no line sends `--into`, and izzy places it after
- * the page's title. Line is the form's own, never sent as a setting.
+ * A block's flags, for an item with izzy's `Into` (the page or layout): with the Add page's line (`__line`, never a
+ * setting) `--at <file>:<line>`, izzy's place above that line; without, `--into`, and izzy places it.
  */
-export function blockPlace(desc: ItemDescription, at?: { file: string; line: number }) {
+export function blockPlace(desc: ItemDescription) {
   const props = desc.parameters.properties;
   const into = Object.keys(props).find((k) => props[k]['x-option'] === 'into');
   if (!into) { return undefined; }
-  const page: SettingSchema = { ...props[into], title: 'Page', 'x-priority': 'important' };
-  const line: SettingSchema = {
-    type: 'string', title: 'Line', pattern: '[0-9]*', 'x-priority': 'important',
-    description: 'The block goes above this line of the page. Leave it empty and izzy puts it after the page’s title.',
-  };
-  const rest = Object.fromEntries(Object.entries(props).filter(([k]) => k !== into));
-  const shown = { ...desc, parameters: { ...desc.parameters, properties: { [into]: page, [LINE]: line, ...rest } } } as ItemDescription;
   const flags = (v: Values) => {
     const n = String(v[LINE] ?? '').trim();
     const { [LINE]: _l, ...settings } = v;
@@ -643,7 +647,7 @@ export function blockPlace(desc: ItemDescription, at?: { file: string; line: num
     const { [into]: _i, ...others } = settings;
     return [...settingFlags(desc, others), '--at', `${file}:${n}`];
   };
-  return { shown, flags, initial: at ? { [into]: at.file, [LINE]: String(at.line) } as Values : undefined };
+  return { flags };
 }
 const LINE = '__line';
 
@@ -690,13 +694,13 @@ async function addAtCursor() {
   const spot = safeLine(editor.document, editor.selection.active.line);
   noteMoved(spot.movedOut);
   const file = path.relative(project.root.fsPath, editor.document.uri.fsPath).split(path.sep).join('/');
-  await addItem(pick.i, { file, line: spot.line + 1 });
+  await addItem(pick.i, { file, line: spot.line + 1, uri: editor.document.uri });
 }
 
-/** A block at the cursor's line in the open .razor page: the block's settings form, with --at fixed. */
+/** A block at the cursor's line in the open .razor page: the Add page on the block, at that page and line. */
 async function insertBlockAtCursor(item: ListItem) {
   const editor = await razorEditor();
-  // No page to insert into: the + still works, as Add to App (its form asks which page).
+  // No page to insert into: the + still works, as Add to App (the Add page asks where it goes).
   if (!editor) { return addItem(item); }
   const project = await pickProject({ requireIzzy: true, uri: editor.document.uri });
   if (!project || !editor.document.uri.fsPath.startsWith(project.root.fsPath)) { return addItem(item); }
@@ -708,7 +712,7 @@ async function insertBlockAtCursor(item: ListItem) {
   const spot = safeLine(editor.document, editor.selection.active.line);
   noteMoved(spot.movedOut);
   const file = path.relative(project.root.fsPath, editor.document.uri.fsPath).split(path.sep).join('/');
-  await addItem(item, { file, line: spot.line + 1 });
+  await addItem(item, { file, line: spot.line + 1, uri: editor.document.uri });
 }
 
 async function newApp(item?: ListItem) {
@@ -855,7 +859,7 @@ async function projectFrom(arg: unknown): Promise<ProjectInfo | undefined> {
  * (`add page|razor --help --json`, kept between opens), the app's routes, layouts, navigation and policies for the
  * checks and choices, the review in the page. A folder right-clicked in the Explorer fills in Folder.
  */
-async function addPage(item: AddItemId, arg?: unknown) {
+async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, unknown>) {
   const project = await projectFrom(arg);
   if (!project) { return; }
   const folder = await chosenFolder(project, arg);
@@ -987,7 +991,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
   };
   // A model's .cs file right-clicked in the Explorer picks that model.
   const modelFile = isCrud(item) && arg instanceof vscode.Uri && /\.cs$/i.test(arg.fsPath) ? path.relative(project.root.fsPath, arg.fsPath).split(path.sep).join('/') : undefined;
-  await showAdd(project, host, item, modelFile ? { ModelPath: modelFile } : folder && (item === 'page' || item === 'razor') ? { Folder: folder } : undefined);
+  await showAdd(project, host, item, initial ?? (modelFile ? { ModelPath: modelFile } : folder && (item === 'page' || item === 'razor') ? { Folder: folder } : undefined));
 }
 
 /** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */

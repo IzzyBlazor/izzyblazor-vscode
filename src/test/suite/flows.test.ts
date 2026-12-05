@@ -6,22 +6,23 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { contract } from '../../capabilities';
 import type { ListItem } from '../../cli';
-import { testHooks } from '../../testHooks';
+import { addPosted, closeAdd } from '../../addPage';
 import { answer, APP, differences, extension, file, izzyRuns, original, proposedTabs, read, reset, shownMessage, shownText, wait } from './helpers';
 
 const HERO = { id: 'hero', kind: 'block', tier: 'account', name: 'Hero', category: 'Heroes', summary: '' } as ListItem;
-const PAGE = 'Components/Pages/Reports.razor';
-const EDIT = '\n<p>Edited after.</p>\n';
+const REPORTS = 'Components/Pages/Reports.razor';
+/** The file the review tests edit: izzy color add changes it (SuperCRM has colors of its own). */
+const PAGE = 'wwwroot/theme.css';
+const EDIT = '\n/* Edited after. */\n';
 const APPLY = /: .*\. Apply\?$/;
 const DONE = /^(Created|Changed) /;
 const UNDID = /^Undid /;
 /** Messages any flow may show on the way, answered as the person would. */
 const ALONG: [RegExp, string][] = [[/^Before you review/, 'Review Changes']];
 
-/** Add to App for the Hero block, into Reports.razor. */
-async function addHero() {
-  testHooks.form = async () => ({ Into: PAGE });
-  await vscode.commands.executeCommand('izzy.addItem', HERO);
+/** A change reviewed in diffs with a notification (the Add and Configure pages review in the page): New Color. */
+async function addColor() {
+  await vscode.commands.executeCommand('izzy.newColor', { color: { name: 'promo', light: '#c2410c', dark: '#fb923c' } });
 }
 
 /** Fails with what was shown, so a failure says where the flow went. */
@@ -45,58 +46,50 @@ suite('IzzyBlazor against the real izzy', () => {
   test('Discard writes nothing', async () => {
     let diffs: string[] = [];
     answer(...ALONG, [APPLY, () => { diffs = proposedTabs().map((t) => t.label); return 'Discard'; }]);
-    await addHero();
-    check(diffs.some((d) => d.startsWith('Reports.razor')), `Reports.razor’s proposed change should be open as a diff, not ${JSON.stringify(diffs)}.`);
+    await addColor();
+    check(diffs.some((d) => d.startsWith('theme.css')), `theme.css’s proposed change should be open as a diff, not ${JSON.stringify(diffs)}.`);
     assert.deepStrictEqual(differences(), []);
     assert.strictEqual(proposedTabs().length, 0, 'The diffs should close.');
   });
 
-  test('a block from + starts at the cursor’s page and line, and both can be changed', async () => {
-    const doc = await vscode.workspace.openTextDocument(file(PAGE));
+  test('a block from + opens the Add page at the cursor’s page and line, and Add to App without one', async () => {
+    const doc = await vscode.workspace.openTextDocument(file(REPORTS));
     const editor = await vscode.window.showTextDocument(doc);
     editor.selection = new vscode.Selection(2, 0, 2, 0);
-    // The form starts at the cursor (line 3 of Reports.razor), with Page first and Line under it.
-    let request: { desc: { parameters: { properties: Record<string, { title?: string }> } }; initial?: Record<string, unknown> } | undefined;
-    const fields = () => Object.entries(request!.desc.parameters.properties).slice(0, 2).map(([, s]) => s.title);
-    testHooks.form = async (r) => { request = r as typeof request; return { Into: PAGE, __line: '3' }; };
-    answer(...ALONG, [APPLY, 'Discard']);
+    addPosted.length = 0;
     await vscode.commands.executeCommand('izzy.insertBlock', HERO);
-    assert.deepStrictEqual(fields(), ['Page', 'Line']);
-    assert.deepStrictEqual(request!.initial, { Into: PAGE, __line: '3' });
-    check(izzyRuns.some((a) => a.join(' ').includes(`--at ${PAGE}:3`) && !a.includes('--into')), `izzy should get --at ${PAGE}:3.`);
-
-    // Another page and no line: --into, and izzy places it.
-    izzyRuns.length = 0;
-    testHooks.form = async () => ({ Into: 'Components/Pages/Search.razor' });
-    answer(...ALONG, [APPLY, 'Discard']);
-    await vscode.commands.executeCommand('izzy.insertBlock', HERO);
-    check(izzyRuns.some((a) => a.join(' ').includes('--into Components/Pages/Search.razor') && !a.includes('--at')), 'izzy should get --into the page chosen.');
+    const at = [...addPosted].reverse().find((m) => (m as { type: string }).type === 'item') as { item: string; initial?: Record<string, unknown> } | undefined;
+    assert.deepStrictEqual(at, { type: 'item', item: 'blk:hero', initial: { Into: REPORTS, __line: '3', Place: 'line' } });
+    // The catalog's Add to App: the block's item, its place left to the page.
+    addPosted.length = 0;
+    await vscode.commands.executeCommand('izzy.addItem', HERO);
+    const add = [...addPosted].reverse().find((m) => (m as { type: string }).type === 'item') as { item: string; initial?: unknown } | undefined;
+    assert.deepStrictEqual(add, { type: 'item', item: 'blk:hero', initial: undefined });
+    closeAdd();
     assert.deepStrictEqual(differences(), []);
   });
 
   test('closing the diffs counts as Discard', async () => {
     answer(...ALONG, [APPLY, () => { void wait(300).then(() => vscode.window.tabGroups.close(proposedTabs(), true)); return new Promise<undefined>(() => undefined); }]);
-    await addHero();
+    await addColor();
     assert.deepStrictEqual(differences(), []);
     check(!izzyRuns.some((a) => a.includes('--expect')), 'izzy shouldn’t be asked to write.');
   });
 
-  test('Apply has izzy write what was previewed; Undo puts it all back and removes its folders', async () => {
+  test('Apply has izzy write what was previewed; Undo puts it all back', async () => {
     let applied: string[] = [];
     answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
-    await addHero();
+    await addColor();
     await shownMessage(UNDID);
     const write = izzyRuns.find((a) => a.includes('--expect'));
     check(!!write && !write.includes('--dry-run'), 'Apply should run izzy with --expect and without --dry-run.');
-    check(applied.includes(`changed ${PAGE}`), `Apply should change Reports.razor. Changed: ${applied.join(', ')}`);
-    check(applied.includes('changed .izzy/items.json'), 'izzy should record the block in .izzy/items.json.');
-    check(applied.some((d) => d.startsWith('added folder ')), 'The Hero block should make a folder, to check that Undo removes it.');
+    check(applied.includes(`changed ${PAGE}`), `Apply should change theme.css. Changed: ${applied.join(', ')}`);
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
   });
 
   test('Undo after an edit to a changed file: Keep My Edits', async () => {
     answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { fs.appendFileSync(file(PAGE), EDIT); return 'Undo'; }], [/edited after the change\.$/, 'Keep My Edits']);
-    await addHero();
+    await addColor();
     await shownMessage(UNDID);
     assert.deepStrictEqual(differences(), [`changed ${PAGE}`], 'Only the edited page should differ.');
     check(read(PAGE)!.endsWith(EDIT), 'The edit should be kept.');
@@ -104,19 +97,19 @@ suite('IzzyBlazor against the real izzy', () => {
 
   test('Undo after an edit to a changed file: Put Back Anyway', async () => {
     answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { fs.appendFileSync(file(PAGE), EDIT); return 'Undo'; }], [/edited after the change\.$/, 'Put Back Anyway']);
-    await addHero();
+    await addColor();
     await shownMessage(UNDID);
     assert.deepStrictEqual(differences(), []);
   });
 
   test('Undo Last Change after the message was dismissed asks first, then undoes', async () => {
     answer(...ALONG, [APPLY, 'Apply'], [/^Undo .*\?$/, 'Undo']);
-    await addHero();
+    await addColor();
     await shownMessage(DONE);
     check(differences().length > 0, 'Apply should have written.');
     await vscode.commands.executeCommand('izzy.undoLastChange');
     const ask = await shownMessage(/^Undo .*\?$/);
-    check(!!ask.modal && /Deletes .* and puts back /.test(ask.detail ?? ''), `The confirmation should say what Undo does, not "${ask.detail}".`);
+    check(!!ask.modal && /(Deletes .* and puts|Puts) back /.test(ask.detail ?? ''), `The confirmation should say what Undo does, not "${ask.detail}".`);
     await shownMessage(UNDID);
     assert.deepStrictEqual(differences(), []);
     await vscode.commands.executeCommand('izzy.undoLastChange');
@@ -129,7 +122,7 @@ suite('IzzyBlazor against the real izzy', () => {
       if (++asked === 1) { fs.appendFileSync(file(PAGE), EDIT); return 'Apply'; }
       return 'Discard';
     }]);
-    await addHero();
+    await addColor();
     await shownMessage(/^Since the preview, a file was edited/);
     check(asked === 2, `The changes should be shown again once, not ${asked - 1} times.`);
     assert.deepStrictEqual(differences(), [`changed ${PAGE}`]);

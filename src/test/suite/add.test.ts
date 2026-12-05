@@ -193,14 +193,15 @@ suite('Add page', () => {
     const hero = await until(() => lastOf<{ changed?: string[]; warnings?: string[]; error?: string }>('summary'));
     assert.ok(hero.changed?.some((f) => /Home\.razor$/.test(f)) && hero.warnings?.some((w) => /HeadingLevel/.test(w)), JSON.stringify(hero));
 
-    // Sign-up: the review, Apply with --expect, Undo.
-    await fromAddPage({ type: 'item', item: 'blk:signup' });
-    const values = { Kind: 'Newsletter' };
+    // Hero into Reports.razor: the review, Apply with --expect, Undo, which also removes the folder it made.
+    const values = { Into: 'Components/Pages/Reports.razor', HeadingLevel: '2' };
     izzyRuns.length = 0;
-    const r = await review('blk:signup', values, true);
-    assert.ok(r.files.some((f) => /Home\.razor$/.test(f.path) && f.kind === 'changed'), JSON.stringify(r.files));
-    assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'block' && a[2] === 'signup' && a.includes('--kind') && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
-    assert.ok(differences().some((d) => /^changed .*Home\.razor$/.test(d)), differences().join(', '));
+    const r = await review('blk:hero', values, true);
+    assert.ok(r.files.some((f) => /Reports\.razor$/.test(f.path) && f.kind === 'changed'), JSON.stringify(r.files));
+    assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'block' && a[2] === 'hero' && a.includes('--into') && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
+    const applied = differences();
+    assert.ok(applied.includes('changed Components/Pages/Reports.razor') && applied.includes('changed .izzy/items.json'), applied.join(', '));
+    assert.ok(applied.some((d) => d.startsWith('added folder ')), `Hero makes a folder, to check that Undo removes it: ${applied.join(', ')}`);
     await fromAddPage({ type: 'undo' });
     assert.deepStrictEqual(lastOf<{ done: boolean }>('undone'), { type: 'undone', done: true });
     assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
