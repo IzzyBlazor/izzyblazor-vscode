@@ -316,7 +316,8 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .cmp .otbl th { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--vscode-descriptionForeground); text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
 .cmp .otbl td { padding: 7px 10px; vertical-align: top; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); overflow-wrap: anywhere; }
 .cmp .otbl tbody tr:last-child td { border-bottom: 0; }
-.cmp .otbl code { font-family: var(--vscode-editor-font-family); font-size: 12px; line-height: 19px; }
+/* VS Code's webview styles give every <code> a background and padding; the board draws names and types as plain text. */
+.cmp .otbl code { font-family: var(--vscode-editor-font-family); font-size: 12px; line-height: 19px; background: none; padding: 0; border-radius: 0; color: inherit; }
 .cmp .otbl .oname { width: 42%; }
 .cmp .otbl .oname > code { font-weight: 600; color: var(--vscode-textLink-foreground); }
 .cmp .otbl .odef { width: 16%; }

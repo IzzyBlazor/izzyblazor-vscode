@@ -75,7 +75,7 @@ function page(q) {
   // &scroll=<px>: the page scrolled there before the clicks, to see that a click keeps its place.
   const scroll = q.get('scroll') ? `setTimeout(()=>{const p=document.querySelector('.pane');if(p)p.scrollTop=${Number(q.get('scroll'))};},300);` : '';
   const clicks = scroll + q.getAll('click').map((s, i) => `setTimeout(()=>{const e=document.querySelector(${JSON.stringify(s)});if(e?.tagName==='VSCODE-CHECKBOX'){e.checked=!e.checked;e.dispatchEvent(new Event('change',{bubbles:true}));}else{e?.click();}},${400 + i * 300});`).join('');
-  const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}</style>
+  const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}code{color:var(--vscode-textPreformat-foreground,#d7ba7d);background-color:var(--vscode-textPreformat-background,#ffffff1a);padding:1px 3px;border-radius:4px;}</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'item',item:'${item}'});post({type:'state',view:${JSON.stringify(view)}});${typing}setTimeout(()=>{${after}},${name ? 600 : 50});${clicks}});
  if(m.type==='component'){const all=${JSON.stringify(library || [])};setTimeout(()=>post({type:'component',component:all.find(x=>x.id===m.id)}),80);return;}
