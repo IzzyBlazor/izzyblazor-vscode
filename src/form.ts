@@ -2,7 +2,7 @@
 // Quick Pick steps; items with many settings open the panel form in formPanel.ts.
 import * as vscode from 'vscode';
 import { ItemDescription, SettingSchema, settingLabel } from './cli';
-import { hasPro, Plan } from './account';
+import { hasPro, labelsPro, Plan } from './account';
 import { testHooks } from './testHooks';
 
 export type Values = Record<string, string | boolean | number | string[]>;
@@ -113,7 +113,7 @@ async function askSetting(ctx: StepContext, desc: ItemDescription, name: string,
     const r = await pick(ctx, schema.enum.map((v) => ({
       label: v,
       id: v,
-      description: [v === fallback ? 'Default' : '', pro.has(v) && !hasPro(plan) ? 'Pro' : ''].filter(Boolean).join(' · ') || undefined,
+      description: [v === fallback ? 'Default' : '', pro.has(v) && labelsPro(plan) ? 'Pro' : ''].filter(Boolean).join(' · ') || undefined,
       picked: v === (ctx.values[name] ?? fallback),
     })), settingLabel(name, schema), schema.description);
     if (r === BACK || r === CANCEL) { return r; }

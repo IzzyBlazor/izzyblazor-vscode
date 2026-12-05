@@ -9,7 +9,7 @@ import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { ChangeSet, CliError, commandLine, currentShell, isSecret, ItemDescription, izzyWords, lineContinuation, SettingSchema, settingLabel, shellQuote } from './cli';
 import { parameterTypeGroups, splitParameter, Values, visibleSettings } from './form';
-import { hasPro, Plan } from './account';
+import { hasPro, labelsPro, Plan } from './account';
 import { warningLines } from './review';
 import { testHooks } from './testHooks';
 
@@ -234,7 +234,7 @@ export function html(webview: vscode.Webview, nonce: string, desc: ItemDescripti
       control = `<vscode-single-select id="f-${esc(name)}" name="${esc(name)}" aria-describedby="h-${esc(name)}">${s.enum
         .map((v, i) => {
           const locked = pro.has(v) && !hasPro(opts.plan);
-          const tag = locked ? ' (Pro)' : '';
+          const tag = pro.has(v) && labelsPro(opts.plan) ? ' (Pro)' : '';
           return `<vscode-option value="${esc(v)}" ${v === value ? 'selected' : ''} ${locked ? 'data-pro="1"' : ''}>${esc(titles?.[i] ?? v)}${tag}</vscode-option>`;
         })
         .join('')}${Object.entries(opts.actions ?? {}).filter(([, a]) => a.field === name)

@@ -107,6 +107,7 @@ export interface ConfigureHost {
   tables: (project: ProjectInfo) => Promise<DbTables>;
   /** `database pull` (Pro, asked before izzy runs), reviewed in the page with what CRUD pages are behind. */
   pull: (project: ProjectInfo, args: string[], page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  /** A Pro plan: no "Pro" labels (the preview opens Pro features but keeps them). */
   pro: () => boolean;
 }
 

@@ -66,7 +66,8 @@ export interface AddView {
   app?: AddApp;
   crud?: AddCrud;
   /** Signed in (CRUD needs a free account) and Pro: what the gates say. */
-  account: { signedIn: boolean; pro: boolean };
+  /** pro: Pro features open (a Pro plan or the preview); label: they're labeled "Pro" (anything but a Pro plan); preview: the Pro preview. */
+  account: { signedIn: boolean; pro: boolean; label: boolean; preview: boolean };
   /** The database's tables that have no model yet, when Configure › Database has read them this session. */
   tables?: { provider: string; count: number; noModel: string[] };
 }
@@ -114,7 +115,7 @@ export interface AddHost {
   database: (project: ProjectInfo, tables?: boolean) => Promise<void>;
   /** The database's tables as Configure last read them, if it has this session. */
   tables: (project: ProjectInfo) => AddView['tables'];
-  account: () => { signedIn: boolean; pro: boolean };
+  account: () => { signedIn: boolean; pro: boolean; label: boolean; preview: boolean };
   signIn: () => Promise<void>;
   signUp: () => Promise<void>;
   getPro: () => Promise<void>;

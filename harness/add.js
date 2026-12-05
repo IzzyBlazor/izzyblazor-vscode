@@ -3,7 +3,7 @@
 // page.json and razor.json are `izzy add page --help --json` and `izzy add razor --help --json`; crud.json is
 // `izzy add crud --help --json` (the models) and crud-model.json `izzy add crud <Model> --help --json`, answered for any model. Open
 // http://127.0.0.1:5127/?item=page (or razor); &state=review, &state=applied, &state=refused or &state=undone show
-// those states (item=crudGrid or crudPages for CRUD; &pro, &signedout for the account), &light the light theme, &name=<Name> types a name, &click=<selector> clicks once drawn (repeatable).
+// those states (item=crudGrid or crudPages for CRUD; &pro, &preview (Pro open, labels kept), &signedout for the account), &light the light theme, &name=<Name> types a name, &click=<selector> clicks once drawn (repeatable).
 // Codicons show; VS Code Elements load from media/vendor.
 const path = require('path');
 const fs = require('fs');
@@ -32,7 +32,7 @@ function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
   const item = q.get('item') || 'page';
-  const view = { name: 'SuperCRM', items, settings, errors: {}, app, account: { signedIn: !q.has('signedout'), pro: q.has('pro') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
+  const view = { name: 'SuperCRM', items, settings, errors: {}, app, account: { signedIn: !q.has('signedout'), pro: q.has('pro') || q.has('preview'), label: !q.has('pro'), preview: q.has('preview') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
   const files = item === 'page'
     ? [{ path: 'Components/Pages/Invoices.razor', kind: 'new', added: 10, removed: 0 }, { path: 'Components/Layout/NavMenu.razor', kind: 'changed', added: 6, removed: 0 }]
     : [{ path: 'Components/Shared/ContactCard.razor', kind: 'new', added: 15 }, { path: 'Components/Shared/ContactCard.razor.css', kind: 'new', added: 4 }];

@@ -181,3 +181,9 @@ details.izcmd summary { cursor: pointer; color: var(--vscode-descriptionForegrou
 .addcols .item .name { font-weight: 400; }
 .form .f .lab .ln, .f.mod .lab .ln { font-weight: 600; }
 vscode-button > vscode-icon { margin-right: 4px; }
+/* Chips are filled, as on the canvas, so they stay apart from a selected row's color: the panel border's color (dark
+   #2B2B2B, light #E5E5E5) for fill and edge; high contrast keeps the editor's background inside its contrast border. */
+.addcols .chip { background: var(--vscode-panel-border, var(--vscode-widget-border)); border-color: var(--vscode-panel-border, var(--vscode-widget-border)); color: var(--vscode-foreground); }
+body.vscode-high-contrast .addcols .chip, body.vscode-high-contrast-light .addcols .chip { background: var(--vscode-editor-background); border-color: var(--vscode-contrastBorder); }
+/* Light themes' selection is nearly the chips' gray: on a selected row they take the editor's background. */
+body.vscode-light .mrow.on .chip { background: var(--vscode-editor-background); }

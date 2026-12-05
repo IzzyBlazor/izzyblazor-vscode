@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
+import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
@@ -64,7 +64,7 @@ export async function activate(context: vscode.ExtensionContext) {
   catalog = new CatalogProvider(izzy);
 
   // First, so every label drawn after a plan change has it: Pro items say "Pro" only without Pro.
-  context.subscriptions.push(account.onDidChange((state) => { setHavePro(hasPro(state.plan)); refreshItemPages(state.plan); }));
+  context.subscriptions.push(account.onDidChange((state) => { setHavePro(!labelsPro(state.plan)); refreshItemPages(state.plan); }));
 
   // Signing in or out outside the extension (izzy login / logout in a terminal) must show here too.
   // Three signals, since none is reliable everywhere: a change in ~/.izzy (file names reported vary by OS
@@ -135,7 +135,7 @@ export async function activate(context: vscode.ExtensionContext) {
     getStartedView, bindGetStarted(getStartedView, getStarted),
     vscode.window.createTreeView('izzy.app', { treeDataProvider: appProvider }),
     vscode.window.createTreeView('izzy.help', { treeDataProvider: new HelpProvider() }),
-    account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = hasPro(a.plan); catalog.redraw(); changed(); }),
+    account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = !labelsPro(a.plan); catalog.redraw(); changed(); }),
   );
   cmd('izzy.dismissGetStarted', () => dismissGetStarted());
   cmd('izzy.feedback', (about?: unknown) => openFeedback(izzy, account, typeof about === 'string' ? about : undefined));
@@ -894,7 +894,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
       return t ? { provider: t.provider, count: t.tables.length, noModel: t.tables.filter((x) => x.pullable && !x.pulled).map((x) => x.name) } : undefined;
     },
     signUp: async () => { await vscode.env.openExternal(vscode.Uri.parse('https://account.izzyblazor.com')); },
-    account: () => ({ signedIn: isSignedIn(account.state.plan), pro: hasPro(account.state.plan) }),
+    account: () => ({ signedIn: isSignedIn(account.state.plan), pro: hasPro(account.state.plan), label: labelsPro(account.state.plan), preview: account.state.plan === 'preview' }),
     signIn: async () => { await account.signIn(); },
     getPro: async () => { await showGate(account, 'pro', { name: 'CRUD Pages' } as ListItem); },
     describe: async (p, id) => {
@@ -1159,7 +1159,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
       if (result === 'applied') { izzy.forget(); changed(); }
       return result === 'applied';
     },
-    pro: () => hasPro(account.state.plan),
+    pro: () => !labelsPro(account.state.plan),
   };
   await showConfigure(project, host, tab ?? 'app');
 }

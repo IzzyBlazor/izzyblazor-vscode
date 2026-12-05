@@ -32,7 +32,7 @@
   const base = (p) => String(p).split('/').pop();
   const dir = (p) => String(p).split('/').slice(0, -1).join('/');
   const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
-  const pro = (t = 'Pro') => `<span class="pro">${esc(t)}</span>`;
+  const pro = (t = 'Pro') => (labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. It needs a Pro plan once Pro is on sale.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
   const keep = () => host.setState({ item, more: [...moreOpen] });
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -227,6 +227,8 @@
   const modelBy = (n) => models().find((m) => m.name === n);
   const modelOf = () => modelBy(C().Model);
   const isPro = () => !!view?.account?.pro;
+  /** "Pro" is shown unless the plan is Pro: the preview opens Pro features but keeps their labels. */
+  const labelPro = () => view?.account?.label ?? !view?.account?.pro;
   const signedIn = () => !view?.account || view.account.signedIn;
   const several = () => !!C().Several;
   /** The models the run is for: the ticked ones with Several at once, else the one picked. */
@@ -244,7 +246,7 @@
   const actions = () => String(cval('Actions') || '').split(',').map((x) => x.trim()).filter(Boolean);
   const STORES = { Ef: 'Entity Framework', Memory: 'In memory', Dapper: 'Dapper', Http: 'Through an API' };
   const proTier = (n, v) => (izzyOf('crudGrid')[n]?.['x-tiers'] || {})[v] === 'pro';
-  const tierChip = (t) => (t === 'pro' && !isPro() ? pro() : t === 'account' && !signedIn() ? pro('Account') : '');
+  const tierChip = (t) => (t === 'pro' ? pro() : t === 'account' && !signedIn() ? pro('Account') : '');
   /** What changes with the model: cleared when another is picked. */
   const PER_MODEL = ['Route', 'Plural', 'Singular', 'Name', 'Context', 'Connection', 'Store', 'FolderPath'];
   let filterText = '';
@@ -426,7 +428,7 @@
   function noModelsHtml() {
     const t = view.tables;
     const says = t && t.count ? `${esc(t.provider)} has ${plural(t.count, 'table', 'tables')}: make models from them in Configure › Database › Tables, or write a class.` : 'Make models from the database’s tables in Configure › Database › Tables, or write a class.';
-    return card(`<b>Your app has no model classes yet.</b> CRUD lists a class’s records. ${says}`, `<vscode-button id="toTables">Make Models from Tables…${isPro() ? '' : ` ${pro()}`}</vscode-button>${btn('toDb', 'Open Configure › Database', true)}`)
+    return card(`<b>Your app has no model classes yet.</b> CRUD lists a class’s records. ${says}`, `<vscode-button id="toTables">Make Models from Tables…${pro() ? ` ${pro()}` : ''}</vscode-button>${btn('toDb', 'Open Configure › Database', true)}`)
       + `<div class="f" data-field="Model">${lab('Model')}<div class="mbox empty dim">No model classes in the app.</div></div>`;
   }
 
@@ -442,7 +444,7 @@
       const links = (m.references || []).map((r) => r.target).filter((x, i, a) => a.indexOf(x) === i);
       const facts = `${plural(cs.length, 'field', 'fields')}${links.length ? ` · links ${links.slice(0, 3).join(', ')}${links.length > 3 ? '…' : ''}` : ''}`;
       const only = usable && m.modes.length === 1;
-      const chips = !usable ? '' : only ? `<span class="chip">${m.modes[0] === 'Pages' ? 'Pages only' : 'Grid only'}</span>${m.modes[0] === 'Pages' && !isPro() ? pro() : ''}` : m.modes.map((x) => `<span class="chip">${x}</span>`).join('');
+      const chips = !usable ? '' : only ? `<span class="chip">${m.modes[0] === 'Pages' ? 'Pages only' : 'Grid only'}</span>${m.modes[0] === 'Pages' ? pro() : ''}` : m.modes.map((x) => `<span class="chip">${x}</span>`).join('');
       const note = !m.note ? '' : usable ? `<div class="mnote">${only ? `Can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only: ` : ''}${esc(noteText(m.note))}</div>`
         : `<div class="mnote">Can’t be used: ${esc(noteText(m.note))} <button class="link" data-openmodel="${esc(m.path)}" data-line="${m.line}">Open ${esc(base(m.path))}</button></div>`;
       const mark = !usable ? icon('circle-slash', 'mx') : `<span class="${sev ? 'mbx' : 'mrd'} ${on ? 'on' : ''}">${sev && on ? icon('check') : ''}</span>`;
@@ -450,10 +452,10 @@
         ${mark}<div class="mtext"><div><b>${esc(m.name)}</b> <span class="mf">${esc(facts)}</span></div>${note}</div><div class="mchips">${chips}</div></div>`;
     }).join('');
     const t = view.tables;
-    const foot = t && t.noModel.length ? `<div class="mfoot">${icon('database', 'dim')}<span>${plural(t.noModel.length, 'table has', 'tables have')} no model: ${esc(t.noModel.slice(0, 4).join(', '))}${t.noModel.length > 4 ? '…' : ''}.</span><vscode-button secondary id="toTables">Make Models from Tables…${isPro() ? '' : ` ${pro()}`}</vscode-button></div>` : '';
+    const foot = t && t.noModel.length ? `<div class="mfoot">${icon('database', 'dim')}<span>${plural(t.noModel.length, 'table has', 'tables have')} no model: ${esc(t.noModel.slice(0, 4).join(', '))}${t.noModel.length > 4 ? '…' : ''}.</span><vscode-button secondary id="toTables">Make Models from Tables…${pro() ? ` ${pro()}` : ''}</vscode-button></div>` : '';
     return `<div class="f mod" data-field="Model">${lab('Model')}
       <div class="mtop"><vscode-textfield id="mfilter" value="${esc(filterText)}" placeholder="Filter the ${all.length} models" aria-label="Filter the models"></vscode-textfield>
-        <vscode-checkbox id="several" label="Several at once" ${sev ? 'checked' : ''}></vscode-checkbox>${isPro() ? '' : pro()}</div>
+        <vscode-checkbox id="several" label="Several at once" ${sev ? 'checked' : ''}></vscode-checkbox>${pro()}</div>
       <div class="mbox" role="${sev ? 'group' : 'radiogroup'}" aria-label="Model">${rows || `<div class="mnone dim">No model is called “${esc(filterText)}”.</div>`}${foot}</div>
       ${under('Model', 'Every model class in the app, with the modes it can use; one that can’t be used says why. Picking one shows its fields just below, and nothing else changes, so it’s safe to look.')}</div>`;
   }
@@ -510,7 +512,7 @@
     const pl = String(several() ? 'records' : C().Plural || cdef('Plural') || tm || '');
     const one = String(several() ? 'record' : C().Singular || cdef('Singular') || tm || '');
     const modes = mm ? mm.modes : ['Grid', 'Pages'];
-    let h = `<div class="f mod" data-field="Mode">${lab('Mode')}<div class="segrow"><div class="seg" role="radiogroup" aria-label="Mode">${[['Grid', 'Data Grid'], ['Pages', 'Pages']].map(([x, t]) => `<button role="radio" data-mode="${x}" aria-pressed="${modeOf() === x}" aria-checked="${modeOf() === x}" ${modes.includes(x) ? '' : 'disabled title="izzy can’t make this mode for this model"'}>${t}</button>`).join('')}</div>${isPro() ? '' : pro('Pages: Pro')}</div>
+    let h = `<div class="f mod" data-field="Mode">${lab('Mode')}<div class="segrow"><div class="seg" role="radiogroup" aria-label="Mode">${[['Grid', 'Data Grid'], ['Pages', 'Pages']].map(([x, t]) => `<button role="radio" data-mode="${x}" aria-pressed="${modeOf() === x}" aria-checked="${modeOf() === x}" ${modes.includes(x) ? '' : 'disabled title="izzy can’t make this mode for this model"'}>${t}</button>`).join('')}</div>${pro('Pages: Pro')}</div>
       <p class="help">${pages ? `A list with filters, a page for each ${esc(one)}, and a form page.` : `One page: the grid lists ${esc(pl)} and adds, edits and deletes in a dialog.`}</p></div>`;
     if (pages && isPro() && !several()) {
       const r = crudRoute();
@@ -549,7 +551,7 @@
     const sum = narrow ? `${STORES[store] || store} · words · navigation · search · folder`
       : [STORES[store] || store, several() ? '' : `words ${pl}/${one}`, cval('Nav') === false ? 'no link in the navigation' : 'in the navigation', search.length ? `search ${search.join(', ')}` : 'no search', folderPath()].filter(Boolean).join(' · ');
     const can = isPro();
-    const stores = (izzyOf('crudGrid').Store?.enum || []).map((x) => [x, `${STORES[x] || x}${proTier('Store', x) && !can ? ' (Pro)' : ''}`]);
+    const stores = (izzyOf('crudGrid').Store?.enum || []).map((x) => [x, `${STORES[x] || x}${proTier('Store', x) && labelPro() ? ' (Pro)' : ''}`]);
     const ctx = (mm?.contexts || []);
     const storeNote = store === 'Ef' ? (ctx.length === 1 ? ctx[0] : '') : store === 'Memory' ? 'Kept in memory until the app stops.' : '';
     const chipList = (n, list) => list.map((x) => `<span class="chip">${esc(x)}${can ? `<vscode-icon name="close" action-icon size="12" data-unpick="${n}" data-v="${esc(x)}" label="Remove ${esc(x)}"></vscode-icon>` : ''}</span>`).join('');
@@ -561,12 +563,12 @@
         : `<vscode-button secondary data-adding="${n}">${icon('add')} Column</vscode-button>`;
     };
     const forTab = several() && tm ? ` <span class="dim">for ${esc(tm)}</span>` : '';
-    const searchHtml = `<div class="f" data-field="Search">${lab('Search', `${forTab}${can ? '' : pro()}`)}<div class="chips">${search.length ? chipList('Search', search) : '<span class="dim">No search.</span>'}${adder('Search', search)}
+    const searchHtml = `<div class="f" data-field="Search">${lab('Search', `${forTab}${pro()}`)}<div class="chips">${search.length ? chipList('Search', search) : '<span class="dim">No search.</span>'}${adder('Search', search)}
         ${!can && search.length ? btn('noSearch', 'No Search', true) : ''}${!can && !search.length && tm && usual(tm, 'Search').length ? btn('izzySearch', 'Use izzy’s Search', true) : ''}</div>
       ${can ? '' : '<p class="help">Picking them is Pro.</p>'}</div>`;
     const styles = [['Bar', 'A bar'], ['Header', 'Column headers'], ['Both', 'Both']];
     const style = cval('FilterStyle') === 'Default' || !cval('FilterStyle') ? (pages ? 'Bar' : 'Header') : cval('FilterStyle');
-    const filtersHtml = `<div class="f" data-field="Filters">${lab('Filters', `${forTab}${can ? '' : pro()}`)}<div class="chips">${filters.length ? chipList('Filters', filters) : '<span class="dim">No filters.</span>'}${adder('Filters', filters)}</div>
+    const filtersHtml = `<div class="f" data-field="Filters">${lab('Filters', `${forTab}${pro()}`)}<div class="chips">${filters.length ? chipList('Filters', filters) : '<span class="dim">No filters.</span>'}${adder('Filters', filters)}</div>
       <div class="segrow"><span class="dim">Where</span><div class="seg" role="radiogroup" aria-label="Where the filters go">${styles.map(([x, t]) => `<button role="radio" data-fstyle="${x}" aria-pressed="${style === x}">${t}</button>`).join('')}</div></div>
       ${can ? '' : '<p class="help">Picking them is Pro.</p>'}</div>`;
     const layouts = view.app?.layouts || [];

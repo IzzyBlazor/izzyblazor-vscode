@@ -8,7 +8,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
-import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
+import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CliError, Izzy, jsonIn } from './cli';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
@@ -595,7 +595,7 @@ export class Audit implements vscode.Disposable {
     const plan = this.account.state.plan;
     return {
       label: '$(globe) Whole App',
-      description: hasPro(plan) ? undefined : 'Pro',
+      description: labelsPro(plan) ? 'Pro' : undefined,
       detail: 'Every page the app links to, or its sitemap lists.',
       run: async () => {
         if (!hasPro(plan) && plan !== 'unknown') { await showGate(this.account, 'pro', { id: 'audit', name: 'Auditing the whole app', kind: 'recipe' } as never); return; }

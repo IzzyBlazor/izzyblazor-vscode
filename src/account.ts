@@ -9,6 +9,9 @@ export type Plan = 'signedOut' | 'free' | 'preview' | 'pro' | 'ci' | 'unknown';
 
 /** Pro features are open: a Pro plan, the Pro preview (a founding-price reservation, until Pro is on sale) or a CI key. */
 export function hasPro(plan: Plan): boolean { return plan === 'pro' || plan === 'preview' || plan === 'ci'; }
+/** Pro features are labeled "Pro" unless the plan is Pro (or a CI key): the preview keeps the labels, so when it ends
+ *  nobody is surprised by what was Pro all along (Israel, Dec 5). */
+export function labelsPro(plan: Plan): boolean { return plan !== 'pro' && plan !== 'ci'; }
 /** Signed in on any plan. */
 export function isSignedIn(plan: Plan): boolean { return plan === 'free' || plan === 'preview' || plan === 'pro' || plan === 'ci'; }
 
