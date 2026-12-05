@@ -943,7 +943,18 @@
     if (!isTpl(item)) { return; }
     const t = openTpl();
     for (const b of document.querySelectorAll('[data-tmode]')) { b.addEventListener('click', () => { TV('users').Mode = b.dataset.tmode; again(`[data-tmode="${b.dataset.tmode}"]`); }); }
-    for (const b of document.querySelectorAll('[data-shot]')) { b.addEventListener('click', () => { TV(t.id).Shot = Number(b.dataset.shot); again(`[data-shot="${b.dataset.shot}"]`); }); }
+    // A thumbnail swaps the picture in place: drawing the page again reloaded every image, and it flickered (Israel).
+    for (const b of document.querySelectorAll('[data-shot]')) {
+      b.addEventListener('click', () => {
+        const k = Number(b.dataset.shot), sc = (t.screens || [])[k];
+        if (!sc) { return; }
+        TV(t.id).Shot = k;
+        const [light, dark] = document.querySelectorAll('.tshot img');
+        if (light) { light.src = sc.light; light.alt = sc.caption || ''; }
+        if (dark) { dark.src = sc.dark; dark.alt = sc.caption || ''; }
+        for (const x of document.querySelectorAll('[data-shot]')) { x.setAttribute('aria-current', String(x === b)); }
+      });
+    }
     for (const f of document.querySelectorAll('[data-tset]')) {
       const checkbox = f.tagName === 'VSCODE-CHECKBOX';
       f.addEventListener(checkbox ? 'change' : 'input', (e) => {
