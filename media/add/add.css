@@ -185,5 +185,7 @@ vscode-button > vscode-icon { margin-right: 4px; }
    #2B2B2B, light #E5E5E5) for fill and edge; high contrast keeps the editor's background inside its contrast border. */
 .addcols .chip { background: var(--vscode-panel-border, var(--vscode-widget-border)); border-color: var(--vscode-panel-border, var(--vscode-widget-border)); color: var(--vscode-foreground); }
 body.vscode-high-contrast .addcols .chip, body.vscode-high-contrast-light .addcols .chip { background: var(--vscode-editor-background); border-color: var(--vscode-contrastBorder); }
-/* Light themes' selection is nearly the chips' gray: on a selected row they take the editor's background. */
-body.vscode-light .mrow.on .chip { background: var(--vscode-editor-background); }
+/* A theme's selection can be the chips' own gray (light themes, and dark ones with a gray selection): on a selected
+   row they take the editor's background, which every selection color stands apart from. */
+.addcols .mrow.on .chip { background: var(--vscode-editor-background); border-color: var(--vscode-editor-background); }
+body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-light .addcols .mrow.on .chip { border-color: var(--vscode-contrastBorder); }
