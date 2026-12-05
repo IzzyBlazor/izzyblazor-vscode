@@ -192,7 +192,7 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 /* Chips as the canvas has them: 20px high, a smaller font. The folder is a path, in the editor's font. */
 .addcols .chips .chip { height: 20px; box-sizing: border-box; font-size: .9em; padding: 0 6px 0 8px; }
 [data-field="FolderPath"] vscode-textfield::part(input), [data-field="FolderPath"] vscode-textfield { font-family: var(--vscode-editor-font-family); }
-.switched { display: flex; gap: 6px; align-items: center; margin: -8px 0 14px; }
+.switched { display: flex; gap: 6px; align-items: center; margin: -4px 0 14px; }
 
 /* The list's filters: a name, and izzy's tags (Page templates boards). A check marks what the app has. */
 .list .lfilters { display: flex; flex-direction: column; gap: 6px; padding: 0 0 4px; }
@@ -222,7 +222,9 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 .tpl .thd vscode-button { align-self: center; }
 .tpl .tst { font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
 .tpl .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
-.tpl > .sub, .tpl > .help { margin: -8px 0 0; }
+/* The summary sits close under its heading (4px); a paragraph after it gets a paragraph's space (10px; Israel: too close). */
+.tpl > .sub { margin: -8px 0 0; }
+.tpl > .sub + .help { margin: -2px 0 0; }
 .tpl .tshot { margin: 0; width: fit-content; max-width: 100%; box-sizing: border-box; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; }
 /* The picture is read, not glanced at (Israel: 240px high was unreadable): a template's page widens to 1100 for it,
    the picture fills the width (up to most of the window's height); the text and settings keep the usual column. */
