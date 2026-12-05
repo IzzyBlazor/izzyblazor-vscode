@@ -122,8 +122,8 @@ h3.next { font-size: 1em; margin: 18px 0 8px; padding: 0; border: 0; }
 .tabnote { margin: 0 0 4px 10px; }
 
 /* A model's fields as a table */
-.ftable { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; padding: 4px 6px; }
-.frow { display: grid; grid-template-columns: 18px minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.4fr) 18px; gap: 10px; align-items: center; min-height: 23px; }
+.ftable { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; padding: 6px; }
+.frow { display: grid; grid-template-columns: 18px minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.4fr) 18px; gap: 10px; align-items: center; min-height: 26px; }
 .frow.fhead { font-size: .9em; }
 .frow .note { display: block; margin: 0; color: var(--vscode-descriptionForeground); font-size: .95em; min-width: 0; }
 .frow .mono { font-size: .9em; }
