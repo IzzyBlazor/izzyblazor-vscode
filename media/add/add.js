@@ -816,13 +816,18 @@
     return h;
   }
 
+  /** Each picture's size as drawn, by address, once it has loaded. */
+  const shotSizes = {};
   /** izzy's picture in the IDE's theme, its screens under it; one that doesn't load leaves no gap. */
   function shotHtml(t) {
     const screens = t.screens || [];
     const k = Math.min(Number(TV(t.id).Shot || 0), Math.max(0, screens.length - 1));
     const pic = screens[k] || t.picture;
     if (!pic) { return ''; }
-    const pair = (l, d, alt = '') => `<img class="light" src="${esc(l)}" alt="${esc(alt)}"><img class="dark" src="${esc(d)}" alt="${esc(alt)}">`;
+    // A picture drawn again keeps the size it had: without it, the page was shorter until it loaded, and the scroll
+    // position jumped (Israel: clicking At a line moved the page).
+    const sized = (src) => { const z = shotSizes[src]; return z ? `width="${z[0]}" height="${z[1]}" style="width:${z[0]}px"` : ''; };
+    const pair = (l, d, alt = '') => `<img class="light" src="${esc(l)}" alt="${esc(alt)}" ${sized(l)}><img class="dark" src="${esc(d)}" alt="${esc(alt)}" ${sized(d)}>`;
     // Screens are 2× captures (2160 for an app 1080 wide), a picture 1× (960): each drawn at its own size at most, never
     // stretched (Israel: blurry). Clicking shows it at 100%, one image pixel to one screen pixel (`zoomShot`).
     return `<figure class="tshot" data-scale="${screens[k] ? 2 : 1}" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${pair(pic.light, pic.dark, screens[k]?.caption || `${t.name}, as izzy makes it`)}</figure>
@@ -976,7 +981,13 @@
       setTimeout(() => all[all.length - 1]?.focus(), 0);
     });
     for (const b of document.querySelectorAll('[data-tadmindel]')) { b.addEventListener('click', () => { TV('users').Admins.splice(Number(b.dataset.tadmindel), 1); again(); }); }
-    const fit = (img) => { const sc = Number(img.closest('.tshot')?.dataset.scale || 1); if (img.naturalWidth) { img.style.width = `${img.naturalWidth / sc}px`; } };
+    const fit = (img) => {
+      const sc = Number(img.closest('.tshot')?.dataset.scale || 1);
+      if (!img.naturalWidth) { return; }
+      const w = img.naturalWidth / sc, h = img.naturalHeight / sc;
+      img.style.width = `${w}px`;
+      shotSizes[img.getAttribute('src')] = [w, h];
+    };
     for (const img of document.querySelectorAll('.tshot img')) { if (img.complete) { fit(img); } img.addEventListener('load', () => fit(img)); }
     const shot = document.querySelector('.tshot');
     shot?.addEventListener('click', () => zoomShot(shot));

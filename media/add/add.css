@@ -274,3 +274,5 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .blk .bnotes dd p { margin: 0; }
 .narrow .blk .bnotes { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .narrow .blk .bnotes dd + dt { margin-top: 8px; }
+/* A field given the focus scrolls clear of the bar stuck to the bottom of the page. */
+.pane { scroll-padding-bottom: 120px; }
