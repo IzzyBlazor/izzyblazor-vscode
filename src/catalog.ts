@@ -1,5 +1,5 @@
 // izzy's catalog: the data behind Search Catalog, the item pages (starters and kits) and Recent on Catalog › Components.
-// whatever the person's tier; gated items are marked, never hidden.
+// Items the person's plan doesn't reach are labeled, never hidden.
 import * as vscode from 'vscode';
 import { Izzy, Kind, ListItem } from './cli';
 
