@@ -1,6 +1,6 @@
 // Project › Add as one page: every way of adding something opens "Add · <app>" on its item (the Add design canvas,
 // concept B). The item's settings come from izzy (`add page --help --json`, `add razor --help --json`), the bar under
-// them says what izzy will make and shows its command; Review Changes turns the page into its review (the files,
+// them says what izzy will make and shows its command; its Add Page… (Add Component…, …) turns the page into its review (the files,
 // Apply, Back to Settings, Discard; the diffs open in VS Code's diff editor beside it); after Apply the page says
 // what changed with Undo, Build the App and the next useful steps.
 //

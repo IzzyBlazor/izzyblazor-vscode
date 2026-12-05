@@ -1,5 +1,5 @@
 // The Add page: every way of adding something, down the side, and the picked item's settings from izzy, drawn as the
-// Add design canvas has them (NewPage, NewComponent and Crud boards). Review Changes turns it into the review; after
+// Add design canvas has them (NewPage, NewComponent and Crud boards). The bar's Add Page… (Add Component…, …) turns it into the review; after
 // Apply it says what changed with Undo and the next steps. Shared-ready: it knows izzy's settings and the messages it
 // sends the IDE (see addPage.ts), nothing about VS Code beyond acquireVsCodeApi, which the other IDEs' hosts provide.
 (() => {
@@ -1146,7 +1146,16 @@
 
   function barHtml() {
     return `<div class="bar" id="bar"><div class="line">${icon('info', 'dim')}<span class="what" id="what"></span></div>
-      <div class="row">${btn('review', 'Review Changes', false, ready() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+      <div class="row">${btn('review', addButton(), false, ready() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+  }
+
+  /** The bar's button names what's added; the "…" says the review comes before anything is written (Israel, Dec 5:
+   *  "Review Changes" hid what you'd get). Configure keeps Review Changes: it changes settings, it doesn't add. */
+  function addButton() {
+    if (item === 'razor') { return 'Add Component…'; }
+    if (item === 'crudGrid') { return 'Add the Data Grid…'; }
+    if (item === 'crudPages') { return C().Part ? 'Add the Page…' : 'Add CRUD Pages…'; }
+    return 'Add Page…';
   }
 
   /** The bar's sentence: what's missing, or what izzy will make. */
