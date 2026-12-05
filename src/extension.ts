@@ -8,7 +8,7 @@ import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, isCrud, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, PageTemplate, isCrud, lastAddItem, lastAddItemOf, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -16,7 +16,7 @@ import { ComponentData, insertComponent, noteMoved, pickExample, razorEditor, sa
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
-import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, showGetStartedAgain, status } from './sidebar';
+import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, readItems, reportBug, showGetStartedAgain, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
 import { GeneratedEntry, showGenerated } from './generatedPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
@@ -885,7 +885,32 @@ async function addPage(item: AddItemId, arg?: unknown) {
     // One of Pages' pages alone is izzy's `add page list|details|form <Model>`.
     return Part ? ['add', 'page', String(Part).toLowerCase(), m, ...flags, '--project', p.csproj.fsPath] : ['add', 'crud', m, ...flags, '--project', p.csproj.fsPath];
   };
+  // Page Templates: izzy's descriptions, by id, for their flags.
+  const tplDescs = new Map<string, ItemDescription>();
+  const templateArgs = (p: ProjectInfo, v: Record<string, unknown>) => {
+    const { Template, Admins, Overwrite, ...rest } = v;
+    const id = String(Template ?? '');
+    const d = tplDescs.get(id);
+    // TODO(cli): hand-off 53: `--admin` isn't in users' settings, so it's sent here.
+    const admins = Array.isArray(Admins) ? Admins.map(String).filter((x) => x.trim()).flatMap((x) => ['--admin', x.trim()]) : [];
+    return ['add', 'page', id, ...(d ? settingFlags(d, rest) : []), ...admins, ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
+  };
   const host: AddHost = {
+    templates: async (p) => {
+      const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
+      const ids = all.filter((x) => x.kind === 'page' && !['page', 'razor', 'crud'].includes(x.id));
+      return Promise.all(ids.map(async (x): Promise<PageTemplate> => {
+        const d = await izzy.describe({ id: x.id, kind: 'page' }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] };
+        tplDescs.set(x.id, d);
+        const shot = d.screens?.[0];
+        return {
+          id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? 'account'), docs: d.docs ?? null,
+          picture: d.picture ?? (shot ? { light: shot.thumbnail, dark: shot.thumbnailDark } : null),
+          requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
+        };
+      }));
+    },
+    configure: async (p, tab) => { await configurePage(tab, p); },
     crud: async (p) => {
       crudAll = await izzy.kept<ItemDescription>(crudWords(p), p.root.fsPath);
       const x = crudAll as ItemDescription & { considerations?: string[] };
@@ -917,6 +942,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
     app: addApp,
     args: (p, id, v) => {
       if (isCrud(id)) { return crudArgs(p, v); }
+      if (id === 'templates') { return templateArgs(p, v); }
       const desc = descs.get(id);
       return ['add', id, ...(desc ? settingFlags(desc, v) : []), '--project', p.csproj.fsPath];
     },
@@ -955,7 +981,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
 
 /** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */
 async function addApp(project: ProjectInfo): Promise<AddApp> {
-  const [routes, layouts, nav, auth, defaultLayout, db] = await Promise.all([
+  const [routes, layouts, nav, auth, defaultLayout, db, email, items] = await Promise.all([
     findRoutes(project).catch(() => [] as Route[]),
     vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50)
       .then((us) => us.map((u) => path.basename(u.fsPath, '.razor')).sort(), () => [] as string[]),
@@ -971,12 +997,20 @@ async function addApp(project: ProjectInfo): Promise<AddApp> {
       return undefined;
     }, () => undefined),
     readConfig(project, 'database').then((s) => s as DatabaseState, () => undefined),
+    readConfig(project, 'email').then((s) => s as EmailState, () => undefined),
+    readItems(project),
   ]);
   return {
     defaultLayout,
     routes: routes.map((r) => ({ address: r.template, file: path.relative(project.root.fsPath, r.uri.fsPath).split(path.sep).join('/') })),
     layouts, nav, signIn: !!auth && isSetUp(auth), policies: (auth?.policies ?? []).map((x) => x.name),
     db: db ? { provider: db.provider ? providerName(db.provider) : undefined, context: db.context?.name, connection: db.connection?.name } : undefined,
+    individual: !!auth?.individual, email: !!email?.provider,
+    // TODO(cli): hand-off 52: izzy says whether a template fits and whether the app has it; until then the CRM kit
+    // (which has its own Users, roles and audit log) and what izzy recorded.
+    crmKit: items.some((i) => i.id === 'crm'),
+    users: (auth as AuthState & { users?: { mode?: string } | null } | undefined)?.users ?? null,
+    made: items.map((i) => ({ id: i.id, route: typeof i.settings.Route === 'string' ? i.settings.Route : undefined })),
   };
 }
 

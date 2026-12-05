@@ -16,15 +16,17 @@ import { ProjectInfo } from './project';
 import { PageReview, ReviewPage } from './review';
 
 /** The items the page adds, in the order of its list. Later builds add Page Templates and Blocks. */
-export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages';
+export type AddItemId = 'page' | 'templates' | 'razor' | 'crudGrid' | 'crudPages';
 export const isCrud = (id: AddItemId) => id === 'crudGrid' || id === 'crudPages';
 
 /** `tier`: what it needs, labeled in the list while the person hasn't it. */
 export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro' }
 
 export const ADD_ITEMS: AddItem[] = [
-  { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'new-file' },
-  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Pages and components', icon: 'new-file' },
+  { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages', icon: 'new-file' },
+  // The pages izzy's catalog adds once (Users, Roles, Audit log, Access denied, Legal, Maintenance), as one set.
+  { id: 'templates', title: 'Page Templates', summary: 'Pages your app can have once, from izzy’s catalog. Each says what it needs first.', group: 'Pages', icon: 'files', tier: 'account' },
+  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Components', icon: 'symbol-class' },
   // One form for both: Mode switches between them, and the item follows.
   { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'account' },
   { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'pro' },
@@ -39,6 +41,15 @@ export interface CrudModelInfo extends CrudModel {
   columns?: { name: string; property?: string; label: string; kind: string; type?: string; shown: boolean; required: boolean; readOnly?: boolean; neededFor: string[]; searchable: boolean; searchDefault: boolean; filter: string | null; filterDefault: boolean }[];
   /** What it links to: the column a linked record is shown by (`display`) and the ones it could be. */
   references?: { name: string; property: string; target: string; display: string | null; displayChoices: string[] }[];
+}
+
+/** A page template as izzy describes it (`show page <id> --json`): what it is, needs and asks. */
+export interface PageTemplate {
+  id: string; name: string; summary: string; tags: string[]; tier: string; docs?: string | null;
+  /** The card's picture: its own, else its first screen's thumbnail. */
+  picture?: { light: string; dark: string } | null;
+  requires: string[]; considerations: string[];
+  settings: Record<string, SettingSchema>;
 }
 
 /** What the page needs to know about the app to check settings before izzy runs, and to offer its choices. */
@@ -56,6 +67,13 @@ export interface AddApp {
   policies: string[];
   /** The app's database as `database --json` has it: for Where the data lives and Connection and context. */
   db?: { provider?: string; context?: string; connection?: string };
+  /** For Page Templates: individual accounts, email set up, the CRM kit (which has its own admin pages), Users as
+   *  `auth --json` has them, and what izzy recorded in .izzy/items.json (a template's id and its route). */
+  individual?: boolean;
+  email?: boolean;
+  crmKit?: boolean;
+  users?: { mode?: string } | null;
+  made?: { id: string; route?: string }[];
 }
 
 /** What the page shows, sent whole. */
@@ -67,6 +85,7 @@ export interface AddView {
   errors: Partial<Record<AddItemId, string>>;
   app?: AddApp;
   crud?: AddCrud;
+  templates?: PageTemplate[];
   /** Signed in (CRUD needs a free account) and Pro: what the gates say. */
   /** pro: Pro features open (a Pro plan or the preview); label: they're labeled "Pro" (anything but a Pro plan); preview: the Pro preview. */
   account: { signedIn: boolean; pro: boolean; label: boolean; preview: boolean };
@@ -103,7 +122,13 @@ export type AddMessage =
   | { type: 'signIn' }
   /** Create a Free Account…: the account site in the browser. */
   | { type: 'signUp' }
-  | { type: 'getPro' };
+  | { type: 'getPro' }
+  /** Configure on a tab (Set Up Email…, Set Up Sign-in…, the database). */
+  | { type: 'configure'; tab: 'email' | 'auth' | 'database' }
+  /** A command to run by hand, such as the audit log's migration. */
+  | { type: 'copyText'; text: string }
+  /** A template's documentation on izzyblazor.com. */
+  | { type: 'docs'; url: string };
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface AddHost {
@@ -113,6 +138,9 @@ export interface AddHost {
   crud: (project: ProjectInfo) => Promise<AddCrud>;
   /** `add crud <Model> --help --json`: that model's settings, its defaults in them. */
   crudModel: (project: ProjectInfo, model: string) => Promise<Record<string, SettingSchema>>;
+  /** izzy's page templates (`list --json`'s pages but page, razor and crud), each described. */
+  templates: (project: ProjectInfo) => Promise<PageTemplate[]>;
+  configure: (project: ProjectInfo, tab: 'email' | 'auth' | 'database') => Promise<void>;
   newModel: (project: ProjectInfo, taken: string[]) => Promise<string | undefined>;
   database: (project: ProjectInfo, tables?: boolean) => Promise<void>;
   /** The database's tables as Configure last read them, if it has this session. */
@@ -158,7 +186,7 @@ let lastItem: AddItemId = 'page';
 export const lastAddItem = () => lastItem;
 /** Each kind's last item: Project › Add › CRUD… opens on the CRUD item last used. */
 const lastOfKind: Record<string, AddItemId> = {};
-export const kindOf = (i: AddItemId) => (i === 'page' ? 'page' : i === 'razor' ? 'component' : 'crud');
+export const kindOf = (i: AddItemId) => (i === 'page' || i === 'templates' ? 'page' : i === 'razor' ? 'component' : 'crud');
 export const lastAddItemOf = (kind: 'page' | 'component' | 'crud'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid' } as const)[kind];
 
 /** Opens the page on an item; `initial` fills settings in (a folder right-clicked in the Explorer). */
@@ -202,21 +230,24 @@ async function load() {
   const errors: AddView['errors'] = {};
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
   let crud: AddCrud | undefined;
+  let templates: PageTemplate[] | undefined;
   const [app] = await Promise.all([
     c.host.app(c.project).catch(() => undefined),
-    ...c.view.items.filter((i) => !isCrud(i.id)).map(async (i) => {
+    c.host.templates(c.project).then((x) => { templates = x; settings.templates = {}; }, (e) => { errors.templates = why(e); }),
+    ...c.view.items.filter((i) => !isCrud(i.id) && i.id !== 'templates').map(async (i) => {
       try { settings[i.id] = await c.host.describe(c.project, i.id); } catch (e) { errors[i.id] = why(e); }
     }),
     c.host.crud(c.project).then((x) => { crud = x; }, (e) => { errors.crudGrid = errors.crudPages = why(e); }),
   ]);
   if (current !== c) { return; }
   if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
-  c.view = { ...c.view, settings, errors, app, crud, account: c.host.account(), tables: c.host.tables(c.project) };
+  c.view = { ...c.view, settings, errors, app, crud, templates, account: c.host.account(), tables: c.host.tables(c.project) };
   post({ type: 'state', view: c.view });
 }
 
 /** "the page Invoices", "the component ContactCard": what the review and Undo call it. */
-export const addLabel = (id: AddItemId, values: Record<string, unknown>) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
+export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
+  : id === 'templates' ? (templates?.find((t) => t.id === values.Template)?.name ?? String(values.Template ?? 'a page template'))
   : `the ${id === 'page' ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`);
 
 async function onMessage(m: AddMessage) {
@@ -258,7 +289,7 @@ async function onMessage(m: AddMessage) {
       if (c.review) { return; }
       clearTimeout(c.timer);
       c.preview?.cancel();
-      const label = addLabel(m.item, m.values);
+      const label = addLabel(m.item, m.values, c.view.templates);
       post({ type: 'preparing', item: m.item });
       let refusal: string | undefined;
       const applied = await c.host.change(c.project, c.host.args(c.project, m.item, m.values), label, pageReview(c, m.item), (why) => { refusal = why; }).catch(() => false);
@@ -300,6 +331,9 @@ async function onMessage(m: AddMessage) {
     case 'signIn': await c.host.signIn(); c.view.account = c.host.account(); await load(); return;
     case 'signUp': await c.host.signUp(); return;
     case 'getPro': await c.host.getPro(); return;
+    case 'configure': await c.host.configure(c.project, m.tab); return;
+    case 'copyText': await copyText(m.text); return;
+    case 'docs': if (/^https:\/\//.test(m.url)) { await vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
     case 'browse': {
       const root = c.project.root;
       const start = m.value ? vscode.Uri.joinPath(root, ...m.value.split('/')) : root;
@@ -341,10 +375,11 @@ function pageReview(c: NonNullable<typeof current>, item: AddItemId): ReviewPage
 }
 
 function html(webview: vscode.Webview): string {
+  // The templates' pictures come from izzyblazor.com, like the catalog's.
   const nonce = Math.random().toString(36).slice(2);
   const asset = (f: string, dir = 'add') => (media ? webview.asWebviewUri(vscode.Uri.joinPath(media, dir, f)).toString() : f);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-${elementsHead(webview, nonce)}
+${elementsHead(webview, nonce, { img: 'https:' })}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('configure.css', 'configure')}">
 <link rel="stylesheet" href="${asset('add.css')}">

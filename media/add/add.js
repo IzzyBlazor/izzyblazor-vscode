@@ -53,7 +53,7 @@
   // ------------------------------------------------------------ New Blank Page and New Component
 
   const izzyOf = (i) => view?.settings?.[i] || {};
-  const name = () => (isCrud(item) ? String(C().Model ?? '') : String(E(item).Name ?? '').trim());
+  const name = () => (isCrud(item) ? String(C().Model ?? '') : item === 'templates' ? String(E('templates').Open ?? '') : String(E(item).Name ?? '').trim());
   const typeParams = () => (E('razor').TypeParam ? ['TItem'] : []);
   /** The page's address as izzy will make it: the one typed, else from the name. */
   const routeOf = () => {
@@ -77,6 +77,7 @@
   /** The values izzy gets: what's set, by izzy's names; a parameter as Name:type (a name alone is a string). */
   function izzyValues(i) {
     if (isCrud(i)) { return crudValues(); }
+    if (i === 'templates') { return tplValues(); }
     const out = {};
     for (const [n, s] of Object.entries(izzyOf(i))) {
       if ((n === 'Layout' && !showLayout()) || (n === 'Access' && !showAccess())) { continue; }
@@ -98,6 +99,7 @@
   /** What's wrong, by field, said under it as typed; Name's fix is the name the words were meant as. */
   function problems() {
     if (isCrud(item)) { return crudProblems(); }
+    if (item === 'templates') { return tplProblems(); }
     const p = {};
     const n = String(E(item).Name ?? '').trim();
     if (n && !PASCAL.test(n)) {
@@ -127,8 +129,8 @@
     }
     return p;
   }
-  const LABELS = { Name: 'name', Route: 'route', Folder: 'folder', Parameters: 'parameters', Model: 'model', Actions: 'actions', Address: 'address', Words: 'words' };
-  const ready = () => !!name() && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady());
+  const LABELS = { Admins: 'email', Title: 'title', StatusPage: 'status page', Name: 'name', Route: 'route', Folder: 'folder', Parameters: 'parameters', Model: 'model', Actions: 'actions', Address: 'address', Words: 'words' };
+  const ready = () => !!name() && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady()) && (item !== 'templates' || tplReady());
 
   /** One line under a field: what's wrong (with its fix), else its note. */
   const under = (n, note) => {
@@ -725,6 +727,297 @@
     $('useEf')?.addEventListener('click', () => { C().Store = 'Ef'; again(); });
   }
 
+
+  // ------------------------------------------------------------ Page Templates: the set, each card opening in place
+
+  const T = () => E('templates');
+  const templates = () => view?.templates || [];
+  const tplBy = (id) => templates().find((t) => t.id === id);
+  const openTpl = () => tplBy(T().Open);
+  /** What's typed for a template, kept per template. */
+  const TV = (id) => ((T().v ||= {})[id] ||= {});
+  const ADMIN = ['audit-log', 'users', 'roles'];
+  /** Where izzy puts the pages it doesn't ask about (its help text); the others' address is a setting. */
+  const FIXED = { users: '/admin/users', roles: '/admin/roles', 'audit-log': '/admin/audit', 'access-denied': '/Account/AccessDenied' };
+  /** The policy each admin page asks for (izzy's help; hand-off 53 asks for it as data). */
+  const POLICY = { users: 'ManageUsers', 'audit-log': 'ViewAudit' };
+  const ADMIN_NOTE = 'Gets the Admin role at sign-in, once their email is confirmed.';
+  const EMAIL_NOTE = 'For questions, shown on the page.';
+  const tplRoute = (t) => FIXED[t.id] || plainAddress(String(TV(t.id).Route ?? '').trim() || String(t.settings.Route?.default ?? t.id));
+  /** Users' mode as izzy's enum has it: what's picked, else the one the app has, else izzy's default. */
+  const usersMode = (t) => String(TV(t.id).Mode ?? (hasTpl(t)?.mode ? cap(String(hasTpl(t).mode).toLowerCase()) : t.settings.Mode?.default ?? 'Grid'));
+
+  /** Whether this app can take it: the CRM kit has its own Users, roles and audit log (izzy refuses them there). */
+  function notFor(t) {
+    if (!view.app?.crmKit) { return ''; }
+    if (t.id === 'audit-log') { return 'This app is made from the CRM kit, which has its own audit log (Settings › Audit log).'; }
+    if (t.id === 'users' || t.id === 'roles') { return 'This app is made from the CRM kit, which keeps its roles in Security/Policies.cs and has its own screen for them.'; }
+    return '';
+  }
+  /** What it needs that the app hasn't, with where to set it up. */
+  function needs(t) {
+    const a = view.app || {};
+    if (['users', 'roles', 'access-denied'].includes(t.id) && !a.individual) { return { text: 'Needs individual accounts.', short: 'Needs accounts', tab: 'auth', button: 'Set Up Sign-in…' }; }
+    if (t.id === 'audit-log' && !a.signIn) { return { text: 'Needs sign-in, so each entry says who.', short: 'Needs sign-in', tab: 'auth', button: 'Set Up Sign-in…' }; }
+    if (t.id === 'audit-log' && !a.db?.provider) { return { text: 'Needs an Entity Framework database for its table.', short: 'Needs a database', tab: 'database', button: 'Set Up a Database…' }; }
+    return null;
+  }
+  /** Whether the app has it: { has, file, mode } or { starter, file } or { count } (Legal, which can be added again). */
+  function hasTpl(t) {
+    const a = view.app || {};
+    if (t.id === 'legal') { const n = (a.made || []).filter((x) => x.id === 'legal').length; return n ? { count: n } : null; }
+    if (t.id === 'users' && a.users) { return { has: true, mode: a.users.mode, file: takenBy(FIXED.users)?.file }; }
+    const at = takenBy(FIXED[t.id] || plainAddress(String(t.settings.Route?.default ?? t.id)));
+    if (!at) { return null; }
+    if (t.id === 'access-denied' && !(a.made || []).some((x) => x.id === 'access-denied')) { return { starter: true, file: at.file }; }
+    return { has: true, file: at.file };
+  }
+  /** The card's second line: what it needs, its place in the admin order, and what's special about it. */
+  function needLine(t) {
+    const req = { users: 'Needs individual accounts.', roles: 'Needs individual accounts.', 'access-denied': 'Needs individual accounts.', 'audit-log': 'Needs sign-in and an Entity Framework database.' }[t.id] || '';
+    const more = { users: 'Admin step 3, after the audit log and email.', roles: 'Admin step 4. Changes how access works.', 'audit-log': 'Admin step 1.',
+      'access-denied': hasTpl(t)?.starter ? 'Replaces the starter’s page.' : '', legal: 'Can be added more than once.', maintenance: 'Added off: turned on in appsettings.json.' }[t.id] || '';
+    return [req, more].filter(Boolean).join(' ');
+  }
+  const tplPro = (t) => t.tier === 'pro';
+  /** No account, or Pro without Pro: what stops it before izzy runs. */
+  const tplGate = (t) => (!signedIn() ? 'account' : tplPro(t) && !isPro() ? 'pro' : '');
+
+  function templatesHtml() {
+    const all = templates();
+    if (!all.length) { return card('izzy lists no page templates.', btn('output', 'Show izzy’s Output', true), 'info', 'plain'); }
+    let h = '';
+    const proOnes = all.filter((t) => tplPro(t) && !notFor(t));
+    if (!signedIn()) {
+      h += card(`<b>These pages need a free IzzyBlazor account.</b> Sign in once, in the browser. Nothing is added before that.${proOnes.length ? ` ${esc(andList(proOnes.map((t) => t.name)))} also need Pro.` : ''}`, btn('signIn', 'Sign In…') + btn('signUp', 'Create a Free Account…', true));
+    } else if (!isPro() && proOnes.length) {
+      h += card(`<b>${esc(andList(proOnes.map((t) => t.name)))} ${proOnes.length === 1 ? 'is' : 'are'} in IzzyBlazor Pro.</b> The others need a free account, which you have. Look around; nothing Pro runs without Pro.`, btn('getPro', 'Get Pro…'));
+    }
+    const needAccounts = all.filter((t) => !notFor(t) && ['users', 'roles', 'access-denied'].includes(t.id));
+    if (signedIn() && needAccounts.length && !view.app?.individual) {
+      h += card(`<b>${needAccounts.length === 1 ? 'One of these needs' : `${needAccounts.length} of these need`} individual accounts.</b> ${view.app?.signIn ? 'This app signs in another way, so it has no accounts of its own.' : 'This app has no sign-in yet.'}`, `<vscode-button secondary data-configure="auth">Open Configure › Sign-in</vscode-button>`, 'info', 'plain');
+    }
+    h += orderHtml();
+    const tags = [...new Set(all.flatMap((t) => t.tags || []))];
+    const tag = tags.includes(T().Tag) ? T().Tag : '';
+    if (!narrow && tags.length > 1) {
+      h += `<div class="tags" role="radiogroup" aria-label="izzy’s tags"><span class="dim">izzy’s tags</span>${[['', `All ${all.length}`], ...tags.map((x) => [x, x])].map(([x, t]) => `<button class="tagb" role="radio" aria-checked="${tag === x}" data-tag="${esc(x)}">${esc(t)}</button>`).join('')}</div>`;
+    }
+    const shown = all.filter((t) => !tag || (t.tags || []).includes(tag));
+    const groupOf = (t) => (tag && (t.tags || []).includes(tag) ? tag : (t.tags || [])[0] || 'Other');
+    const groups = [...new Set(shown.map(groupOf))];
+    h += `<div class="${signedIn() ? '' : 'dimmed'}">${groups.map((g) => `<h3 class="tgrp">${esc(g)}</h3>${shown.filter((t) => groupOf(t) === g).map(tplCard).join('')}`).join('')}</div>`;
+    return h;
+  }
+
+  /** The admin pages' order, each step's state: the audit log and email first, so Users logs and emails. */
+  function orderHtml() {
+    const ts = ADMIN.map(tplBy).filter(Boolean);
+    if (!ts.length || ts.every((t) => notFor(t))) { return ''; }
+    const st = (id) => { const t = tplBy(id); return t && hasTpl(t)?.has ? ['In the app', true] : ['Not added', false]; };
+    const rows = [
+      ['Audit log', ...st('audit-log')],
+      ['Email', view.app?.email ? 'Set up' : 'Not set up', !!view.app?.email, view.app?.email ? '' : '<button class="link" data-configure="email">Set Up…</button>'],
+      ['Users and roles', ...st('users')],
+      ['Roles and permissions', ...st('roles')],
+    ];
+    return `<div class="order"><div class="otitle"><b>Admin pages: add them in this order</b> <span class="dim">Users logs what admins do and emails invites only if the audit log and email are there when it’s made.</span></div>
+      <ol>${rows.map(([n, s, done, extra], k) => `<li class="${done ? 'ok' : ''}"><span class="onum">${done ? icon('check') : k + 1}</span><span class="otext"><span>${esc(n)}</span><span class="ost"><span class="dim">${esc(s)}</span>${extra ? ` · ${extra}` : ''}</span></span></li>`).join('')}</ol></div>`;
+  }
+
+  function tplCard(t) {
+    const open = T().Open === t.id;
+    const no = notFor(t), need = needs(t), has = hasTpl(t), gate = tplGate(t);
+    const chip = tplPro(t) ? pro() : t.tier === 'account' && !signedIn() ? pro('Account') : '';
+    const status = no ? 'Not for this app' : has?.has ? `In the app${has.mode ? ` · ${cap(String(has.mode).toLowerCase())}` : ''}` : has?.starter ? 'The starter’s' : has?.count ? `${has.count} in the app` : need ? need.short : 'Not added';
+    let act = '';
+    if (signedIn() && !no && !open) {
+      if (has?.has && t.id !== 'users') { act = has.file ? `<vscode-button secondary data-open="${esc(has.file)}">Open</vscode-button>` : ''; }
+      else if (need) { act = `<vscode-button secondary data-configure="${need.tab}">${esc(need.button)}</vscode-button>`; }
+      else if (gate === 'pro') { act = `<vscode-button secondary data-getpro="1">Get Pro…</vscode-button>`; }
+      else { act = `<vscode-button secondary data-opentpl="${esc(t.id)}">${has?.starter ? 'Replace…' : 'Add…'}</vscode-button>`; }
+    }
+    const pic = t.picture && !narrow ? `<div class="tpic"><img class="light" src="${esc(t.picture.light)}" alt="" loading="lazy"><img class="dark" src="${esc(t.picture.dark)}" alt="" loading="lazy"></div>` : '';
+    return `<div class="tcard ${open ? 'open' : ''} ${no ? 'off' : ''}" data-tpl="${esc(t.id)}">
+      <div class="thead">${pic}<div class="ttext"><div class="tname"><b>${esc(t.name)}</b>${chip}<span class="mono dim">${esc(tplRoute(t))}</span></div>
+        <div>${esc(t.summary)}</div><div class="dim">${esc(no || needLine(t))}</div></div>
+        <div class="tact"><span class="dim">${esc(status)}</span>${act}</div></div>
+      ${open ? `<div class="tbody">${tplForm(t)}</div>` : ''}</div>`;
+  }
+
+  /** The open card's settings: izzy's (not hidden), and the extension's for what izzy's list lacks. */
+  function tplForm(t) {
+    const v = TV(t.id);
+    let h = '';
+    const has = hasTpl(t);
+    const bad = problems();
+    if (t.id === 'users') {
+      const a = tplBy('audit-log'), auditOk = !a || !!notFor(a) || !!hasTpl(a)?.has;
+      if (!auditOk || !view.app?.email) {
+        h += card(`<b>${auditOk ? 'Set up email first.' : `Add the audit log${view.app?.email ? '' : ' and set up email'} first.`}</b> Users pages log what admins do, and email invites, only if the app has those when they’re made. Added later, they won’t.`,
+          `${auditOk ? '' : '<vscode-button data-opentpl="audit-log">Add the Audit Log First</vscode-button>'}${view.app?.email ? '' : `<vscode-button ${auditOk ? '' : 'secondary'} data-configure="email">Set Up Email…</vscode-button>`}`, 'warning', 'warn');
+      }
+      const s = t.settings.Mode || {};
+      const mode = usersMode(t);
+      const fixed = !!has?.mode;
+      h += `<div class="f" data-field="Mode">${lab('Mode')}<div class="seg" role="radiogroup" aria-label="Mode">${(s.enum || ['Grid', 'Pages']).map((x) => `<button role="radio" data-tmode="${esc(x)}" aria-pressed="${mode === x}">${esc(x)}</button>`).join('')}</div>
+        ${fixed && String(has.mode).toLowerCase() !== mode.toLowerCase() ? card(`<b>Users is already added, as ${esc(cap(String(has.mode).toLowerCase()))}.</b> A run again keeps it. To use ${esc(mode)}, delete the Users pages first, then add them again.`, has.file ? `<vscode-button secondary data-open="${esc(has.file)}">Show the Users Pages</vscode-button>` : '', 'error', 'err')
+          : `<p class="help">${mode === 'Pages' ? 'A list, a page per person, an invite page.' : 'One page, dialogs to invite and edit.'} Chosen once: changing it later means deleting the Users pages first.</p>`}</div>`;
+      const admins = v.Admins?.length ? v.Admins : [''];
+      h += `<div class="f" data-field="Admins">${lab('First Admin', ' <span class="dim">optional</span>')}<div class="admins">${admins.map((x, k) => `<div class="arow2"><vscode-textfield data-tadmin="${k}" value="${esc(x)}" placeholder="name@example.com" aria-label="First Admin’s email" ${bad.Admins && k === bad.Admins.at ? 'invalid' : ''}></vscode-textfield>${k ? `<vscode-icon name="close" action-icon data-tadmindel="${k}" label="Remove" title="Remove"></vscode-icon>` : ''}</div>`).join('')}
+</div>${under('Admins', ADMIN_NOTE)}<div class="another">${btn('tadminAdd', 'Another', true)}</div></div>`;
+    }
+    if (POLICY[t.id] || t.id === 'roles') {
+      h += `<div class="f">${lab('Who may open it')}<div>${POLICY[t.id] ? `<span class="mono">${esc(POLICY[t.id])}</span>` : 'Admins'}</div><p class="help">${POLICY[t.id] ? `The Admin role has ${esc(POLICY[t.id])}.` : 'The Admin role has every permission.'}</p></div>`;
+    }
+    if (t.id === 'audit-log') {
+      const ctx = view.app?.db?.context;
+      h += `<div class="f">${lab('What it logs')}<div>Every sign-in, and every change to a model marked <span class="mono">[Audited]</span>: izzy marks the models CRUD pages were made for. Mark any other model to log it.</div></div>
+        <div class="f">${lab('Its table')}<div>Goes in ${ctx ? `<span class="mono">${esc(ctx)}</span>, the accounts’ context` : 'the accounts’ context'}. It needs a migration after: the result gives the command.</div></div>`;
+    }
+    if (t.id === 'roles' && t.considerations[0]) {
+      h += card(`<b>Access works differently after this.</b> ${esc(t.considerations[0])}`, '', 'warning', 'warn');
+    }
+    if (t.id === 'access-denied' && has?.starter) {
+      h += card(`Replaces <span class="mono">${esc(has.file)}</span> with the design. The review shows what goes.`, '', 'info', 'plain');
+    }
+    // izzy's own settings, as it lists them (Legal's title, address and email; Maintenance's address and status page).
+    for (const [n, s] of Object.entries(t.settings)) {
+      if (s['x-hidden'] || (t.id === 'users' && n === 'Mode')) { continue; }
+      const val = v[n] ?? '';
+      const ph = String(s.default ?? '');
+      const note = n === 'Route' ? `At ${tplRoute(t)}.` : n === 'Email' ? EMAIL_NOTE : n === 'StatusPage' ? 'Kept in appsettings.json; the page links to it.' : '';
+      h += `<div class="f" data-field="${esc(n)}">${lab(s.title || n, n === 'StatusPage' ? ' <span class="dim">optional</span>' : '')}${s.type === 'boolean' ? check('', s.title || n, isOn(v[n] ?? s.default), `data-tset="${esc(n)}"`)
+        : `<vscode-textfield data-tset="${esc(n)}" value="${esc(val)}" placeholder="${esc(ph)}" aria-label="${esc(s.title || n)}" ${n === 'Route' || n === 'Name' ? 'class="mono"' : ''} ${bad[n] ? 'invalid' : ''}></vscode-textfield>`}${under(n, note)}</div>`;
+    }
+    if (t.id === 'legal' && t.considerations[0]) { h += card(esc(t.considerations[0]), '', 'warning', 'warn'); }
+    if (t.id === 'maintenance') {
+      h += card('Added off: <span class="mono">Maintenance:Enabled</span> is false in appsettings.json. Set it to true to turn maintenance on.', '', 'info', 'plain');
+      if (t.considerations[1]) { h += card(esc(t.considerations[1]), '', 'info', 'plain'); }
+    }
+    h += `<div class="buttons">${btn('tclose', 'Close', true)}${t.docs ? `<button class="link" data-docs="${esc(t.docs)}">Documentation</button>` : ''}</div>`;
+    return h;
+  }
+
+  /** izzy's values for the open template: its id, what's typed that differs from izzy's default, and the extension's own. */
+  function tplValues() {
+    const t = openTpl();
+    if (!t) { return {}; }
+    const v = TV(t.id), out = { Template: t.id };
+    for (const [n, s] of Object.entries(t.settings)) {
+      if (s['x-hidden']) { continue; }
+      // Users' mode is chosen once, so it's always said.
+      if (t.id === 'users' && n === 'Mode') { out.Mode = usersMode(t); continue; }
+      const x = String(v[n] ?? '').trim();
+      if (x && x !== String(s.default ?? '')) { out[n] = n === 'Route' ? x.replace(/^\/+/, '') : x; }
+    }
+    const admins = (v.Admins || []).map((x) => String(x).trim()).filter(Boolean);
+    if (t.id === 'users' && admins.length) { out.Admins = admins; }
+    if (t.id === 'access-denied' && hasTpl(t)?.starter) { out.Overwrite = true; }
+    return out;
+  }
+
+  function tplProblems() {
+    const p = {}, t = openTpl();
+    if (!t) { return p; }
+    const v = TV(t.id);
+    const nm = String(v.Name ?? '').trim();
+    if (nm && !PASCAL.test(nm)) { p.Name = { text: 'A C# name: letters and digits, starting with a capital letter.', fix: PASCAL.test(pascal(nm)) ? pascal(nm) : '' }; }
+    if (t.settings.Route) {
+      const typed = String(v.Route ?? '').trim();
+      if (/\s/.test(typed)) { p.Route = { text: 'An address has no spaces.' }; }
+      const at = takenBy(tplRoute(t));
+      if (!p.Route && at) { p.Route = { text: `${tplRoute(t)} is already the address of ${at.file}. Pick another.` }; }
+    }
+    const badAt = (v.Admins || []).findIndex((x) => String(x).trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(x).trim()));
+    if (badAt >= 0) { p.Admins = { text: `${String(v.Admins[badAt]).trim()} isn’t an email address.`, at: badAt }; }
+    return p;
+  }
+
+  /** What stops the open template before izzy runs, beyond a gate: not for this app, a need, Users in the other mode. */
+  function tplBlocked() {
+    const t = openTpl();
+    if (!t) { return ''; }
+    if (notFor(t)) { return notFor(t); }
+    if (needs(t)) { return needs(t).text; }
+    const has = hasTpl(t);
+    if (t.id === 'users' && has?.mode && usersMode(t).toLowerCase() !== String(has.mode).toLowerCase()) { return `Users can’t be added as ${usersMode(t)} here.`; }
+    return '';
+  }
+  const tplReady = () => !!openTpl() && !tplGate(openTpl()) && !tplBlocked();
+
+  function wireTemplates() {
+    if (item !== 'templates') { return; }
+    for (const b of document.querySelectorAll('[data-opentpl]')) {
+      b.addEventListener('click', () => {
+        T().Open = b.dataset.opentpl;
+        again();
+        setTimeout(() => document.querySelector(`.tcard[data-tpl="${CSS.escape(b.dataset.opentpl)}"]`)?.scrollIntoView({ block: 'nearest' }), 0);
+      });
+    }
+    $('tclose')?.addEventListener('click', () => { const id = T().Open; delete T().Open; again(`[data-opentpl="${CSS.escape(id)}"]`); });
+    for (const b of document.querySelectorAll('[data-tag]')) { b.addEventListener('click', () => { T().Tag = b.dataset.tag; again(`[data-tag="${CSS.escape(b.dataset.tag)}"]`); }); }
+    for (const b of document.querySelectorAll('[data-tmode]')) { b.addEventListener('click', () => { TV('users').Mode = b.dataset.tmode; again(`[data-tmode="${b.dataset.tmode}"]`); }); }
+    for (const f of document.querySelectorAll('[data-tset]')) {
+      const checkbox = f.tagName === 'VSCODE-CHECKBOX';
+      f.addEventListener(checkbox ? 'change' : 'input', (e) => {
+        const t = openTpl();
+        if (!t) { return; }
+        TV(t.id)[f.dataset.tset] = checkbox ? f.checked : String(e.composedPath()[0].value ?? f.value ?? '');
+        tplRefresh();
+      });
+    }
+    for (const f of document.querySelectorAll('[data-tadmin]')) {
+      f.addEventListener('input', (e) => { const list = TV('users').Admins ||= ['']; list[Number(f.dataset.tadmin)] = String(e.composedPath()[0].value ?? ''); tplRefresh(); });
+    }
+    $('tadminAdd')?.addEventListener('click', () => {
+      (TV('users').Admins ||= ['']).push('');
+      again();
+      const all = document.querySelectorAll('[data-tadmin]');
+      setTimeout(() => all[all.length - 1]?.focus(), 0);
+    });
+    for (const b of document.querySelectorAll('[data-tadmindel]')) { b.addEventListener('click', () => { TV('users').Admins.splice(Number(b.dataset.tadmindel), 1); again(); }); }
+    for (const b of document.querySelectorAll('[data-configure]')) { b.addEventListener('click', () => host.postMessage({ type: 'configure', tab: b.dataset.configure })); }
+    for (const b of document.querySelectorAll('[data-getpro]')) { b.addEventListener('click', () => host.postMessage({ type: 'getPro' })); }
+    for (const b of document.querySelectorAll('[data-docs]')) { b.addEventListener('click', () => host.postMessage({ type: 'docs', url: b.dataset.docs })); }
+    // Offline, a picture that doesn't load leaves no gap.
+    for (const img of document.querySelectorAll('.tpic img')) { img.addEventListener('error', () => { img.closest('.tpic')?.remove(); }); }
+  }
+
+  /** After typing in a card: the lines under its fields and the bar; the fields stay as they are. */
+  function tplRefresh() {
+    const p = problems(), t = openTpl();
+    const notes = { Route: t ? `At ${tplRoute(t)}.` : '', StatusPage: 'Kept in appsettings.json; the page links to it.', Admins: ADMIN_NOTE, Email: EMAIL_NOTE };
+    for (const u of document.querySelectorAll('.tcard.open [id^="under-"]')) {
+      const n = u.id.slice(6), bad = p[n], note = notes[n] || '';
+      u.className = `fl ${bad ? 'bad' : 'help'}`;
+      u.hidden = !bad && !note;
+      u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}</span>` : esc(note);
+    }
+    for (const f of document.querySelectorAll('.tcard.open vscode-textfield[data-tset]')) { if (p[f.dataset.tset]) { f.setAttribute('invalid', ''); } else { f.removeAttribute('invalid'); } }
+    for (const f of document.querySelectorAll('.tcard.open vscode-textfield[data-tadmin]')) { if (p.Admins && Number(f.dataset.tadmin) === p.Admins.at) { f.setAttribute('invalid', ''); } else { f.removeAttribute('invalid'); } }
+    const route = document.querySelector('.tcard.open .thead .mono');
+    if (route && t) { route.textContent = tplRoute(t); }
+    send();
+  }
+
+  /** The result's next steps for a template. */
+  function tplApplied(p) {
+    const t = tplBy(p.izzy?.Template) || {};
+    const route = p.route;
+    let next = '', extra = '';
+    if (t.id === 'audit-log') {
+      const cmd = 'dotnet ef migrations add AuditLog';
+      extra = card(`<b>Needs a migration.</b> Its table isn’t in the database yet: <span class="mono">${esc(cmd)}</span>, then <span class="mono">dotnet ef database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Command</vscode-button>`, 'database', 'warn');
+    }
+    if (t.id === 'legal') { extra = card('Replace the sample text. It’s a starting point, not advice.', '', 'warning', 'plain'); }
+    if (t.id === 'maintenance') { extra = card('Added off. Set <span class="mono">Maintenance:Enabled</span> to true in appsettings.json to turn it on.', '', 'info', 'plain'); }
+    next = `${btn('previewIt', `${icon('preview')} Preview ${esc(route)}`)}${btn('siteMap', 'Show in Site Map', true)}`;
+    if (t.id === 'audit-log' && !view.app?.email && tplBy('users') && !notFor(tplBy('users'))) { next += `<vscode-button secondary data-configure="email">Next: Set Up Email…</vscode-button>`; }
+    if (t.id === 'legal') { next += `<vscode-button secondary data-tagain="legal">Add Another Legal Page…</vscode-button>`; }
+    return { head: `Added ${esc(t.name || 'the page')} at ${esc(route)}.`, next, extra };
+  }
+
   // ------------------------------------------------------------ messages from the IDE
 
   window.addEventListener('message', (e) => {
@@ -749,9 +1042,9 @@
       case 'applied': {
         const v = izzyValues(m.item);
         phase[K(m.item)] = { kind: 'applied', what: m.what, created: m.created || [], changed: m.changed || [], values: { ...E(m.item) }, izzy: v, label: label(m.item),
-          route: m.item === 'page' ? plainAddress(routeOf()) : isCrud(m.item) && !v.Models ? crudRoute() : '', one: String(v.Singular || cdef('Singular') || v.Model || ''), plural: String(v.Plural || cdef('Plural') || v.Model || '') };
-        // Applied: the next one starts empty; Undo can bring these back.
-        edits[K(m.item)] = {};
+          route: m.item === 'page' ? plainAddress(routeOf()) : isCrud(m.item) && !v.Models ? crudRoute() : m.item === 'templates' && openTpl() ? tplRoute(openTpl()) : '', one: String(v.Singular || cdef('Singular') || v.Model || ''), plural: String(v.Plural || cdef('Plural') || v.Model || '') };
+        // Applied: the next one starts empty; Undo can bring these back. A template's card closes; the set stays.
+        if (m.item === 'templates') { const t = T(); if (t.Open && t.v) { delete t.v[t.Open]; } delete t.Open; } else { edits[K(m.item)] = {}; }
         render(); break;
       }
       case 'undone': {
@@ -768,7 +1061,7 @@
   });
 
   /** "the page Invoices", "CRUD for Deal". */
-  const label = (i) => (isCrud(i) ? `CRUD for ${andList(picked()) || 'a model'}` : `the ${i === 'page' ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
+  const label = (i) => (isCrud(i) ? `CRUD for ${andList(picked()) || 'a model'}` : i === 'templates' ? (openTpl()?.name || 'a page template') : `the ${i === 'page' ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
 
   // ------------------------------------------------------------ the page
 
@@ -779,7 +1072,7 @@
     app.removeAttribute('aria-busy');
     const items = view?.items || [];
     const groups = [...new Set(items.map((x) => x.group))];
-    const list = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${icon(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}</button>`).join('')}`).join('');
+    const list = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${icon(x.icon, 'ic')}<span class="name">${esc(x.title)}${x.id === 'templates' && openTpl() ? `<span class="subname dim">${esc(openTpl().name)}</span>` : ''}</span>${x.id === 'templates' ? '' : tierChip(x.tier)}</button>`).join('')}`).join('');
     const pick = `<div class="picker"><span class="dim">Add</span><vscode-single-select id="pick" aria-label="What to add">${items.map((x) => `<vscode-option value="${x.id}" ${x.id === item ? 'selected' : ''}>${esc(x.title)}</vscode-option>`).join('')}</vscode-single-select></div>`;
     const p = phase[K(item)];
     const settings = !p || p.kind === 'undone';
@@ -808,6 +1101,7 @@
     if (view.errors?.[item]) { return head + card(`<b>izzy couldn’t give the settings.</b> ${esc(view.errors[item])}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
     if (!view.settings?.[item]) { return head + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div>`; }
     if (isCrud(item)) { return `${models().length ? gateHtml() : ''}${head}${undone}<div class="form" data-form>${crudHtml()}</div>`; }
+    if (item === 'templates') { return `${head}${undone}<div class="tpls">${templatesHtml()}</div>`; }
     return `${head}${undone}<div class="form" data-form>${item === 'page' ? pageForm() : razorForm()}</div>`;
   }
 
@@ -827,6 +1121,9 @@
     let html;
     if (isCrud(item) && !models().length) { html = 'Nothing to list yet.'; }
     else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); }
+    else if (item === 'templates' && !openTpl()) { html = 'Pick a page to add.'; }
+    else if (item === 'templates' && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add page templates.'; }
+    else if (item === 'templates' && tplBlocked()) { html = esc(tplBlocked()); }
     else if (bad.length) { html = bad.length === 1 && LABELS[bad[0]] ? `Fix the ${isCrud(item) && bad[0] === 'Route' ? 'address' : LABELS[bad[0]]} to see what will be created.` : `Fix the ${bad.length} settings marked to see what will be created.`; }
     else if (!name() && !(isCrud(item) && picked().length)) { html = isCrud(item) ? 'Pick a model to see what will be created.' : `Give the ${item === 'page' ? 'page' : 'component'} a name to see what it will create.`; }
     else if (!s || s === 'asking' || s.key !== JSON.stringify(izzyValues(item))) { html = 'izzy is working it out…'; }
@@ -858,7 +1155,7 @@
       return `${plural(v.Models.length, 'model', 'models')}: ${plural(pages, 'page', 'pages')}${navFiles.length ? ` and ${plural(v.Models.length, 'link', 'links')} in ${base(navFiles[0])}` : ''}, ${plural(created.length + changed.length, 'file', 'files')}.`;
     }
     let t = created.length ? `Creates ${filesText(created)}` : '';
-    const at = item === 'page' ? plainAddress(routeOf()) : isCrud(item) ? crudRoute() : '';
+    const at = item === 'page' ? plainAddress(routeOf()) : isCrud(item) ? crudRoute() : item === 'templates' && openTpl() ? tplRoute(openTpl()) : '';
     if (at && created.length) { t += isCrud(item) && created.length > 1 ? `, at ${at},` : ` at ${at}`; }
     const tail = [navFiles.length ? `adds a link to ${base(navFiles[0])}` : '', others.length ? `changes ${andList(others.map(base))}` : '', s.packages?.length ? `adds ${andList(s.packages)}` : ''].filter(Boolean);
     if (tail.length) { t += `${t ? ' and ' : ''}${andList(tail)}`; }
@@ -875,6 +1172,7 @@
   /** What the review is of, in a sentence: "A page at /invoices that anyone signed in may open, with a link in the navigation." */
   function intent(i) {
     if (isCrud(i)) { return crudIntent(); }
+    if (i === 'templates') { const t = openTpl(); return t ? `${t.name} at ${tplRoute(t)}. ${t.summary}` : ''; }
     const v = izzyValues(i);
     if (i === 'page') {
       const who = v.Access === 'Everyone' ? ' that everyone may open' : v.Access === 'Authenticated' ? ' that anyone signed in may open' : v.Access ? ` that people who have ${v.Access} may open` : '';
@@ -921,7 +1219,9 @@
     const main = p.created.find((f) => f.endsWith('.razor')) || p.created[0];
     const v = p.izzy || {};
     let head, next = '', extra = '';
-    if (item === 'page') {
+    if (item === 'templates') {
+      ({ head, next, extra } = tplApplied(p));
+    } else if (item === 'page') {
       head = `Added ${esc(p.label)} at ${esc(p.route)}.`;
       const navFile = p.changed.find((f) => /nav|layout/i.test(base(f)));
       next = `${btn('previewIt', `${icon('preview')} Preview It`)}${btn('siteMap', 'Show in Site Map', true)}${navFile && v.Nav ? `<vscode-button secondary data-open="${esc(navFile)}">Open ${esc(base(navFile))}</vscode-button>` : ''}`;
@@ -944,7 +1244,7 @@
     }
     return `${card(`<b>${head}</b> ${esc(didText(p))}`, btn('undo', `${icon('discard')} Undo`, true) + btn('build', 'Build the App', true), 'pass', 'ok')}${extra}
       ${next ? `<h3 class="next">Next</h3><div class="buttons">${next}</div>` : ''}
-      <p><button class="link" id="another">Add another…</button></p>`;
+      <p><button class="link" id="another">${item === 'templates' ? 'Back to Page Templates' : 'Add another…'}</button></p>`;
   }
 
   function refusedHtml(p) {
@@ -1085,7 +1385,7 @@
     });
     main?.addEventListener('click', (e) => {
       const fix = e.target.closest?.('[data-fix]');
-      if (fix) { E(item)[fix.dataset.fix] = fix.dataset.to; render(); send(); document.querySelector(`[data-f="${fix.dataset.fix}"]`)?.focus(); return; }
+      if (fix) { (item === 'templates' && openTpl() ? TV(openTpl().id) : E(item))[fix.dataset.fix] = fix.dataset.to; render(); send(); document.querySelector(`[data-f="${fix.dataset.fix}"]`)?.focus(); return; }
       const del = e.target.closest?.('[data-pdel]');
       if (del) { E('razor').Parameters.splice(Number(del.dataset.pdel), 1); render(); send(); ($('addParam'))?.focus(); }
     });
@@ -1117,7 +1417,7 @@
     $('build')?.addEventListener('click', () => host.postMessage({ type: 'build' }));
     $('output')?.addEventListener('click', () => host.postMessage({ type: 'output' }));
     $('restore')?.addEventListener('click', () => { const p = phase[K(item)]; edits[K(item)] = { ...(p.before || {}) }; delete phase[K(item)]; render(); send(); });
-    $('another')?.addEventListener('click', () => { edits[K(item)] = {}; delete phase[K(item)]; render(); send(); document.querySelector('[data-f="Name"]')?.focus(); });
+    $('another')?.addEventListener('click', () => { if (item !== 'templates') { edits[K(item)] = {}; } delete phase[K(item)]; render(); send(); document.querySelector('[data-f="Name"]')?.focus(); });
     const ap = phase[K(item)];
     const main0 = ap?.created?.find((f) => f.endsWith('.razor'));
     $('previewIt')?.addEventListener('click', () => host.postMessage({ type: 'preview', path: main0, address: ap.route }));
@@ -1125,6 +1425,9 @@
     for (const b of document.querySelectorAll('[data-open]')) { b.addEventListener('click', () => host.postMessage({ type: 'openFile', path: b.dataset.open })); }
     for (const b of document.querySelectorAll('[data-diff]')) { b.addEventListener('click', () => host.postMessage({ type: 'openDiff', path: b.dataset.diff })); }
     wireCrud();
+    wireTemplates();
+    for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
+    for (const b of document.querySelectorAll('[data-tagain]')) { b.addEventListener('click', () => { delete phase.templates; T().Open = b.dataset.tagain; render(); send(); }); }
     barLine();
     // The name first, ready to type.
     if (!phase[K(item)] || phase[K(item)].kind === 'undone') { const nf = document.querySelector('[data-f="Name"]'); if (nf && !name()) { setTimeout(() => nf.focus(), 0); } }
