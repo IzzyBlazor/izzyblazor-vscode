@@ -806,7 +806,7 @@
     const shown = all.filter((t) => !tag || (t.tags || []).includes(tag));
     const groupOf = (t) => (tag && (t.tags || []).includes(tag) ? tag : (t.tags || [])[0] || 'Other');
     const groups = [...new Set(shown.map(groupOf))];
-    h += `<div class="${signedIn() ? '' : 'dimmed'}">${groups.map((g) => `<h3 class="tgrp">${esc(g)}</h3>${shown.filter((t) => groupOf(t) === g).map(tplCard).join('')}`).join('')}</div>`;
+    h += `<div class="tset ${signedIn() ? '' : 'dimmed'}">${groups.map((g) => `<div class="tgrp">${esc(g)}</div>${shown.filter((t) => groupOf(t) === g).map(tplCard).join('')}`).join('')}</div>`;
     return h;
   }
 
@@ -821,8 +821,8 @@
       ['Users and roles', ...st('users')],
       ['Roles and permissions', ...st('roles')],
     ];
-    return `<div class="order"><div class="otitle"><b>Admin pages: add them in this order</b> <span class="dim">Users logs what admins do and emails invites only if the audit log and email are there when it’s made.</span></div>
-      <ol>${rows.map(([n, s, done, extra], k) => `<li class="${done ? 'ok' : ''}"><span class="onum">${done ? icon('check') : k + 1}</span><span class="otext"><span>${esc(n)}</span><span class="ost"><span class="dim">${esc(s)}</span>${extra ? ` · ${extra}` : ''}</span></span></li>`).join('')}</ol></div>`;
+    return `<section class="order" aria-label="Admin pages order"><div><b>Admin pages: add them in this order</b><div class="tnote">Users logs what admins do and emails invites only if the audit log and email are there when it’s made.</div></div>
+      <ol>${rows.map(([n, s, done, extra], k) => `<li class="${done ? 'ok' : ''}"><span class="onum">${done ? icon('check') : k + 1}</span><span class="otext"><b>${esc(n)}</b><span class="tnote">${esc(s)}</span>${extra || ''}</span></li>`).join('')}</ol></section>`;
   }
 
   function tplCard(t) {
@@ -841,9 +841,9 @@
     }
     const pic = t.picture && !narrow ? `<div class="tpic"><img class="light" src="${esc(t.picture.light)}" alt="" loading="lazy"><img class="dark" src="${esc(t.picture.dark)}" alt="" loading="lazy"></div>` : '';
     return `<div class="tcard ${open ? 'open' : ''} ${no ? 'off' : ''}" data-tpl="${esc(t.id)}">
-      <div class="thead">${pic}<div class="ttext"><div class="tname"><b>${esc(t.name)}</b>${chip}<span class="mono dim">${esc(tplRoute(t))}</span></div>
-        <p class="tsum">${esc(t.summary)}</p>${no ? `<p class="tneed">${icon('circle-slash', 'dim')}<span>${esc(no)}</span></p>` : needLine(t) ? `<p class="tneed dim">${esc(needLine(t))}</p>` : ''}</div>
-        <div class="tact">${status ? `<span class="dim tst">${mark}${esc(status)}</span>` : ''}${act}</div></div>
+      <div class="thead">${pic}<div class="ttext"><div class="tname"><b>${esc(t.name)}</b> ${chip} <span class="mono dim">${esc(tplRoute(t))}</span></div>
+        <p class="tsum">${esc(t.summary)}</p>${no ? `<p class="tneed">${icon('circle-slash')}<span>${esc(no)}</span></p>` : needLine(t) ? `<p class="tneed">${esc(needLine(t))}</p>` : ''}</div>
+        <div class="tact">${status ? `<span class="tnote tst">${mark}${esc(status)}</span>` : ''}${act}</div></div>
       ${open ? `<div class="tbody">${tplForm(t)}</div>` : ''}</div>`;
   }
 
