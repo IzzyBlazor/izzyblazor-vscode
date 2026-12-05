@@ -772,6 +772,8 @@
 
   // ------------------------------------------------------------ the page
 
+  /** The item and its phase last drawn: another one starts at the top of the page. */
+  let drawnAt = '';
   function render() {
     const app = $('app');
     app.removeAttribute('aria-busy');
@@ -781,8 +783,15 @@
     const pick = `<div class="picker"><span class="dim">Add</span><vscode-single-select id="pick" aria-label="What to add">${items.map((x) => `<vscode-option value="${x.id}" ${x.id === item ? 'selected' : ''}>${esc(x.title)}</vscode-option>`).join('')}</vscode-single-select></div>`;
     const p = phase[K(item)];
     const settings = !p || p.kind === 'undone';
+    // Drawn again on every change: the page and the list keep where they were scrolled to.
+    const where = `${item}:${typeof p === 'object' ? p?.kind : p || ''}`;
+    const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
     app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" role="listbox" aria-label="What to add">${list}</nav>`}
       <div class="pane"><main id="main">${narrow && settings ? pick : ''}${body()}</main>${settings && view?.settings?.[item] && (!isCrud(item) || true) ? barHtml() : ''}</div></div>`;
+    const pane = document.querySelector('.pane'), side = document.querySelector('.list');
+    drawnAt = where;
+    if (pane) { pane.scrollTop = top; }
+    if (side) { side.scrollTop = listTop; }
     after();
   }
 
