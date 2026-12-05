@@ -58,22 +58,15 @@ export const ADD_ITEMS: AddItem[] = [
 /** A codicon for each template izzy has today; another one gets a page's. */
 const TPL_ICONS: Record<string, string> = { users: 'organization', roles: 'shield', 'access-denied': 'lock', 'audit-log': 'history', maintenance: 'tools', legal: 'law' };
 
-/** A codicon for each block izzy has today; another one gets a generic one. */
-const BLOCK_ICONS: Record<string, string> = {
-  hero: 'rocket', features: 'layout', pricing: 'credit-card', testimonials: 'quote', team: 'person', faq: 'question', articles: 'book',
-  signup: 'mail', contact: 'comment-discussion', 'empty-state': 'inbox', footer: 'layout-panel', cookies: 'checklist',
-};
-/** The blocks in the site's order, top of a landing page first (izzy lists them by id); others after, as izzy lists them. */
-const BLOCK_ORDER = ['hero', 'features', 'pricing', 'testimonials', 'team', 'faq', 'articles', 'signup', 'contact', 'empty-state', 'footer', 'cookies'];
-export const blockOrder = (blocks: PageTemplate[]) => [...blocks].sort((a, b) => rank(a.id) - rank(b.id));
-const rank = (id: string) => { const k = BLOCK_ORDER.indexOf(id); return k < 0 ? BLOCK_ORDER.length : k; };
+/** The blocks by name (Israel, Dec 5: there will be hundreds, and a name you know is quickest to find). */
+export const blockOrder = (blocks: PageTemplate[]) => [...blocks].sort((a, b) => a.name.localeCompare(b.name));
 
 const tierOf = (t: PageTemplate) => (t.tier === 'pro' ? 'pro' as const : t.tier === 'account' ? 'account' as const : undefined);
 
 /** The list: New Blank Page, then izzy's templates, then the rest, then izzy's blocks. */
 export function addItems(templates: PageTemplate[] = [], blocks: PageTemplate[] = []): AddItem[] {
   const tpl = templates.map((t): AddItem => ({ id: `tpl:${t.id}`, title: t.name, summary: t.summary, group: 'Pages', icon: TPL_ICONS[t.id] ?? 'file', tier: tierOf(t), tags: t.tags }));
-  const blk = blockOrder(blocks).map((b): AddItem => ({ id: `blk:${b.id}`, title: b.name, summary: b.summary, group: 'Blocks', icon: BLOCK_ICONS[b.id] ?? 'symbol-misc', tier: tierOf(b), tags: b.tags }));
+  const blk = blockOrder(blocks).map((b): AddItem => ({ id: `blk:${b.id}`, title: b.name, summary: b.summary, group: 'Blocks', icon: 'layout', tier: tierOf(b), tags: b.tags }));
   return [ADD_ITEMS[0], ...tpl, ...ADD_ITEMS.slice(1), ...blk];
 }
 

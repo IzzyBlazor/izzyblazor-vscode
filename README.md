@@ -42,7 +42,7 @@ Open the IzzyBlazor icon in the Activity Bar.
 
 The **Catalog** view holds izzy's designs:
 
-- **Pages** and **Blocks** open a page with their list down the side: the page templates with a check once your app has one, the blocks with a small picture of each. Filter either list by name or by izzy's tags.
+- **Pages** and **Blocks** open a page with their list down the side: the page templates with a check once your app has one, the blocks by name. Filter either list by name or by izzy's tags.
 - **Components** opens a page with every component down the side: the ones you inserted recently under **Recent**, then all of them by name, with a filter by name and a menu for one category. Each component's page has its picture, its render modes, and its full API in folds (options with their types and defaults, events, slots, parts).
 - **Apps** lists the starters and app kits, to make a new app. Each has its own page, with screenshots at desktop and phone sizes.
 

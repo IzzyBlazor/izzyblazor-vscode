@@ -1674,21 +1674,22 @@
     const app = $('app');
     app.removeAttribute('aria-busy');
     const items = view?.items || [];
-    const pick = `<div class="picker"><vscode-single-select id="pick" aria-label="${scopeOf(item) === 'blocks' ? 'Block' : 'Page'}">${shownItems().map((x) => `<vscode-option value="${x.id}" ${x.id === item ? 'selected' : ''}>${esc(x.title)}</vscode-option>`).join('')}</vscode-single-select>${tagSelect('pickTag')}</div>`;
+    const pick = `<div class="picker"><vscode-single-select id="pick" aria-label="${scopeOf(item) === 'blocks' ? 'Block' : 'Page'}">${(isBlk(item) ? byTitle(shownItems()) : shownItems()).map((x) => `<vscode-option value="${x.id}" ${x.id === item ? 'selected' : ''}>${esc(x.title)}</vscode-option>`).join('')}</vscode-single-select>${tagSelect('pickTag')}</div>`;
     const p = phase[K(item)];
     const settings = !p || p.kind === 'undone';
     // Drawn again on every change: the page and the list keep where they were scrolled to.
     const where = `${item}:${typeof p === 'object' ? p?.kind : p || ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
     const own = scopeOf(item) === 'own', lib = isCmp(item);
-    const lhead = lib && view?.components ? `<div class="lhead">Components <span class="dim">${comps().length}</span></div>` : '';
+    const lhead = lib && view?.components ? `<div class="lhead">Components <span class="dim">${comps().length}</span></div>`
+      : isBlk(item) && view?.blocks ? `<div class="lhead">Blocks <span class="dim">${listed().length}</span></div>` : '';
     const info = lib && openCmp() ? cmpInfo[openCmp().id] : undefined;
     app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : own ? 'solo' : ''}">${narrow || own ? '' : `<nav class="list" aria-label="${lib ? 'Components' : 'What to add'}">${lhead}<div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${lib ? (view?.components ? catSelect('listCat') : '') : tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="${lib ? 'Components' : 'What to add'}">${listHtml()}</div></nav>`}
       <div class="pane"><main id="main" class="${(isTpl(item) || isBlk(item)) && settings ? 'wide' : ''}">${narrow && !own && settings ? (lib ? (view?.components ? cmpPicker() : '') : pick) : ''}${body()}</main>${lib ? (info && info !== 'asking' ? cmpBarHtml() : '') : settings && view?.settings?.[item] ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
     if (pane) { pane.scrollTop = top; }
-    if (side) { side.scrollTop = listTop; }
+    if (side) { side.scrollTop = listTop; setTimeout(() => { if (side.isConnected) { side.scrollTop = listTop; } }); }
     after();
   }
 
@@ -1698,8 +1699,8 @@
    */
   const scopeOf = (i) => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : isCmp(i) ? 'components' : 'own');
   const listed = () => (scopeOf(item) === 'own' ? [] : (view?.items || []).filter((x) => scopeOf(x.id) === scopeOf(item)));
-  /** izzy's tags on the list's items, in the order they first appear. */
-  const allTags = () => [...new Set(listed().flatMap((x) => x.tags || []))];
+  /** izzy's tags on the list's items, by name. */
+  const allTags = () => [...new Set(listed().flatMap((x) => x.tags || []))].sort((a, b) => a.localeCompare(b));
   /** The items the filters leave, the one shown always among them. */
   function shownItems() {
     const f = listFilter.trim().toLowerCase();
@@ -1708,18 +1709,21 @@
   }
   /** The tag dropdown, with no label: its value says what it filters ("All tags", "Legal"). */
   const tagSelect = (id) => (allTags().length ? `<vscode-single-select id="${id}" class="tagsel" aria-label="Filter by tag"><vscode-option value="" ${listTag ? '' : 'selected'}>All tags</vscode-option>${allTags().map((t) => `<vscode-option value="${esc(t)}" ${t === listTag ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>` : '');
-  /** A block's row has its small picture, in the IDE's theme (Catalog › Blocks). */
-  function listPic(x) {
-    const b = isBlk(x.id) ? blkOf(x.id) : undefined;
-    const sc = b?.screens?.[0];
-    const l = sc?.thumb || b?.picture?.light, d = sc?.thumbDark || b?.picture?.dark || l;
-    return l ? `<span class="lpic"><img class="light" src="${esc(l)}" alt=""><img class="dark" src="${esc(d)}" alt=""></span>` : '';
+  /** Catalog › Blocks as Components: the blocks by name, names only, the tag menu narrowing them. */
+  const byTitle = (xs) => [...xs].sort((a, b) => a.title.localeCompare(b.title));
+  function blkItemsHtml() {
+    const f = listFilter.trim().toLowerCase();
+    const tag = allTags().includes(listTag) ? listTag : '';
+    const items = byTitle(listed()).filter((x) => (!tag || (x.tags || []).includes(tag)) && (!f || x.title.toLowerCase().includes(f)));
+    const row = (x) => `<button class="item cmpi" role="option" data-item="${x.id}" aria-selected="${x.id === item}" title="${esc(x.summary)}"><span class="name">${esc(x.title)}</span>${tierChip(x.tier)}</button>`;
+    return `${f ? `<p class="lcount dim">${items.length ? plural(items.length, 'match', 'matches') : 'No block has that in its name.'}</p>` : ''}${items.map(row).join('')}`;
   }
   function listHtml() {
     if (isCmp(item)) { return cmpItemsHtml(); }
+    if (isBlk(item)) { return blkItemsHtml(); }
     const items = shownItems();
     const groups = [...new Set(items.map((x) => x.group))];
-    const html = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${listPic(x) || icon(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}${tplIn(x.id) ? icon('check', 'inapp') : ''}</button>`).join('')}`).join('');
+    const html = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${icon(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}${tplIn(x.id) ? icon('check', 'inapp') : ''}</button>`).join('')}`).join('');
     const hidden = listed().length - items.length;
     return html + (hidden ? `<p class="lnone dim">${plural(hidden, 'item', 'items')} hidden by the filter. <button class="link" id="clearFilter">Show All</button></p>` : '');
   }
@@ -1997,12 +2001,13 @@
   /** The list's items and filters. Typing in the filter draws the items only, so the field keeps the focus. */
   function wireItems() {
     for (const b of document.querySelectorAll('[data-item]')) {
-      b.addEventListener('click', () => { choose(b.dataset.item); document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.focus(); });
+      b.addEventListener('click', () => { choose(b.dataset.item); document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.focus({ preventScroll: true }); });
       b.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { return; }
         e.preventDefault();
         const all = [...document.querySelectorAll('[data-item]')];
         all[(all.indexOf(b) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].click();
+        document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.scrollIntoView({ block: 'nearest' });
       });
     }
     $('clearFilter')?.addEventListener('click', () => { listFilter = ''; listTag = ''; keep(); render(); $('listFilter')?.focus(); });

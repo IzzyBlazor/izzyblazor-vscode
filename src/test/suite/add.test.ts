@@ -161,14 +161,14 @@ suite('Add page', () => {
     assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
   });
 
-  test('Blocks: each an item under Blocks in the site’s order, the place as --into or --at, izzy’s heading warning, Hero applied with --expect and undone', async () => {
+  test('Blocks: each an item under Blocks by name, the place as --into or --at, izzy’s heading warning, Hero applied with --expect and undone', async () => {
     // Catalog › Blocks opens the page on Hero the first time.
     await vscode.commands.executeCommand('izzy.catalog', { kind: 'blocks' });
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'blk:hero');
     const view = await ready('blk:hero');
     const ids = (view.blocks ?? []).map((b) => b.id);
     assert.ok(['hero', 'features', 'pricing', 'testimonials', 'team', 'faq', 'articles', 'signup', 'contact', 'empty-state', 'footer', 'cookies'].every((x) => ids.includes(x)), `izzy’s blocks: ${ids.join(', ')}`);
-    assert.strictEqual(ids[0], 'hero', 'The top of a landing page first.');
+    assert.deepStrictEqual(ids, [...ids].sort((a, b) => view.blocks!.find((x) => x.id === a)!.name.localeCompare(view.blocks!.find((x) => x.id === b)!.name)), 'By name.');
     // The list ends with the blocks, each with its tags and its own settings.
     const listed = view.items.map((x) => x.id);
     assert.deepStrictEqual(listed.slice(-ids.length), ids.map((x) => `blk:${x}`), listed.join(', '));
