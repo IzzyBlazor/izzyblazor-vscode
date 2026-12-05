@@ -100,6 +100,18 @@ Where they live is the open question: a Project › Add row (Admin Pages…), a 
 
 Not available yet: removing them (**Waits for izzy**, not asked).
 
+### Other page designs: Access denied, Legal, Maintenance (free account)
+
+Added Dec 4 (Israel, on the canvas: "what about other pages such as maintenance, access denied, legal"). izzy's catalog has nine pages: the blank page and component (New Page, New Component), CRUD, the three admin pages above, and these three. Today all six designs are only in the Catalog view's Pages group, added through the catalog's form. Draw them with Admin Pages as one set of **ready-made pages** the app can have, each saying whether the app has it.
+
+| Page | What it gives | Settings (`show page <id> --json`) | What to show the person |
+| --- | --- | --- | --- |
+| **Access denied** | For people signed in without the role a page needs: names the role and who can give it, offers to switch accounts. | None to choose. | Needs individual accounts (Identity sends people there). It replaces the starter's `Components/Account/Pages/AccessDenied.razor`, so izzy needs `--overwrite`: say the old page is replaced and show it in the review. |
+| **Legal** | A privacy policy, terms or any long page of prose, in numbered sections with an "On this page" list that follows you down. | **Title** (Privacy policy), **Route** (privacy), **Email** for questions (privacy@example.com), **Name** of the component (Privacy). | The text is a sample: it must be replaced and checked by someone who can advise. A Razor Page at the same address (`Pages/Privacy.cshtml`) stops showing. It can be added more than once (privacy, terms). |
+| **Maintenance** | During planned work every request gets this page with status 503, saying when the app is back. | **Route** where it's always shown (maintenance), **Status page** address (optional, kept in appsettings.json), **Name** (Maintenance). | It's on while `Maintenance:Enabled` is true in appsettings.json: turning maintenance on and off is a setting of the app, not a page to add again (could belong on Configure › App). If App.razor sets the theme, the page's own `IzzyTheme` should match. |
+
+**Waits for izzy:** which of these the app has (`.izzy/items.json` records what izzy made, but not pages made by hand or removed since); a command to turn maintenance on and off (not asked).
+
 ### A block on a page
 
 **Job:** a section from the catalog (a hero, pricing, a footer, a sign-in panel) put into one of the app's pages.
@@ -125,7 +137,7 @@ Not available yet: removing them (**Waits for izzy**, not asked).
 1. **The shape of adding something,** shared by every item here and later by New App and the editor's inserts: where the settings are asked (a page per item, one Add page with the items listed, the form page as it is), how review and Apply look, and where the result and Undo go. Two or three concepts with a recommendation, consistent with the Configure page (review in the page, diffs native, the bar with the command).
 2. **Project › Add's rows** (labels, descriptions, Pro labels, hover buttons) and whether Admin Pages is one of them.
 3. **Each item** drawn at 600 px and 1400 px, dark and light, in the states above, step by step from the click to the change applied. SuperCRM's data: models Contact, Company, Deal, Activity, Note, UserRow; policies ViewRecords, EditRecords, ManageUsers, ViewAudit; roles Admin, Manager, Viewer; no Users, Roles or audit-log pages yet.
-4. **Admin Pages:** two or three concepts for where they live, with the order and the one-time choices made clear.
+4. **Admin Pages and the other page designs** (Access denied, Legal, Maintenance): two or three concepts for where they live, as one set of ready-made pages, with the admin pages' order and one-time choices made clear, and where maintenance is turned on and off.
 5. **CRUD:** the model picker with unusable models and why; picking one page alone.
 
 ---
