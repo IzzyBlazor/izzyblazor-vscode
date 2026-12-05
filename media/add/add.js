@@ -273,6 +273,7 @@
       return;
     }
     if (C().Model === n) { return; }
+    delete C().Switched;
     for (const k of PER_MODEL) { delete C()[k]; }
     C().Model = n;
     showAllFields = false;
@@ -284,7 +285,24 @@
     const m = modelOf();
     if (!m) { return; }
     ask(m.name);
-    if (isCrud(item) && m.modes.length && !m.modes.includes(modeOf())) { setMode(m.modes[0]); }
+    if (isCrud(item) && m.modes.length && !m.modes.includes(modeOf())) {
+      const to = m.modes[0] === 'Pages' ? 'CRUD Pages' : 'CRUD Data Grid';
+      C().Switched = `${m.name} can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only, so this is ${to} now.`;
+      setMode(m.modes[0]);
+    }
+  }
+  /** CRUD Data Grid or CRUD Pages picked in the side list: a model that can't use it gives way to the first that can. */
+  function itemPicked() {
+    const m = modelOf();
+    if (m && m.modes.length && !m.modes.includes(modeOf())) {
+      const other = models().find((x) => x.modes.includes(modeOf()));
+      if (other) {
+        C().Switched = `${m.name} can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only, so ${other.name} is picked.`;
+        for (const k of PER_MODEL) { delete C()[k]; }
+        C().Model = other.name;
+      }
+    }
+    modelPicked();
   }
   function setMode(mode) {
     item = mode === 'Pages' ? 'crudPages' : 'crudGrid';
@@ -505,15 +523,18 @@
         <p class="help">Plural and singular: “Add a ${esc(one)}”, “3 ${esc(pl)}”.</p></div>`;
   }
 
+  /** What the item makes, for the picked model: "One page: the grid lists Deals and adds, edits and deletes in a dialog." */
+  function crudSummary() {
+    const pl = String(several() ? 'records' : C().Plural || cdef('Plural') || tabModel() || 'records');
+    const one = String(several() ? 'record' : C().Singular || cdef('Singular') || tabModel() || 'record');
+    return modeOf() === 'Pages' ? `A list with filters, a page for each ${one}, and a form page.` : `One page: the grid lists ${pl} and adds, edits and deletes in a dialog.`;
+  }
+
   function pagesHtml() {
     const pages = modeOf() === 'Pages';
-    const tm = tabModel();
-    const mm = several() ? null : modelOf();
-    const pl = String(several() ? 'records' : C().Plural || cdef('Plural') || tm || '');
-    const one = String(several() ? 'record' : C().Singular || cdef('Singular') || tm || '');
-    const modes = mm ? mm.modes : ['Grid', 'Pages'];
-    let h = `<div class="f mod" data-field="Mode">${lab('Mode')}<div class="segrow"><div class="seg" role="radiogroup" aria-label="Mode">${[['Grid', 'Data Grid'], ['Pages', 'Pages']].map(([x, t]) => `<button role="radio" data-mode="${x}" aria-pressed="${modeOf() === x}" aria-checked="${modeOf() === x}" ${modes.includes(x) ? '' : 'disabled title="izzy can’t make this mode for this model"'}>${t}</button>`).join('')}</div>${pro('Pages: Pro')}</div>
-      <p class="help">${pages ? `A list with filters, a page for each ${esc(one)}, and a form page.` : `One page: the grid lists ${esc(pl)} and adds, edits and deletes in a dialog.`}</p></div>`;
+    const one = String(several() ? 'record' : C().Singular || cdef('Singular') || tabModel() || '');
+    // The mode is the item picked in the side list (Israel, Dec 5: a Mode switch here repeated it).
+    let h = '';
     if (pages && isPro() && !several()) {
       const r = crudRoute();
       const PARTS = [['', 'All three pages', `${r}, ${r}/{id}, ${r}/new and ${r}/{id}/edit`], ['List', 'Only the list', r], ['Details', `Only a ${one}’s page`, `${r}/{id}`], ['Form', 'Only the form', `${r}/new and ${r}/{id}/edit`]];
@@ -646,7 +667,6 @@
       again('#several');
     });
     for (const b of document.querySelectorAll('[data-tab]')) { b.addEventListener('click', () => { C().Tab = b.dataset.tab; again(`[data-tab="${CSS.escape(b.dataset.tab)}"]`); }); }
-    for (const b of document.querySelectorAll('[data-mode]')) { b.addEventListener('click', () => { setMode(b.dataset.mode); again(`[data-mode="${b.dataset.mode}"]`); }); }
     for (const b of document.querySelectorAll('[data-part]')) {
       const go = () => { C().Part = b.dataset.part; again(`[data-part="${b.dataset.part}"]`); };
       b.addEventListener('click', go);
@@ -700,7 +720,7 @@
     $('signIn')?.addEventListener('click', () => host.postMessage({ type: 'signIn' }));
     $('signUp')?.addEventListener('click', () => host.postMessage({ type: 'signUp' }));
     $('getPro')?.addEventListener('click', () => host.postMessage({ type: 'getPro' }));
-    $('useGrid')?.addEventListener('click', () => { setMode('Grid'); again('[data-mode="Grid"]'); });
+    $('useGrid')?.addEventListener('click', () => { choose('crudGrid'); document.querySelector('[data-item="crudGrid"]')?.focus(); });
     $('useOne')?.addEventListener('click', () => { C().Several = false; if (C().Tab) { C().Model = C().Tab; } again('#several'); });
     $('useEf')?.addEventListener('click', () => { C().Store = 'Ef'; again(); });
   }
@@ -774,7 +794,7 @@
     if (p?.kind === 'review') { return reviewHtml(p); }
     if (p?.kind === 'applied') { return appliedHtml(p); }
     if (p?.kind === 'refused') { return refusedHtml(p); }
-    const head = `<h2 class="title">${esc(it.title)}</h2><p class="sub dim">${esc(it.summary)}</p>`;
+    const head = `<h2 class="title">${esc(it.title)}</h2><p class="sub dim">${esc(isCrud(item) && view.settings?.[item] ? crudSummary() : it.summary)}</p>${isCrud(item) && C().Switched ? `<p class="help switched">${icon('info', 'dim')} ${esc(C().Switched)}</p>` : ''}`;
     const undone = p?.kind === 'undone' ? card(`Undid “Add ${esc(p.label)}”. ${p.created?.length ? `Removed ${esc(andList(p.created.map(base)))}.` : ''}`, btn('restore', 'Back to the Settings, as They Were', true), 'discard', 'plain') : '';
     if (view.errors?.[item]) { return head + card(`<b>izzy couldn’t give the settings.</b> ${esc(view.errors[item])}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
     if (!view.settings?.[item]) { return head + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div>`; }
@@ -1001,7 +1021,7 @@
     item = id; keep();
     host.postMessage({ type: 'item', item });
     if (phase[K(item)]?.kind === 'undone') { delete phase[K(item)]; }
-    if (isCrud(item)) { modelPicked(); }
+    if (isCrud(item)) { delete C().Switched; itemPicked(); }
     render(); send();
   }
 

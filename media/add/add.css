@@ -191,3 +191,4 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 /* Chips as the canvas has them: 20px high, a smaller font. The folder is a path, in the editor's font. */
 .addcols .chips .chip { height: 20px; box-sizing: border-box; font-size: .9em; padding: 0 6px 0 8px; }
 [data-field="FolderPath"] vscode-textfield::part(input), [data-field="FolderPath"] vscode-textfield { font-family: var(--vscode-editor-font-family); }
+.switched { display: flex; gap: 6px; align-items: center; margin: -8px 0 14px; }
