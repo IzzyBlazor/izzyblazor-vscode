@@ -819,7 +819,9 @@
     const pic = screens[k] || t.picture;
     if (!pic) { return ''; }
     const pair = (l, d, alt = '') => `<img class="light" src="${esc(l)}" alt="${esc(alt)}"><img class="dark" src="${esc(d)}" alt="${esc(alt)}">`;
-    return `<figure class="tshot">${pair(pic.light, pic.dark, screens[k]?.caption || `${t.name}, as izzy makes it`)}</figure>
+    // Screens are 2× captures (2160 for an app 1080 wide), a picture 1× (960): each drawn at its own size at most, never
+    // stretched (Israel: blurry). Clicking shows it at 100%, one image pixel to one screen pixel (`zoomShot`).
+    return `<figure class="tshot" data-scale="${screens[k] ? 2 : 1}" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${pair(pic.light, pic.dark, screens[k]?.caption || `${t.name}, as izzy makes it`)}</figure>
       ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${pair(sc.thumb, sc.thumbDark)}</button>`).join('')}</div>` : ''}`;
   }
 
@@ -950,8 +952,7 @@
         if (!sc) { return; }
         TV(t.id).Shot = k;
         const [light, dark] = document.querySelectorAll('.tshot img');
-        if (light) { light.src = sc.light; light.alt = sc.caption || ''; }
-        if (dark) { dark.src = sc.dark; dark.alt = sc.caption || ''; }
+        for (const [img, src] of [[light, sc.light], [dark, sc.dark]]) { if (img) { img.style.width = ''; img.src = src; img.alt = sc.caption || ''; } }
         for (const x of document.querySelectorAll('[data-shot]')) { x.setAttribute('aria-current', String(x === b)); }
       });
     }
@@ -973,8 +974,35 @@
       setTimeout(() => all[all.length - 1]?.focus(), 0);
     });
     for (const b of document.querySelectorAll('[data-tadmindel]')) { b.addEventListener('click', () => { TV('users').Admins.splice(Number(b.dataset.tadmindel), 1); again(); }); }
+    const fit = (img) => { const sc = Number(img.closest('.tshot')?.dataset.scale || 1); if (img.naturalWidth) { img.style.width = `${img.naturalWidth / sc}px`; } };
+    for (const img of document.querySelectorAll('.tshot img')) { if (img.complete) { fit(img); } img.addEventListener('load', () => fit(img)); }
+    const shot = document.querySelector('.tshot');
+    shot?.addEventListener('click', () => zoomShot(shot));
+    shot?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); zoomShot(shot); } });
     // Offline, a picture that doesn't load leaves no gap.
     for (const img of document.querySelectorAll('.tshot img, .tthumb img')) { img.addEventListener('error', () => { (img.closest('.tthumbs') || img.closest('.tshot'))?.remove(); }); }
+  }
+
+  /** The picture at 100% over the page: one image pixel to one screen pixel, scrolled to read; Escape or a click closes it. */
+  function zoomShot(fig) {
+    const img = [...fig.querySelectorAll('img')].find((x) => getComputedStyle(x).display !== 'none');
+    if (!img?.naturalWidth) { return; }
+    const back = fig;
+    const z = document.createElement('div');
+    z.className = 'zoom';
+    z.setAttribute('role', 'dialog');
+    z.setAttribute('aria-label', `${img.alt || 'The picture'}, at full size`);
+    z.tabIndex = -1;
+    z.innerHTML = `<div class="zbar"><span>${esc(img.alt || '')}</span><vscode-icon name="close" action-icon label="Close" title="Close (Escape)"></vscode-icon></div><div class="zimg"><img alt="${esc(img.alt || '')}"></div>`;
+    const big = z.querySelector('.zimg img');
+    big.src = img.currentSrc || img.src;
+    big.style.width = `${img.naturalWidth / (window.devicePixelRatio || 1)}px`;
+    const close = () => { z.remove(); document.removeEventListener('keydown', onKey, true); back.focus(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    z.addEventListener('click', close);
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(z);
+    z.focus();
   }
 
   /** After typing: the lines under its fields, the address in the summary and the bar; the fields stay as they are. */

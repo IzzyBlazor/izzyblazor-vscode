@@ -415,3 +415,10 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** `Admins` in `parameters` (`type: array`, `items: { format: email }`, `x-option: admin`), and the policy each asks for as data (`"access": "ManageUsers"`), with the role that has it.
     - **Why:** the page builds its fields from `parameters`; one izzy doesn't list is the extension guessing at a flag. Who may open the pages is shown with them.
     - **Stopgap:** the page adds a First Admin field (optional, empty) sending `--admin`, and says "Admins (ManageUsers)" / "Admins (ViewAudit)" from the help text; Roles just "Admins".
+
+## Pictures (Dec 5)
+
+54. **Each picture at 1× and 2×, and its scale.** The Add page shows a page template's picture large, to read (and Blocks will too). In izzy 0.1.0-alpha.33 a template's `screens` are 2× captures only (`…/templates/users/person.webp`, 2160 × 1350, an app laid out at 1080), and its `picture` 1× only (`…/img/blocks/legal.webp`, 960 × 600). On a 100% display a 2× screen drawn 1080 wide is halved, and its text goes soft; on a 150% or 200% display a 1× picture is stretched, and blurs. Neither says which it is.
+    - **Asked:** in `show <kind> <id> --json`, for `picture` and each of `screens`: both sizes, `{ "light": …, "dark": …, "light2x": …, "dark2x": …, "width": 1080, "height": 675 }` (the size it's meant to be shown at, in CSS pixels; `light`/`dark` the 1× files, `light2x`/`dark2x` the 2×). The same for the thumbnails is not needed.
+    - **Why:** with both, the page draws a picture at its own size and lets the browser pick the file for the display (`srcset`), so its text is as sharp as the app's own on any display.
+    - **Stopgap:** screens are taken as 2× and drawn at half their width, pictures as 1× and drawn at their width, each never larger, so nothing is stretched; clicking the picture shows it at 100% (one image pixel to one screen pixel), to scroll and read.

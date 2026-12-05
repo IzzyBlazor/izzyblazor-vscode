@@ -228,7 +228,16 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
    the picture fills the width (up to most of the window's height); the text and settings keep the usual column. */
 .pane main.wide { max-width: 1100px; }
 .pane main.wide .tpl > :not(.tshot):not(.tthumbs) { max-width: 720px; }
-.tpl .tshot img { display: block; width: 100%; height: auto; max-height: 80vh; object-fit: contain; }
+.tpl .tshot { cursor: zoom-in; }
+.tpl .tshot:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.tpl .tshot img { display: block; max-width: 100%; height: auto; }
+/* The picture at 100% (`zoomShot`): over the whole page, scrolled to read. */
+.zoom { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--vscode-editor-background); cursor: zoom-out; }
+.zoom:focus { outline: none; }
+.zoom .zbar { flex: none; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); background: var(--vscode-sideBar-background, var(--vscode-editor-background)); color: var(--vscode-descriptionForeground); }
+.zoom .zbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zoom .zimg { flex: 1; overflow: auto; padding: 16px; }
+.zoom .zimg img { display: block; max-width: none; margin: 0 auto; }
 .tpl .tthumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: -6px; }
 .tpl .tthumb { width: 64px; height: 40px; padding: 0; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; background: var(--vscode-editor-background); overflow: hidden; cursor: pointer; }
 .tpl .tthumb[aria-current="true"] { border: 2px solid var(--vscode-focusBorder); }
