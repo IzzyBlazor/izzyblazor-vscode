@@ -2,7 +2,7 @@
 
 For the designer drawing the IzzyBlazor extension's screens. This is the second section after **Configure** (`project.md`, decided Dec 4 on https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y). Read `project.md` first: it describes the product, the three IDEs, the UI kit (tree rows, Quick Pick, notifications, webview pages with VS Code Elements and theme variables only), the product owner's rules, and the Configure decisions. Everything there applies here and isn't repeated.
 
-This spec covers **everything that adds something new to the person's app**: the rows under Project › Add, the same flows from their other entry points, and the new **Admin Pages**. It doesn't cover inserting a component's tag or example at the cursor, or drag and drop (the "editing a page" section, later), or New App (the "first run" section, later). The settings form and the review are shared with those, so what's decided here sets the pattern for them.
+This spec covers **everything that adds something new to the person's app**: the rows under Project › Add, the same flows from their other entry points, the six **ready-made pages** (Users, Roles, Audit log, Access denied, Legal, Maintenance) and the twelve **blocks** in izzy's catalog. It doesn't cover inserting a component's tag or example at the cursor, or drag and drop (the "editing a page" section, later), or New App (the "first run" section, later). The settings form and the review are shared with those, so what's decided here sets the pattern for them.
 
 Design each screen for the best experience, within the platform. Where izzy can't do something yet, design it as if it can and mark it **Waits for izzy**.
 
@@ -43,6 +43,20 @@ An editor tab: title, subtitle, the important settings, **More settings** folded
 
 ## The items
 
+### What izzy's catalog offers (alpha.33, the latest)
+
+The source of truth is izzy, not this list: `izzy list --json` gives every item with its kind, tier, tags, summary, picture and screens; `izzy show <kind> <id> --json` gives an item's settings (`parameters`, JSON Schema), what it needs (`requires`) and what to know before adding it (`considerations`). Draw items from those fields, so a new item izzy adds shows up without a redesign. Settings named `Routable` and `Standalone` are for the docs' previews: never shown.
+
+What adds to an existing app (kits and starters make a new app: the first-run section):
+
+| Kind | Items (tier) |
+| --- | --- |
+| Pages (9) | Page (free) and Component (free): New Page and New Component. CRUD (free account; Pages mode and more are Pro). Users and roles, Roles and permissions, Audit log (Pro). Access denied, Legal page, Maintenance page (free account). |
+| Blocks (12, all free account) | Blog articles, Contact, Cookie consent, Empty state, FAQ, Features, Footer, Hero, Pricing, Sign-up, Team, Testimonials. |
+| Recipe (1) | Email (SMTP): now Configure › Email; izzy still lists it (hand-off 43). |
+
+Tiers: **free** needs nothing; **account** needs a free IzzyBlazor account (signed in); **pro** needs Pro. Every item has a **picture** and most have **screens** (light and dark): use them wherever an item is picked.
+
 ### New Page…
 
 **Job:** a blank page with an address.
@@ -57,7 +71,7 @@ An editor tab: title, subtitle, the important settings, **More settings** folded
 
 **Settings** (`add razor --help --json`): **Name**, **Folder** (Browse), **Parameters** (a list: each a name and a type, the type picked from the component's type parameters, common types and the app's model classes, or typed), **Content between its tags** (`ChildContent`), **Type parameter** (`TItem`), **Item template**, **C# in a code-behind file**, **Its own CSS file**.
 
-### CRUD Data Grid… and CRUD Pages… (Pages is Pro)
+### CRUD Data Grid… and CRUD Pages… (a free account; Pages is Pro)
 
 **Job:** pages that list, add, edit and delete a model class's records. Data Grid: one page, the grid adds and edits in a dialog. Pages: a list with filters, a page for each record, a form page.
 
@@ -75,9 +89,15 @@ An editor tab: title, subtitle, the important settings, **More settings** folded
 
 A run again for a model keeps what it was made with (mode, address, columns …) unless changed.
 
+**No model yet:** the app's tables in Configure › Database › Tables can be made into models (Pro), and the picker should say so rather than only listing nothing.
+
 **Waits for izzy (hand-off 40):** `add crud` on an address another page already has.
 
-### Admin Pages (new, Pro)
+### Ready-made pages
+
+Six of the nine pages are designs the app can have once: each is `izzy add page <id>` (`users`, `roles`, `audit-log`, `access-denied`, `legal`, `maintenance`), each with its own settings, picture and screens, grouped by izzy's tags (Account, Records, Errors and status, Legal, Content). Today they're only in the Catalog view's Pages group, added through the catalog's form, and nothing says which the app already has. Draw them as **one set of ready-made pages**, each saying whether the app has it, what it needs first, and Add… or Open.
+
+#### Admin pages: Users, Roles, Audit log (Pro)
 
 **Job:** the pages an app's admins use. Three, each `add page <kind>`, each Pro, each for apps with **individual accounts** (Configure › Sign-in). Each page asks for a policy the Admin role has.
 
@@ -100,9 +120,9 @@ Where they live is the open question: a Project › Add row (Admin Pages…), a 
 
 Not available yet: removing them (**Waits for izzy**, not asked).
 
-### Other page designs: Access denied, Legal, Maintenance (free account)
+#### Access denied, Legal, Maintenance (free account)
 
-Added Dec 4 (Israel, on the canvas: "what about other pages such as maintenance, access denied, legal"). izzy's catalog has nine pages: the blank page and component (New Page, New Component), CRUD, the three admin pages above, and these three. Each is `izzy add page <id>` like the admin ones: `add page access-denied`, `add page legal`, `add page maintenance`, each with its settings below (checked against alpha.33: legal makes `Components/Pages/Privacy.razor`; maintenance makes its page and `Maintenance.cs` and changes Program.cs and appsettings.json; access-denied is a conflict with the starter's page until `--overwrite`). Today all six designs are only in the Catalog view's Pages group, added through the catalog's form. Draw them with Admin Pages as one set of **ready-made pages** the app can have, each saying whether the app has it.
+Checked against alpha.33 (previews only): `add page legal` makes `Components/Pages/Privacy.razor`; `add page maintenance` makes its page and `Maintenance.cs` and changes Program.cs and appsettings.json; `add page access-denied` is a conflict with the starter's page until `--overwrite`.
 
 | Page | What it gives | Settings (`show page <id> --json`) | What to show the person |
 | --- | --- | --- | --- |
@@ -112,15 +132,37 @@ Added Dec 4 (Israel, on the canvas: "what about other pages such as maintenance,
 
 **Waits for izzy:** which of these the app has (`.izzy/items.json` records what izzy made, but not pages made by hand or removed since); a command to turn maintenance on and off (not asked).
 
-### A block on a page
+### Blocks
 
-**Job:** a section from the catalog (a hero, pricing, a footer, a sign-in panel) put into one of the app's pages.
+**Job:** a section from the catalog put into one of the app's pages, or into a layout. Twelve, all needing a free account (the gate comes before the form). Each has its own settings (`show block <id> --json`), its text prefilled with the app's name (`{{ProjectName}}`), and a place: **Into** (izzy's default: Home.razor for most, MainLayout.razor for Cookie consent) or **Page** and **Line** (`--at <file>:<line>`).
 
-**Entry points:** the Catalog item page's Add to App, the editor's + and menu at the cursor.
+**Entry points:** the Catalog item page's Add to App, the editor's + and menu at the cursor (Page and Line filled from the cursor, both changeable), the Command Palette.
 
-**Settings:** the block's own (`show block <id> --json`, such as Layout: Split), then **Page** (the app's pages) and **Line** (from the cursor when opened from the editor). Some blocks need a free account; the gate comes before the form.
+| Block | Its settings (besides the place) | What to show the person (izzy's considerations) |
+| --- | --- | --- |
+| Hero | Layout (Centered, Split), eyebrow and its link, headline, subhead, two buttons' text and links, media (Screenshot, Image, None), the screenshot's address or the image and its alt text, heading level (1, 2) | Its headline is the page's main heading unless the heading level is 2: a page with a level-1 heading already needs one or the other. |
+| Features | Layout (Grid, Rows), columns (3, 2), title, lead | |
+| Pricing | Billing (monthly and yearly, monthly only), eyebrow, title, lead, heading level, the compare link | |
+| Testimonials | Layout (Quote, Cards, Logos, Stats), quote, author, role, photo | |
+| Team | Title, lead, the hiring line and its link | |
+| FAQ | Layout (Stacked, Split), title, lead, first open, one open at a time, the contact prompt and link | |
+| Blog articles | Title, lead, the all-posts link | |
+| Sign-up | Layout (Band, Split, Card), kind (Waitlist, Newsletter), a consent box, the privacy link | It doesn't store the address or send a confirmation: that's the app's to add where `SaveAsync` says. Works on a static page. |
+| Contact | Title, lead, the privacy line and link | It doesn't send or store the message: that's the app's to add where `Send` says. Works on a static page. |
+| Empty state | Kind (first use, no results), the action's link | For an empty list: it goes inside a list's page, not on its own. |
+| Footer | Layout (Simple, Columns), show the brand, the copyright holder, links | It belongs to a layout: it goes nowhere unless a layout is picked as its place. |
+| Cookie consent | The settings page's address, the policy link, floating, the names of its parts | The notice goes in the layout and the settings page at its own address. It keeps the visitor's choice; loading non-essential scripts only when `Consent.Allows` says so is the app's to add. Partly works in WebAssembly. |
+
+Links in blocks point at pages the app may not have (privacy, contact, get-started): the design should say which don't exist yet and offer the ready-made page that fills one (Legal for privacy).
 
 **Open (asked Nov 29):** + from a file with no `@page` (App.razor) fills Page with that file; it could fall back to izzy's default instead.
+
+### Related, drawn in other sections
+
+- **A component's tag or docs example at the cursor** (`add component <Name> --at …`, the Components view, drag and drop): editing a page.
+- **New App, kits and starters** (`new`, `init`; the Admin kit (Pro) makes an app with the admin pages built, and `new … --users` adds Users): first run.
+- **The app's own colors** (`color add`): Appearance.
+- **Models from the database's tables** (`database pull`, Pro): Configure › Database › Tables, built. CRUD's model picker should offer it when the app has no model for a table.
 
 ## States to draw for each item
 
@@ -138,7 +180,8 @@ Added Dec 4 (Israel, on the canvas: "what about other pages such as maintenance,
 2. **Project › Add's rows** (labels, descriptions, Pro labels, hover buttons) and whether Admin Pages is one of them.
 3. **Each item** drawn at 600 px and 1400 px, dark and light, in the states above, step by step from the click to the change applied. SuperCRM's data: models Contact, Company, Deal, Activity, Note, UserRow; policies ViewRecords, EditRecords, ManageUsers, ViewAudit; roles Admin, Manager, Viewer; no Users, Roles or audit-log pages yet.
 4. **Admin Pages and the other page designs** (Access denied, Legal, Maintenance): two or three concepts for where they live, as one set of ready-made pages, with the admin pages' order and one-time choices made clear, and where maintenance is turned on and off.
-5. **CRUD:** the model picker with unusable models and why; picking one page alone.
+5. **CRUD:** the model picker with unusable models and why (and no model yet); picking one page alone.
+6. **Blocks:** picking one (pictures, izzy's tags), its place (Into, or Page and Line), and izzy's considerations shown where they matter (a layout's footer, a hero's heading level, a form that's the app's to finish).
 
 ---
 
