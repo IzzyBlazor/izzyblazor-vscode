@@ -2,7 +2,7 @@
 
 For the designer drawing the IzzyBlazor extension's screens. This is the second section after **Configure** (`project.md`, decided Dec 4 on https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y). Read `project.md` first: it describes the product, the three IDEs, the UI kit (tree rows, Quick Pick, notifications, webview pages with VS Code Elements and theme variables only), the product owner's rules, and the Configure decisions. Everything there applies here and isn't repeated.
 
-This spec covers **everything that adds something new to the person's app**: the rows under Project › Add, the same flows from their other entry points, the six **ready-made pages** (Users, Roles, Audit log, Access denied, Legal, Maintenance) and the twelve **blocks** in izzy's catalog. It doesn't cover inserting a component's tag or example at the cursor, or drag and drop (the "editing a page" section, later), or New App (the "first run" section, later). The settings form and the review are shared with those, so what's decided here sets the pattern for them.
+This spec covers **everything that adds something new to the person's app**: the rows under Project › Add, the same flows from their other entry points, the six **Page Templates** (Users, Roles, Audit log, Access denied, Legal, Maintenance) and the twelve **blocks** in izzy's catalog. It doesn't cover inserting a component's tag or example at the cursor, or drag and drop (the "editing a page" section, later), or New App (the "first run" section, later). The settings form and the review are shared with those, so what's decided here sets the pattern for them.
 
 Design each screen for the best experience, within the platform. Where izzy can't do something yet, design it as if it can and mark it **Waits for izzy**.
 
@@ -93,9 +93,9 @@ A run again for a model keeps what it was made with (mode, address, columns …)
 
 **Waits for izzy (hand-off 40):** `add crud` on an address another page already has.
 
-### Ready-made pages
+### Page Templates
 
-Six of the nine pages are designs the app can have once: each is `izzy add page <id>` (`users`, `roles`, `audit-log`, `access-denied`, `legal`, `maintenance`), each with its own settings, picture and screens, grouped by izzy's tags (Account, Records, Errors and status, Legal, Content). Today they're only in the Catalog view's Pages group, added through the catalog's form, and nothing says which the app already has. Draw them as **one set of ready-made pages**, each saying whether the app has it, what it needs first, and Add… or Open.
+Six of the nine pages are designs the app can have once: each is `izzy add page <id>` (`users`, `roles`, `audit-log`, `access-denied`, `legal`, `maintenance`), each with its own settings, picture and screens, grouped by izzy's tags (Account, Records, Errors and status, Legal, Content). Today they're only in the Catalog view's Pages group, added through the catalog's form, and nothing says which the app already has. Draw them as **one set, Page Templates**, each saying whether the app has it, what it needs first, and Add… or Open.
 
 #### Admin pages: Users, Roles, Audit log (Pro)
 
@@ -153,7 +153,7 @@ Checked against alpha.33 (previews only): `add page legal` makes `Components/Pag
 | Footer | Layout (Simple, Columns), show the brand, the copyright holder, links | It belongs to a layout: it goes nowhere unless a layout is picked as its place. |
 | Cookie consent | The settings page's address, the policy link, floating, the names of its parts | The notice goes in the layout and the settings page at its own address. It keeps the visitor's choice; loading non-essential scripts only when `Consent.Allows` says so is the app's to add. Partly works in WebAssembly. |
 
-Links in blocks point at pages the app may not have (privacy, contact, get-started): the design should say which don't exist yet and offer the ready-made page that fills one (Legal for privacy).
+Links in blocks point at pages the app may not have (privacy, contact, get-started): the design should say which don't exist yet and offer the Page Template that fills one (Legal for privacy).
 
 **Open (asked Nov 29):** + from a file with no `@page` (App.razor) fills Page with that file; it could fall back to izzy's default instead.
 
@@ -179,7 +179,7 @@ Links in blocks point at pages the app may not have (privacy, contact, get-start
 1. **The shape of adding something,** shared by every item here and later by New App and the editor's inserts: where the settings are asked (a page per item, one Add page with the items listed, the form page as it is), how review and Apply look, and where the result and Undo go. Two or three concepts with a recommendation, consistent with the Configure page (review in the page, diffs native, the bar with the command).
 2. **Project › Add's rows** (labels, descriptions, Pro labels, hover buttons) and whether Admin Pages is one of them.
 3. **Each item** drawn at 600 px and 1400 px, dark and light, in the states above, step by step from the click to the change applied. SuperCRM's data: models Contact, Company, Deal, Activity, Note, UserRow; policies ViewRecords, EditRecords, ManageUsers, ViewAudit; roles Admin, Manager, Viewer; no Users, Roles or audit-log pages yet.
-4. **Admin Pages and the other page designs** (Access denied, Legal, Maintenance): two or three concepts for where they live, as one set of ready-made pages, with the admin pages' order and one-time choices made clear, and where maintenance is turned on and off.
+4. **Admin Pages and the other page designs** (Access denied, Legal, Maintenance): two or three concepts for where they live, as one set of Page Templates, with the admin pages' order and one-time choices made clear, and where maintenance is turned on and off.
 5. **CRUD:** the model picker with unusable models and why (and no model yet); picking one page alone.
 6. **Blocks:** picking one (pictures, izzy's tags), its place (Into, or Page and Line), and izzy's considerations shown where they matter (a layout's footer, a hero's heading level, a form that's the app's to finish).
 
@@ -188,3 +188,5 @@ Links in blocks point at pages the app may not have (privacy, contact, get-start
 ## Decisions
 
 (Filled in from the product owner's answers on the canvas.)
+
+- **"Page Templates"** (Israel, Dec 5, on the canvas): the six pages izzy's catalog adds once (Users, Roles, Audit log, Access denied, Legal, Maintenance), beside **Blocks** for sections, as Telerik and Radzen name them. Whole apps keep izzy's words, starters and kits, so "template" appears only as "Page Templates". The Catalog view's Pages group is renamed to match.

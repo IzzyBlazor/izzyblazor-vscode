@@ -5,7 +5,7 @@ Every screen gets a design pass before it's built or reworked (Israel, Dec 4): a
 | # | Section | Spec | Canvas | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Configure (App, Database, Sign-in, Policies, Email) | `project.md` | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y | Decided Dec 4, built (alpha.83 to 104) |
-| 2 | Add (New Page, New Component, CRUD, the six ready-made pages, the twelve blocks; the shared settings and review) | `add.md` | | Spec written Dec 4, with the design agent |
+| 2 | Add (New Page, New Component, CRUD, the six Page Templates, the twelve blocks; the shared settings and review) | `add.md` | | Spec written Dec 4, with the design agent |
 | 3 | Check (Check Accessibility, Past Audits) and Maintain (Update IzzyBlazor, Update izzy CLI, Generated), and the Project view as a whole | `project.md` describes them | | Not started |
 | 4 | First run: Get Started, New App, Check Setup | | | Not started |
 | 5 | Catalog: the view, Search Catalog, the item page | | | Not started |
