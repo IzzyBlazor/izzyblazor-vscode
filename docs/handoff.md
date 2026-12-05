@@ -402,4 +402,4 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
 51. **A per-model address and words when `add crud` makes several models.** `izzy add crud Contact Deal Company` takes per-model `--fields`, `--display`, `--search`, `--filters` and `--icon` (`Model=…`), but `--route`, `--plural`, `--singular` and `--name` are one value for the run.
     - **Asked:** the same `Model=value` form for them: `--route Deal=/sales/deals`, `--plural Deal=Opportunities`, `--singular Deal=opportunity`, `--name Deal=Opportunities`, with a bare value still meaning the one model when there's one.
     - **Why:** the Add page's Several at once (Pro) shows a tab per model over its fields, address and words; the address and words are what people most often change per model.
-    - **Stopgap:** each tab shows izzy's own address and words for that model, read-only, with a note that they can be changed by making the model on its own.
+    - **Stopgap:** each tab shows izzy's own address and words for that model, read-only; to change them, make that model on its own.
