@@ -1,5 +1,6 @@
-// The Catalog view: starters, app kits, pages and blocks by category (components have their own view). Every item is listed whatever the
-// person's tier; gated items are marked, never hidden.
+// izzy's catalog: starters, app kits, pages and blocks by category, for Search Catalog, the item pages and the
+// Components view (the Catalog view itself is gone: Project › Catalog opens each kind's page). Every item is listed
+// whatever the person's tier; gated items are marked, never hidden.
 import * as vscode from 'vscode';
 import { Izzy, Kind, ListItem } from './cli';
 

@@ -209,6 +209,8 @@ export const addPosted: unknown[] = [];
 export const addView = () => current?.view;
 /** Acts as the page would (the tests): the message goes where a click's would. */
 export const fromAddPage = (m: AddMessage) => onMessage(m);
+/** The tab's title (the tests). */
+export const addPanelTitle = () => panel?.title;
 /** Closes the page (the tests). */
 export const closeAdd = () => panel?.dispose();
 
@@ -219,8 +221,16 @@ let lastItem: AddItemId = 'page';
 export const lastAddItem = () => lastItem;
 /** Each kind's last item: Project › Add › CRUD… opens on the CRUD item last used. */
 const lastOfKind: Record<string, AddItemId> = {};
-export const kindOf = (i: AddItemId) => (i === 'page' || isTpl(i) ? 'page' : i === 'razor' ? 'component' : isBlk(i) ? 'block' : 'crud');
-export const lastAddItemOf = (kind: 'page' | 'component' | 'crud' | 'block'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid', block: 'blk:hero' } as const)[kind];
+export const kindOf = (i: AddItemId) => (i === 'page' ? 'page' : isTpl(i) ? 'template' : i === 'razor' ? 'component' : isBlk(i) ? 'block' : 'crud');
+/** `tpl:` alone is the first page template, once izzy has listed them. */
+export const lastAddItemOf = (kind: 'page' | 'component' | 'crud' | 'block' | 'template'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid', block: 'blk:hero', template: 'tpl:' } as const)[kind];
+/**
+ * Which items the page lists beside the one shown (Israel, Dec 5): your own (New Blank Page, New Component, CRUD) open
+ * with no list, since the Project row is the list; Catalog › Pages lists the page templates, Catalog › Blocks the blocks.
+ */
+export const scopeOf = (i: AddItemId): 'own' | 'pages' | 'blocks' => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : 'own');
+/** The tab's title: "Add · SuperCRM", "Catalog · Pages", "Catalog · Blocks". */
+export const addTitle = (i: AddItemId, app: string) => ({ own: `Add · ${app}`, pages: 'Catalog · Pages', blocks: 'Catalog · Blocks' })[scopeOf(i)];
 
 /** Opens the page on an item; `initial` fills settings in (a folder right-clicked in the Explorer). */
 export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItemId = 'page', initial?: Record<string, unknown>) {
@@ -236,9 +246,9 @@ export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItem
   const again = current?.project.root.fsPath === project.root.fsPath;
   if (!again) {
     current = { project, host, item, ready: false, queue: [], view: { name: project.name, items: ADD_ITEMS, settings: {}, errors: {}, account: host.account() } };
-    panel.title = `Add · ${project.name}`;
     panel.webview.html = html(panel.webview);
   }
+  panel.title = addTitle(item, project.name);
   current!.item = item;
   lastItem = item;
   lastOfKind[kindOf(item)] = item;
@@ -278,6 +288,11 @@ async function load() {
   if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
   c.view = { ...c.view, items: addItems(templates, blocks), settings, errors, app, crud, templates, blocks, account: c.host.account(), tables: c.host.tables(c.project) };
   post({ type: 'state', view: c.view });
+  // Catalog › Pages the first time: izzy's first page template.
+  if (c.item === 'tpl:' && templates?.length) {
+    c.item = lastItem = lastOfKind.template = `tpl:${templates[0].id}`;
+    post({ type: 'item', item: c.item });
+  }
 }
 
 /** "the page Invoices", "the component ContactCard": what the review and Undo call it. */
@@ -296,7 +311,7 @@ async function onMessage(m: AddMessage) {
       c.queue = [];
       return;
     }
-    case 'item': c.item = m.item; lastItem = m.item; lastOfKind[kindOf(m.item)] = m.item; return;
+    case 'item': c.item = m.item; lastItem = m.item; lastOfKind[kindOf(m.item)] = m.item; if (panel) { panel.title = addTitle(m.item, c.project.name); } return;
     case 'values': {
       const args = c.host.args(c.project, m.item, m.values);
       post({ type: 'command', item: m.item, text: shown(c, args) });

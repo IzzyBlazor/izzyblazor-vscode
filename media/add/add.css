@@ -5,6 +5,7 @@
 #app { height: 100vh; min-height: 0; overflow: hidden; }
 .addcols { display: grid; grid-template-columns: 260px minmax(0, 1fr); height: 100vh; }
 .addcols.narrow { grid-template-columns: minmax(0, 1fr); }
+.addcols.solo { grid-template-columns: minmax(0, 1fr); }
 
 /* The list: groups in small capitals, names only */
 .addcols .list { overflow-y: auto; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-right: 1px solid var(--vscode-sideBar-border, var(--vscode-panel-border, transparent)); padding: 16px 8px; }
@@ -14,6 +15,9 @@
 .addcols .item:hover { background: var(--vscode-list-hoverBackground); }
 .addcols .item[aria-selected="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 .addcols .item .ic { flex: none; }
+/* A block's small picture in Catalog › Blocks' list. */
+.addcols .item .lpic { flex: none; width: 40px; height: 26px; border-radius: 2px; overflow: hidden; background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border, transparent); }
+.addcols .item .lpic img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
 
 .pane { display: flex; flex-direction: column; min-width: 0; height: 100vh; overflow-y: auto; }
 .pane main { flex: 1; padding: 20px 24px 32px; max-width: 720px; }
@@ -247,8 +251,8 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 .tpl .tthumb[aria-current="true"] { border: 2px solid var(--vscode-focusBorder); }
 .tpl .tthumb:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .tpl .tthumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-body.vscode-dark .tpl img.light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .tpl img.light { display: none; }
-body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark { display: none; }
+body.vscode-dark .tpl img.light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .tpl img.light, body.vscode-dark .lpic img.light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .lpic img.light { display: none; }
+body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark, body.vscode-light .lpic img.dark, body.vscode-high-contrast-light .lpic img.dark { display: none; }
 .tpl .admins { display: flex; flex-direction: column; gap: 6px; }
 .tpl .arow2 { display: flex; gap: 6px; align-items: center; }
 .tpl .arow2 vscode-textfield { flex: 1; }

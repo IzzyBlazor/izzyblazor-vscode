@@ -33,18 +33,22 @@ Every change is shown before it's made, and can be undone.
 Open the IzzyBlazor icon in the Activity Bar.
 
 - **Get Started** walks you through five steps: install izzy, create an app or set one up, sign in (free), add a block or component, and let your coding agent use izzy.
-- **Project** and **Components** start open; **Catalog** and **Help and Feedback** start closed. VS Code remembers what you open or close.
+- **Project** and **Components** start open; **Help and Feedback** starts closed. VS Code remembers what you open or close.
 - **IzzyBlazor: Get Started** in the Command Palette opens the full walkthrough.
 
 ---
 
 ## Browse the catalog
 
-The **Components** view lists every component by category, with the ones you used lately under **Recent**. The **Catalog** has the rest. With an app open it leads with what goes into it (pages, blocks and recipes), and keeps starters and app kits under **New apps** at the bottom; with no app open, starters and app kits come first.
+**Project › Catalog** holds izzy's designs:
+
+- **Pages** and **Blocks** open a page with their list down the side: the page templates with a check once your app has one, the blocks with a small picture of each. Filter either list by name or by izzy's tags.
+- **Components** shows the **Components** view: every component by category, with the ones you used lately under **Recent**.
+- **Apps** lists the starters and app kits, to make a new app.
 
 - **Item pages.** Click an item to open its page: screenshots at desktop and phone sizes, render modes and settings for blocks, pages and kits, and the full API for components (options, defaults, events, slots, parts, examples).
 - **One tab.** A single click opens the page in a preview tab that the next click reuses, like a file in the Explorer. Double-click the item, or use **Keep Open** in the tab's title bar, to keep it. The `izzyblazor.itemPages.reuseTab` setting turns this off.
-- **Search.** Type in the Components view to filter it, or use **Search Catalog** for any item.
+- **Search.** Type in the Components view to filter it, or use **Search Catalog** for any item. The item's page opens there.
 - **Labels.** Items that need a free account or Pro say so.
 
 ---
@@ -66,7 +70,7 @@ The **Components** view lists every component by category, with the ones you use
 Insert components and blocks into the `.razor` page you're editing, at the cursor:
 
 - **The + button** on an item's page. The page says which file and line it will go into.
-- **Drag** an item from the Components view or the Catalog into the page. Hold **Shift** as you drop; without it, VS Code opens the item instead. After dropping a component, **Drop with…** switches between its tag and its usage example.
+- **Drag** a component from the Components view into the page. Hold **Shift** as you drop; without it, VS Code opens the item instead. After dropping a component, **Drop with…** switches between its tag and its usage example.
 - **Ctrl+Alt+I** (Cmd+Alt+I on Mac) searches every component and block at the cursor, recent components first.
 - **Insert Example…** inserts one of a component's usage examples.
 
@@ -74,10 +78,10 @@ If the cursor is inside another tag's attributes, the new tag goes just after th
 
 A block opens the **Add** page on that block, with **Where it goes** set to the page and line at the cursor. Change either to put it somewhere else, or switch to **In a page** and let izzy pick the spot.
 
-Make new files from **Project › Add**, or right-click a folder › **IzzyBlazor**. Both open the **Add** page, with what you can add down the side and the picked one's settings beside it:
+Make new files from **Project › Add** (**New Blank Page…**, **New Component…**, **CRUD Data Grid…**, **CRUD Pages…**), or right-click a folder › **IzzyBlazor**. Each opens the **Add** page on that item, with its settings:
 
 - **New Blank Page…** makes a page with an address, render mode, layout, a link in the navigation, and who may open it (everyone, anyone signed in, or one of your policies). Leave the address empty for one made from the name. A name with spaces or an address another page has is said under the field as you type, with the fix.
-- **Page templates** are the pages an app has once, from izzy's catalog, each in the list under Pages: Users and roles, Roles and permissions and the Audit log (Pro), Access denied, a Legal page (a privacy policy or terms, which can be added more than once) and a Maintenance page. Each shows izzy's picture and screens and a link to its docs, says whether your app has it (a check in the list), what it needs first (individual accounts, sign-in, a database) with a way to set that up, or why it isn't for this app (an app from the CRM kit has its own), then its settings. The admin pages come in an order, shown at the top of each: the audit log and email before Users, so the Users pages log what admins do and email invites. After the audit log, the page gives the migration its table needs. Filter the list by name or by izzy's tags.
+- **Page templates** (**Project › Catalog › Pages**) are the pages an app has once, from izzy's catalog: Users and roles, Roles and permissions and the Audit log (Pro), Access denied, a Legal page (a privacy policy or terms, which can be added more than once) and a Maintenance page. Each shows izzy's picture and screens and a link to its docs, says whether your app has it (a check in the list), what it needs first (individual accounts, sign-in, a database) with a way to set that up, or why it isn't for this app (an app from the CRM kit has its own), then its settings. The admin pages come in an order, shown at the top of each: the audit log and email before Users, so the Users pages log what admins do and email invites. After the audit log, the page gives the migration its table needs. Filter the list by name or by izzy's tags.
 - **New Component…** makes a component: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
 
 The bar under the settings says what izzy will make and shows its command. **Add Page…**, **Add Component…** or **Add CRUD Pages…** (or Ctrl+Enter) turns the page into the review: nothing is written yet: the files, each opening as a diff beside it, with **Apply**, **Back to Settings** and **Discard**. After Apply the page says what changed, with **Undo**, **Build the App** and what to do next (open the file, preview the page, find it in the Site Map). Right-click a folder in the Explorer to put the new page or component there.
@@ -193,15 +197,16 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 - **Preview with Hot Reload**, which says when the app is running and has a stop button beside it.
 - **Appearance:** theme, colors and icons.
 - **Configure:** one page with a tab for the app's **App**, **Database**, **Sign-in**, **Policies** and **Email**; each Project row says what the app has now ("Not set up", "SQLite · Data/app.db") and opens its tab. The database and email are set up and changed on the page itself: the database's kind is a switch that shows only its fields (with a file picker, or a whole connection string), and email starts from Mailpit, Resend, SendGrid or another server; you review the files that change right there, with each diff beside the page, then Apply, and Undo after. A password goes to the project's user secrets on this machine, never into appsettings.json or a command you see. **Check the Connection** signs in to the SMTP server (nothing is sent), or opens the database and says which migrations it lacks. **Tables** lists the database's tables with their columns and links, and makes C# models of the ones you pick (Pro), kept up to date with the database after. **Sign-in**: every way people can sign in (accounts, Google, Microsoft, GitHub, Entra ID, OpenID Connect), grouped by how they fit together; a login is added in three steps (register the app with the redirect URI shown, paste its client ID and secret, review), and **Give a User Roles** is on the tab. **Policies**: who may open which pages, the pages behind each policy, and **New Policy**. **App**: the app's name, description, language, site icons, header icon, link preview and publishing details, with what's missing listed.
-- **Add:** shortcuts by kind: **Page…**, **Component…**, **CRUD…** and **Block…** open the Add page on that kind, on the item you used last (CRUD on Data Grid or Pages, a block on Hero the first time). **Add…** in the Command Palette opens the Add page on what you added last.
+- **Add:** **New Blank Page…**, **New Component…**, **CRUD Data Grid…** and **CRUD Pages…** each open the Add page on that item. **Add…** in the Command Palette opens the Add page on what you added last.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
 - **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, Check Setup, and **Generated**: what izzy made in your app, each with a page showing the version and settings it was made with. Closed, it says **Update available** when something is behind.
+- **Catalog:** **Pages** (izzy's page templates) and **Blocks** each open a page with their list, **Components** shows the Components view, and **Apps** lists the starters and app kits.
 
 **Renamed IzzyBlazor names.** Before 1.0, IzzyBlazor still renames things now and then. Where your app uses a name a release renamed or removed (a component, an option, a CSS variable), it shows as a warning in the Problems panel, checked again each time you save. For a renamed one, the light bulb (Ctrl+.) offers **Change to** its new name, and **Change All** does every one in the app. A removed one says what to use instead.
 
 **CSS variables.** In CSS and `.razor` files, type `--ib-` for the CSS variables of your app's IzzyBlazor version, and your app's own after them. Hover one to see what it's for and its light and dark values, with a swatch for colors. A name IzzyBlazor doesn't have gets a warning, and so does one that's internal to IzzyBlazor, since it can change in any release. The light bulb (Ctrl+.) changes a typo to the close name. Variables your app sets itself, such as its own colors, are left alone.
 
-The views below are **Components** and **Catalog**, then **Accessibility** (it appears after a check) and **Help and Feedback**. **Get Started** shows until izzy is installed and an app is open; **IzzyBlazor: Get Started** brings it back.
+The views below are **Components**, then **Accessibility** (it appears after a check) and **Help and Feedback**. **Get Started** shows until izzy is installed and an app is open; **IzzyBlazor: Get Started** brings it back.
 
 **Write Agent Files** also registers izzy's MCP server with VS Code, so agent mode can use IzzyBlazor's catalog and commands.
 

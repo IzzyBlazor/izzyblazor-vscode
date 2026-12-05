@@ -2,7 +2,7 @@
 // open the page on their item, the page's messages are sent as a click would send them, and the app is checked on disk.
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { addPosted as posted, AddItemId, AddView, closeAdd, fromAddPage } from '../../addPage';
+import { addPanelTitle, addPosted as posted, AddItemId, AddView, closeAdd, fromAddPage } from '../../addPage';
 import { differences, extension, file, izzyRuns, read, reset, shown, shownText, wait } from './helpers';
 
 interface ReviewMsg { files: { path: string; kind: string; added: number }[]; stale?: boolean }
@@ -161,9 +161,9 @@ suite('Add page', () => {
     assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
   });
 
-  test('Blocks: each an item under Blocks in the site’s order, the place as --into or --at, izzy’s heading warning, Sign-up applied with --expect and undone', async () => {
-    // Add › Block… opens the page on Hero the first time.
-    await vscode.commands.executeCommand('izzy.addKind', { kind: 'block' });
+  test('Blocks: each an item under Blocks in the site’s order, the place as --into or --at, izzy’s heading warning, Hero applied with --expect and undone', async () => {
+    // Catalog › Blocks opens the page on Hero the first time.
+    await vscode.commands.executeCommand('izzy.catalog', { kind: 'blocks' });
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'blk:hero');
     const view = await ready('blk:hero');
     const ids = (view.blocks ?? []).map((b) => b.id);
@@ -207,24 +207,25 @@ suite('Add page', () => {
     assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
   });
 
-  test('Add… opens the Add page on the item it was last on; Add › Page… and CRUD… on their kind’s item last used', async () => {
-    await vscode.commands.executeCommand('izzy.newPage');
-    await until(() => lastOf<{ item: string }>('item')?.item === 'page' || undefined);
-    // A page template is a page item: Page… opens on it once it was last.
+  test('Catalog › Pages and Blocks open on the one last used (the first template at first); Add… on the last item; the tab says which', async () => {
+    await vscode.commands.executeCommand('izzy.catalog', { kind: 'pages' });
+    // The first time: izzy's first page template, once izzy has listed them.
+    const first = await until(() => { const i = lastOf<{ item: string }>('item')?.item; return i && i !== 'tpl:' ? i : undefined; }, 60_000);
+    assert.match(first, /^tpl:[a-z]/);
+    assert.strictEqual(addPanelTitle(), 'Catalog · Pages');
     await fromAddPage({ type: 'item', item: 'tpl:legal' });
-    await vscode.commands.executeCommand('izzy.addCrudPages');
-    await until(() => lastOf<{ item: string }>('item')?.item === 'crudPages' || undefined);
     await vscode.commands.executeCommand('izzy.newComponent');
     await until(() => lastOf<{ item: string }>('item')?.item === 'razor' || undefined);
+    assert.match(addPanelTitle() ?? '', /^Add · /);
+    await vscode.commands.executeCommand('izzy.catalog', { kind: 'blocks' });
+    await until(() => lastOf<{ item: string }>('item')?.item === 'blk:hero' || undefined);
+    assert.strictEqual(addPanelTitle(), 'Catalog · Blocks');
     closeAdd();
     posted.length = 0;
     await vscode.commands.executeCommand('izzy.add');
-    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'razor');
+    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'blk:hero');
     posted.length = 0;
-    await vscode.commands.executeCommand('izzy.addKind', { kind: 'crud' });
-    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'crudPages');
-    posted.length = 0;
-    await vscode.commands.executeCommand('izzy.addKind', { kind: 'page' });
+    await vscode.commands.executeCommand('izzy.catalog', { kind: 'pages' });
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'tpl:legal');
   });
 

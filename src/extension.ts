@@ -108,7 +108,6 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Blocks and components can be dragged from these trees into a .razor page.
   const drag =new ItemDragController((line) => izzy.log.info(line));
-  const tree = vscode.window.createTreeView('izzy.catalog', { treeDataProvider: catalog, showCollapseAll: true, dragAndDropController: drag });
   recent = new RecentComponents(context.globalState);
   components = new ComponentsProvider(catalog, recent);
   const componentsTree = vscode.window.createTreeView('izzy.components', { treeDataProvider: components, showCollapseAll: true, dragAndDropController: drag });
@@ -122,7 +121,7 @@ export async function activate(context: vscode.ExtensionContext) {
       if (item && (await reaches(item))) { await insertBlockAtCursor(item); }
     },
   )));
-  context.subscriptions.push(log, account, tree);
+  context.subscriptions.push(log, account);
 
   const cmd = (id: string, fn: (...args: any[]) => unknown) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
@@ -316,10 +315,13 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons' }) => themeEditor.open(arg?.tab));
   // Project › Add…: the Add page, on the item it was last on; its own list is where to pick (Israel, Dec 5).
   cmd('izzy.add', (arg?: unknown) => addPage(lastAddItem(), arg));
-  // Project › Add's shortcuts by kind (Israel, Dec 5): each opens the page on its kind, on the item last used.
-  cmd('izzy.addKind', (arg?: { kind?: 'page' | 'component' | 'crud' | 'block'; project?: ProjectInfo }) => {
-    const kind = arg?.kind ?? 'page';
-    return addPage(lastAddItemOf(kind), arg?.project ? { project: arg.project } : undefined);
+  // Project › Catalog (Israel, Dec 5): izzy's page templates and blocks on the Add page with their list, each on
+  // the one last used; Components shows the Components view, Apps New App's starters and kits.
+  cmd('izzy.catalog', (arg?: { kind?: 'pages' | 'blocks' | 'components' | 'apps'; project?: ProjectInfo }) => {
+    const kind = arg?.kind ?? 'pages';
+    if (kind === 'components') { return vscode.commands.executeCommand('izzy.components.focus'); }
+    if (kind === 'apps') { return newApp(); }
+    return addPage(lastAddItemOf(kind === 'blocks' ? 'block' : 'template'), arg?.project ? { project: arg.project } : undefined);
   });
   cmd('izzy.newPage', (arg?: unknown) => addPage('page', arg));
   cmd('izzy.newComponent', (arg?: unknown) => addPage('razor', arg));

@@ -3,7 +3,7 @@
   "displayName": "IzzyBlazor",
   "description": "Build Blazor apps with IzzyBlazor: browse the catalog, insert blocks and components at the cursor, edit component properties, and check pages for accessibility problems.",
   "publisher": "izzyblazor",
-  "version": "0.1.0-alpha.137",
+  "version": "0.1.0-alpha.138",
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
     "vscode": "^1.101.0"
@@ -70,13 +70,6 @@
           "icon": "media/activitybar.svg"
         },
         {
-          "id": "izzy.catalog",
-          "initialSize": 3,
-          "name": "Catalog",
-          "visibility": "collapsed",
-          "icon": "media/activitybar.svg"
-        },
-        {
           "id": "izzy.accessibility",
           "initialSize": 3,
           "name": "Accessibility",
@@ -119,21 +112,6 @@
         "view": "izzy.app",
         "contents": "This extension needs a newer izzy.\n[Update izzy](command:izzy.installCli)",
         "when": "izzy.cli == outdated"
-      },
-      {
-        "view": "izzy.catalog",
-        "contents": "IzzyBlazor needs the izzy command-line tool.\n[Install izzy](command:izzy.installCli)\nIt installs as a .NET tool: dotnet tool install -g IzzyBlazor.Cli",
-        "when": "izzy.cli == missing"
-      },
-      {
-        "view": "izzy.catalog",
-        "contents": "This extension needs a newer izzy.\n[Update izzy](command:izzy.installCli)",
-        "when": "izzy.cli == outdated"
-      },
-      {
-        "view": "izzy.catalog",
-        "contents": "No IzzyBlazor app is open. You can still browse the catalog.\n[New App](command:izzy.newApp)\n[Set Up IzzyBlazor in This App](command:izzy.init)\n[Get Started](command:izzy.getStarted)",
-        "when": "izzy.cli == ok && !izzy.hasProject"
       },
       {
         "view": "izzy.app",
@@ -416,8 +394,8 @@
         "title": "Restore the App's izzy"
       },
       {
-        "command": "izzy.addKind",
-        "title": "Add by Kind",
+        "command": "izzy.catalog",
+        "title": "Open the Catalog",
         "category": "IzzyBlazor",
         "enablement": "isWorkspaceTrusted"
       },
@@ -653,26 +631,6 @@
     "menus": {
       "view/title": [
         {
-          "command": "izzy.search",
-          "when": "view == izzy.catalog",
-          "group": "navigation@1"
-        },
-        {
-          "command": "izzy.newApp",
-          "when": "view == izzy.catalog",
-          "group": "navigation@2"
-        },
-        {
-          "command": "izzy.refresh",
-          "when": "view == izzy.catalog",
-          "group": "navigation@3"
-        },
-        {
-          "command": "izzy.getStarted",
-          "when": "view == izzy.catalog",
-          "group": "9_help"
-        },
-        {
           "command": "izzy.dismissGetStarted",
           "when": "view == izzy.getStartedView",
           "group": "navigation"
@@ -705,11 +663,6 @@
         {
           "command": "izzy.feedback",
           "when": "view == izzy.app && izzy.hasPro",
-          "group": "navigation@8"
-        },
-        {
-          "command": "izzy.feedback",
-          "when": "view == izzy.catalog && izzy.hasPro",
           "group": "navigation@8"
         },
         {
@@ -756,11 +709,6 @@
           "command": "izzy.refresh",
           "when": "view == izzy.components",
           "group": "navigation@3"
-        },
-        {
-          "command": "izzy.checkSetup",
-          "when": "view == izzy.catalog",
-          "group": "9_help@2"
         },
         {
           "command": "izzy.audit.openHtml",
@@ -824,51 +772,6 @@
         }
       ],
       "view/item/context": [
-        {
-          "command": "izzy.insertBlock",
-          "when": "view == izzy.catalog && viewItem =~ /^item:(block|section)/",
-          "group": "inline"
-        },
-        {
-          "command": "izzy.newApp",
-          "when": "view == izzy.catalog && viewItem =~ /^item:(starter|kit)/",
-          "group": "inline"
-        },
-        {
-          "command": "izzy.openItem",
-          "when": "view == izzy.catalog && viewItem =~ /^item:/",
-          "group": "1_open"
-        },
-        {
-          "command": "izzy.copyCommand",
-          "when": "view == izzy.catalog && viewItem =~ /^item:/",
-          "group": "2_copy"
-        },
-        {
-          "command": "izzy.insertComponent",
-          "when": "view == izzy.catalog && viewItem =~ /^item:component/",
-          "group": "inline"
-        },
-        {
-          "command": "izzy.insertComponent",
-          "when": "view == izzy.catalog && viewItem =~ /^item:component/",
-          "group": "0_insert@1"
-        },
-        {
-          "command": "izzy.insertExample",
-          "when": "view == izzy.catalog && viewItem =~ /^item:component/",
-          "group": "0_insert@2"
-        },
-        {
-          "command": "izzy.insertBlock",
-          "when": "view == izzy.catalog && viewItem =~ /^item:(block|section)/",
-          "group": "0_insert@1"
-        },
-        {
-          "command": "izzy.addItem",
-          "when": "view == izzy.catalog && viewItem =~ /^item:(block|section)/",
-          "group": "0_insert@2"
-        },
         {
           "command": "izzy.audit.openPageFile",
           "when": "view == izzy.accessibility && viewItem == auditPage:file",
@@ -976,7 +879,7 @@
       ],
       "commandPalette": [
         {
-          "command": "izzy.addKind",
+          "command": "izzy.catalog",
           "when": "false"
         },
         {
