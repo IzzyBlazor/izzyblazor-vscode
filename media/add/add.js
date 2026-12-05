@@ -750,8 +750,8 @@
   /** Whether this app can take it: the CRM kit has its own Users, roles and audit log (izzy refuses them there). */
   function notFor(t) {
     if (!view.app?.crmKit) { return ''; }
-    if (t.id === 'audit-log') { return 'This app is made from the CRM kit, which has its own audit log (Settings › Audit log).'; }
-    if (t.id === 'users' || t.id === 'roles') { return 'This app is made from the CRM kit, which keeps its roles in Security/Policies.cs and has its own screen for them.'; }
+    if (t.id === 'audit-log') { return 'The CRM kit has its own audit log, under Settings.'; }
+    if (t.id === 'users' || t.id === 'roles') { return 'The CRM kit has its own screen for roles, kept in Security/Policies.cs.'; }
     return '';
   }
   /** What it needs that the app hasn't, with where to set it up. */
@@ -840,7 +840,7 @@
     const pic = t.picture && !narrow ? `<div class="tpic"><img class="light" src="${esc(t.picture.light)}" alt="" loading="lazy"><img class="dark" src="${esc(t.picture.dark)}" alt="" loading="lazy"></div>` : '';
     return `<div class="tcard ${open ? 'open' : ''} ${no ? 'off' : ''}" data-tpl="${esc(t.id)}">
       <div class="thead">${pic}<div class="ttext"><div class="tname"><b>${esc(t.name)}</b>${chip}<span class="mono dim">${esc(tplRoute(t))}</span></div>
-        <div>${esc(t.summary)}</div><div class="dim">${esc(no || needLine(t))}</div></div>
+        <p class="tsum">${esc(t.summary)}</p>${no ? `<p class="tneed">${icon('circle-slash', 'dim')}<span>${esc(no)}</span></p>` : needLine(t) ? `<p class="tneed dim">${esc(needLine(t))}</p>` : ''}</div>
         <div class="tact"><span class="dim">${esc(status)}</span>${act}</div></div>
       ${open ? `<div class="tbody">${tplForm(t)}</div>` : ''}</div>`;
   }
