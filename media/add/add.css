@@ -3,7 +3,7 @@
    variables only. */
 /* The list and the page scroll apart: the page has its own scroll, the list stays put. */
 #app { height: 100vh; min-height: 0; overflow: hidden; }
-.addcols { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100vh; }
+.addcols { display: grid; grid-template-columns: 260px minmax(0, 1fr); height: 100vh; }
 .addcols.narrow { grid-template-columns: minmax(0, 1fr); }
 
 /* The list: groups in small capitals, names only */
