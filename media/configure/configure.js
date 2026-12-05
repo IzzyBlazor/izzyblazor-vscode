@@ -501,7 +501,7 @@
       what = parts.length ? parts.join(', ').replace(/^./, (x) => x.toUpperCase()) + '.' : 'Pick the tables to keep models of.';
     }
     const ready = pullReady();
-    const pro = view.pro ? '' : '<span class="chip" title="Part of IzzyBlazor Pro">Pro</span>';
+    const pro = view.pro ? '' : '<span class="pro" title="Part of IzzyBlazor Pro">Pro</span>';
     return `<div class="bar" id="pullBar"><div class="line"><span class="what">${what}</span>${pro}${btn('pull', label, false, ready && !pull.busy ? '' : 'disabled')}</div>
       <div class="cmdline"><span class="cmd" id="pullCmd">${cmdHtml(ready ? pull.command : '')}</span><vscode-icon name="copy" action-icon id="pullCopy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }

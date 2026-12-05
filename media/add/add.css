@@ -42,7 +42,6 @@ p.sub { margin: 0 0 14px; }
 .cbn .help { margin-left: 26px; }
 .cbn.off .help { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
 .f.grp .lab { margin-bottom: 2px; }
-.pro { font-size: .8em; padding: 0 6px; border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-descriptionForeground))); border-radius: 3px; color: var(--vscode-descriptionForeground); font-weight: 400; white-space: nowrap; }
 vscode-button .pro { margin-left: 6px; color: inherit; border-color: currentColor; opacity: .85; }
 
 /* Parameters: a name and a type each */
