@@ -93,6 +93,29 @@ A run again for a model keeps what it was made with (mode, address, columns …)
 
 **Waits for izzy (hand-off 40):** `add crud` on an address another page already has.
 
+#### CRUD, second pass (Israel, Dec 5)
+
+Built from the canvas (D1 to D8) in alpha.106, then looked at: **the layout is off.** "If I select a model, I may not know what columns it has, and I have to scroll all the way to the bottom to see them." The canvas put Columns, Search and Filters under More settings, after the address, the words, navigation and access, so what the pages will *show* is the last thing on a long page, closed. Redraw the CRUD form with what the person is deciding in mind: *which records, shown how, edited by whom.*
+
+**What's built, top to bottom** (screenshots from `harness/add.js`): Model as a scrolling list (13 rows in SuperCRM, about 300 px tall, each with its field count, links and mode chips); Mode (Data Grid / Pages); Make (Pages only: all three, or one page); What people can do (View, Add, Edit, Delete); Where the data lives; Address; the words (plural, singular); Navigation; Who may open them; then closed **More settings**: Columns, A linked record is shown by, Search, Filters, Where the filters go, Render mode, folder name, icon, folder, layout. The bar (what izzy will make, the command, Review Changes) sticks to the bottom.
+
+**What izzy gives for each model** (`add crud --help --json`, `models[]`, alpha.33), so the columns can be shown the moment a model is picked, with no extra izzy run:
+
+- `columns[]`: `name`, `label`, `kind` (text, longtext, email, phone, url, integer, decimal, date, datetime, bool, enum, link), `type`, `required`, `readOnly`, `shown` (false: not a column at all, such as a computed property), `neededFor` (the actions whose form must have it: a required column is locked while people can add or edit), `searchable` and `searchDefault`, `filter` (choice, record, dates, range, yes/no, or null with `filterWhy`: "text, which the search covers") and `filterDefault`.
+- `references`, `collections` (what it links to and what links to it), `contexts`, `key`, `modes`, `note`.
+- SuperCRM's for scale: Activity has 13 columns (links to Contact, Deal, AssignedTo, CreatedBy; Agenda is long text), Contact 12, Deal 12, Company 11, Supplier 3, CompanyLogo 1. UserRow can use Pages only. 13 models in all.
+- izzy's defaults per model (`add crud <Model> --help --json`): plural, singular, address, store, folder name.
+
+**Questions for the canvas:**
+
+1. **Where the columns go.** Up front, right after the model? One table of the model's columns with a row each and Shown / Search / Filter as columns (needed ones locked, with why; a column that can't filter says izzy's `filterWhy`) instead of three separate checkbox lists? Or a preview of the list or grid the pages will have, its columns in order, beside the settings?
+2. **The model picker.** 13 rows at 300 px pushes everything down, and you pick a model once. A compact picker (a dropdown or combobox with each model's facts and modes, unusable ones with why) with the chosen model's summary under it? Keep the full list only when the app has few models?
+3. **Hierarchy.** Which settings belong up front (model, mode, columns, what people can do, who may open them?) and which are rarely changed (store, words, address, folder, icon, render mode, layout)? A two-column layout at 1400 (the settings, and the columns or preview beside them)?
+4. **Pro labels** on Search (picking its columns is Pro; no search is free) where the columns are chosen, not in a separate list.
+5. **One page alone** (Pages › Make): does picking "only the form" change which columns matter (the form's, not the list's)?
+
+**States to draw:** 1400 and 600, dark and light. Activity picked (13 columns, links, a long-text column, required ones locked for Add and Edit); Supplier (3 columns); UserRow (Pages only) from CRUD Data Grid; search columns changed without Pro; View only (a list to read: nothing locked). Keep everything else as decided above (gates at the top, review and result in the page, the bar).
+
 ### Page Templates
 
 Six of the nine pages are designs the app can have once: each is `izzy add page <id>` (`users`, `roles`, `audit-log`, `access-denied`, `legal`, `maintenance`), each with its own settings, picture and screens, grouped by izzy's tags (Account, Records, Errors and status, Legal, Content). Today they're only in the Catalog view's Pages group, added through the catalog's form, and nothing says which the app already has. Draw them as **one set, Page Templates**, each saying whether the app has it, what it needs first, and Add… or Open.
