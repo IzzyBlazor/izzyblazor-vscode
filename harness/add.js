@@ -17,14 +17,14 @@ const crudModel = fs.existsSync(path.join(dataDir, 'crud-model.json')) ? read('c
 if (crudAll) { settings.crudGrid = settings.crudPages = crudAll.parameters.properties; }
 settings.razor.Parameters.items['x-app-types'] = ['Contact', 'Company', 'Deal', 'Activity', 'Note', 'UserRow'];
 const app = {
-  routes: [{ address: '/', file: 'Components/Pages/Home.razor' }, { address: '/deals', file: 'Components/Pages/Deals/Index.razor' }, { address: '/contacts', file: 'Components/Pages/Contacts/Index.razor' }],
-  layouts: ['EmptyLayout', 'MainLayout'], nav: true, signIn: true, policies: ['ViewRecords', 'EditRecords', 'ManageUsers', 'ViewAudit'],
+  routes: [{ address: '/', file: 'Components/Pages/Home.razor' }, { address: '/deals', file: 'Components/Pages/Deals/Index.razor' }],
+  layouts: ['EmptyLayout', 'MainLayout'], defaultLayout: 'MainLayout', nav: true, signIn: true, policies: ['ViewRecords', 'EditRecords', 'ManageUsers', 'ViewAudit'],
 };
 const items = [
-  { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'file-add' },
-  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Pages and components', icon: 'symbol-class' },
-  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'One page whose grid edits in a dialog.', group: 'For a model', icon: 'table', tier: 'account' },
-  { id: 'crudPages', title: 'CRUD Pages', summary: 'A list, a page for each record, a form.', group: 'For a model', icon: 'files', tier: 'pro' },
+  { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'new-file' },
+  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Pages and components', icon: 'new-file' },
+  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'account' },
+  { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'pro' },
 ];
 const vars = (light) => fs.readFileSync(path.join(repo, 'harness', 'configure.js'), 'utf8').match(light ? /\? `([^`]+)`/ : /: `(--vscode-foreground:#CCCCCC[^`]+)`/)[1];
 
@@ -32,23 +32,23 @@ function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
   const item = q.get('item') || 'page';
-  const view = { name: 'SuperCRM', items, settings, errors: {}, app, account: { signedIn: !q.has('signedout'), pro: q.has('pro') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined };
+  const view = { name: 'SuperCRM', items, settings, errors: {}, app, account: { signedIn: !q.has('signedout'), pro: q.has('pro') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
   const files = item === 'page'
     ? [{ path: 'Components/Pages/Invoices.razor', kind: 'new', added: 10, removed: 0 }, { path: 'Components/Layout/NavMenu.razor', kind: 'changed', added: 6, removed: 0 }]
     : [{ path: 'Components/Shared/ContactCard.razor', kind: 'new', added: 15 }, { path: 'Components/Shared/ContactCard.razor.css', kind: 'new', added: 4 }];
   const after = st === 'review' ? `post({type:'review',item:'${item}',files:${JSON.stringify(files)},packages:[],warnings:[]});`
-    : st === 'applied' ? `post({type:'applied',item:'${item}',what:'Created ${files[0].path.split('/').pop()} and changed ${files.length - 1}',created:${JSON.stringify(files.filter((f) => f.kind === 'new').map((f) => f.path))}});`
+    : st === 'applied' ? `post({type:'applied',item:'${item}',what:'Created ${files[0].path.split('/').pop()} and changed ${files.length - 1}',created:${JSON.stringify(files.filter((f) => f.kind === 'new').map((f) => f.path))},changed:${JSON.stringify(files.filter((f) => f.kind !== 'new').map((f) => f.path))}});`
     : st === 'refused' ? `post({type:'refused',item:'${item}',message:'${files[0].path} already exists.'});`
     : st === 'undone' ? `post({type:'applied',item:'${item}',what:'Created 1 file',created:${JSON.stringify([files[0].path])}});setTimeout(()=>post({type:'undone',done:true}),50);` : '';
   const name = q.get('name');
   const typing = name ? `setTimeout(()=>{const f=document.querySelector('[data-f=Name]');f.value=${JSON.stringify(name)};f.dispatchEvent(new Event('input',{bubbles:true,composed:true}));},150);` : '';
-  const clicks = q.getAll('click').map((s, i) => `setTimeout(()=>document.querySelector(${JSON.stringify(s)})?.click(),${400 + i * 300});`).join('');
+  const clicks = q.getAll('click').map((s, i) => `setTimeout(()=>{const e=document.querySelector(${JSON.stringify(s)});if(e?.tagName==='VSCODE-CHECKBOX'){e.checked=!e.checked;e.dispatchEvent(new Event('change',{bubbles:true}));}else{e?.click();}},${400 + i * 300});`).join('');
   const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'item',item:'${item}'});post({type:'state',view:${JSON.stringify(view)}});${typing}setTimeout(()=>{${after}},${name ? 600 : 50});${clicks}});
  if(m.type==='crudModel'){const s=${JSON.stringify(crudModel)};setTimeout(()=>post({type:'crudModel',model:m.model,settings:s}),200);return;}
  if(m.type==='values'){const v=m.values;post({type:'command',item:m.item,text:'izzy add '+m.item+Object.entries(v).map(([k,x])=>Array.isArray(x)?x.map(y=>' --'+k.toLowerCase().replace(/s$/,'')+' '+y).join(''):' --'+k.toLowerCase()+(x===true?'':' '+x)).join('')});
-  if(m.preview)setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item.startsWith('crud')?['Components/Pages/'+v.Model+'s/Index.razor','Components/Pages/'+v.Model+'s/'+v.Model+'Dialog.razor']:m.item==='page'?['Components/Pages/'+v.Name+'.razor']:['Components/'+v.Name+'.razor'].concat(v.Css?['Components/'+v.Name+'.razor.css']:[]),changed:m.item.startsWith('crud')?['Program.cs','Components/Layout/NavMenu.razor']:m.item==='page'&&v.Nav?['Components/Layout/NavMenu.razor']:[],packages:[],conflicts:[]}),300);}
+  if(m.preview)setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item.startsWith('crud')?['Components/Pages/'+v.Model+'s/'+v.Model+'sGrid.razor','Components/Pages/'+v.Model+'s/'+v.Model+'Dialog.razor']:m.item==='page'?['Components/Pages/'+v.Name+'.razor']:['Components/'+v.Name+'.razor'].concat(v.Css?['Components/'+v.Name+'.razor.css']:[]),changed:m.item.startsWith('crud')?['Program.cs','Components/Layout/NavMenu.razor']:m.item==='page'&&v.Nav?['Components/Layout/NavMenu.razor']:[],packages:[],conflicts:[]}),300);}
  },getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>

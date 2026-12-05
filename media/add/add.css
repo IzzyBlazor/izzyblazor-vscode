@@ -1,71 +1,183 @@
-/* The Add page, on top of the Configure page's styles (configure.css): the items down the side, the picked one's
-   settings, the bar under them. VS Code's theme variables only. */
-.addcols { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 28px; padding: 16px 24px 0; align-items: start; }
-.addcols main { padding: 0 0 40px; max-width: 760px; }
-.addcols .list { padding-right: 12px; position: sticky; top: 12px; }
-.addcols .item { display: flex; gap: 8px; align-items: flex-start; }
-.addcols .item .ic { flex: none; margin-top: 1px; }
-.addcols .item > span { min-width: 0; }
-.addcols .item .rule { white-space: normal; }
-.picker { display: none; margin-bottom: 14px; }
-.picker vscode-single-select { width: 100%; max-width: 320px; }
-/* Narrow: the list becomes a picker at the top. */
-@container (max-width: 600px) {
-  .addcols { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 0; }
-  .addcols .list { display: none; }
-  .picker { display: block; }
-}
+/* The Add page, on top of the Configure page's styles (configure.css), drawn as the Add design canvas has it: the items
+   down the side on the side bar's color, the picked one's settings, the bar across the bottom. VS Code's theme
+   variables only. */
+#app { min-height: 100vh; }
+.addcols { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+.addcols.narrow { grid-template-columns: minmax(0, 1fr); }
 
-.form { margin-top: 16px; }
-.f.bool { padding-top: 4px; padding-bottom: 4px; }
-.f.bool .help { margin-left: 26px; }
-.f.off .help { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
-.f .bad .link { margin-left: 4px; }
+/* The list: groups in small capitals, names only */
+.addcols .list { background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-right: 1px solid var(--vscode-sideBar-border, var(--vscode-panel-border, transparent)); padding: 16px 8px; }
+.addcols .list .grp { font-size: .8em; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); padding: 14px 8px 6px; }
+.addcols .list .grp:first-child { padding-top: 6px; }
+.addcols .item { display: flex; gap: 8px; align-items: center; width: 100%; background: none; border: 0; border-radius: 2px; padding: 4px 8px; text-align: left; cursor: pointer; }
+.addcols .item:hover { background: var(--vscode-list-hoverBackground); }
+.addcols .item[aria-selected="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.addcols .item .ic { flex: none; }
+
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 100vh; }
+.pane main { flex: 1; padding: 20px 24px 32px; max-width: 720px; }
+.narrow .pane main { padding: 14px 16px 24px; }
+.picker { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
+.picker vscode-single-select { flex: 1; max-width: 320px; }
+h2.title { margin: 0 0 2px; }
+p.sub { margin: 0 0 14px; }
+
+/* Fields */
+.form { margin-top: 4px; }
+.form .f { max-width: none; }
+.f .fl { margin: 0; }
+.fl.bad { display: flex; gap: 6px; align-items: flex-start; color: var(--vscode-errorForeground); }
+.fl.bad .ei { flex: none; margin-top: 1px; }
+.fl .link { margin-left: 4px; }
+.f vscode-textfield, .f vscode-single-select, .f vscode-textarea { width: 100%; }
 .f vscode-textfield[invalid] { --vscode-input-border: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); }
-fieldset.grpf { border: 0; margin: 14px 0 0; padding: 0; }
-fieldset.grpf legend { font-weight: 600; padding: 0 0 4px 12px; }
+.f .help, .help { margin: 0; color: var(--vscode-descriptionForeground); }
+.mono, vscode-textfield.mono::part(input) { font-family: var(--vscode-editor-font-family); }
+.sm { font-size: .9em; }
+.withbtn { display: flex; gap: 8px; align-items: center; }
+.withbtn vscode-textfield { flex: 1; }
+.grid2 { max-width: none; }
+.grid2.tight { gap: 0 8px; }
+.cbn { display: flex; flex-direction: column; gap: 2px; padding: 3px 0; }
+.cbn .help { margin-left: 26px; }
+.cbn.off .help { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
+.f.grp .lab { margin-bottom: 2px; }
+.pro { font-size: .8em; padding: 0 6px; border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-descriptionForeground))); border-radius: 3px; color: var(--vscode-descriptionForeground); font-weight: 400; white-space: nowrap; }
+vscode-button .pro { margin-left: 6px; color: inherit; border-color: currentColor; opacity: .85; }
+
+/* Parameters: a name and a type each */
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px; gap: 6px; align-items: center; margin-bottom: 4px; }
+.prow.phead { font-size: .9em; margin-bottom: 2px; }
 
 /* More settings: closed, with what they're set to beside it */
-details.more { margin-top: 14px; max-width: 572px; }
-details.more summary { cursor: pointer; padding: 6px 0 6px 10px; display: flex; gap: 10px; align-items: baseline; }
+details.more { margin-top: 10px; }
+details.more summary { cursor: pointer; padding: 6px 0; display: flex; gap: 8px; align-items: baseline; list-style: none; }
 details.more summary::-webkit-details-marker { display: none; }
-details.more summary::before { content: '\25B8'; color: var(--vscode-descriptionForeground); width: 10px; }
+details.more summary::before { content: '\25B8'; color: var(--vscode-foreground); width: 10px; flex: none; }
 details.more[open] summary::before { content: '\25BE'; }
 details.more summary .mt { font-weight: 600; flex: none; }
 details.more summary .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 details.more summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 
-/* Parameters: a name and a type each */
-.prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px; gap: 6px; align-items: center; margin-bottom: 4px; }
-.prow vscode-textfield, .prow vscode-single-select { width: 100%; }
-.prow.phead { font-size: .9em; margin-bottom: 2px; }
-.addp { display: inline-flex; gap: 4px; align-items: center; margin-top: 2px; }
+/* Cards: a gate, a result, a note; the message with its buttons under it */
+.card2 { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 0 0 16px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-left-width: 3px; border-radius: 3px; }
+.card2 .ic { flex: none; margin-top: 1px; }
+.card2 .msg { flex: 1; min-width: 0; line-height: 1.45; }
+.card2 .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.card2.gate { border-left-color: var(--vscode-focusBorder); }
+.card2.gate .ic { color: var(--vscode-focusBorder); }
+.card2.ok { border-left-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
+.card2.ok .ic { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
+.card2.warn { border-left-color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); }
+.card2.warn .ic { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); }
+.card2.err { border-left-color: var(--vscode-errorForeground); }
+.card2.err .ic { color: var(--vscode-errorForeground); }
+.card2.plain { border-left-width: 1px; }
+.card2.notes { flex-direction: column; gap: 6px; }
+.card2.notes .nl { display: flex; gap: 8px; align-items: flex-start; }
+.card2.notes .nl .ic { color: var(--vscode-descriptionForeground); }
+.buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+h3.next { font-size: 1em; margin: 18px 0 8px; padding: 0; border: 0; }
 
-.bar .what .errt { color: var(--vscode-errorForeground); display: inline-flex; gap: 6px; align-items: flex-start; }
-.review .status { margin-bottom: 14px; }
-.review-cmd { margin-top: 18px; }
-.review p.dim { margin: 0 0 14px; }
+/* CRUD's sections: a number, a title and a line under it */
+.sec { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 8px; }
+.sec .num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .85em; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.sec h3.st { margin: 1px 0 0; padding: 0; border: 0; display: block; font-size: 1.1em; font-weight: 600; }
+.sec p { margin: 0; }
+.divider { border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); margin: 18px 0 4px; }
+.dimmed { opacity: .55; pointer-events: none; }
 
-/* CRUD: the models as a list to pick from, each with what it has and the modes izzy can make for it */
-.models { max-height: 300px; overflow: auto; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; }
-.mrow + .mrow { border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+/* The models: a filter and Several at once, then the list as rows to pick */
+.mtop { display: flex; gap: 10px; align-items: center; }
+.mtop vscode-textfield { flex: 1; }
+.mbox { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; padding: 4px; }
+.mbox.empty { padding: 10px 12px; }
+.mrow { display: flex; gap: 10px; align-items: flex-start; padding: 5px 8px; border-radius: 2px; cursor: pointer; }
+.mrow:hover:not(.on):not(.off) { background: var(--vscode-list-hoverBackground); }
 .mrow.on { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
-.mrow.on .dim { color: inherit; opacity: .85; }
-.mpick { display: flex; width: 100%; gap: 10px; align-items: baseline; background: none; border: 0; text-align: left; padding: 6px 10px; cursor: pointer; color: inherit; }
-.mrow:not(.on) .mpick:hover:not([disabled]) { background: var(--vscode-list-hoverBackground); }
-.mpick[disabled] { cursor: default; }
-.mpick:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.mpick .mn { font-weight: 600; flex: none; }
-.mrow.off .mn { font-weight: 400; color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
-.mpick .mf { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mchips { display: flex; gap: 4px; flex: none; }
-.mchips .chip, .chip.tier { font-size: .85em; }
-.chip.tier { margin-left: 6px; font-weight: 400; }
-.mnote { margin: -2px 10px 6px; font-size: .95em; color: var(--vscode-descriptionForeground); }
-.mrow.on .mnote { color: inherit; }
-.mnote.bad { color: var(--vscode-descriptionForeground); }
-.segf { margin: 2px 0 2px; }
+.mrow.on .mf, .mrow.on .mnote { color: inherit; }
+.mrow.off { cursor: default; }
+.mrow.off b, .mrow.off .mf { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
+.mrow:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.mtext { flex: 1; min-width: 0; }
+.mf { color: var(--vscode-descriptionForeground); font-size: .95em; }
+.mnote { margin-top: 2px; font-size: .95em; }
+.mrow.off .mnote { color: var(--vscode-descriptionForeground); }
+.mchips { display: flex; gap: 4px; flex: none; align-items: center; }
+.mchips .chip { font-size: .85em; }
+.mrd { flex: none; width: 14px; height: 14px; margin-top: 2px; border-radius: 50%; border: 1px solid var(--vscode-checkbox-border, var(--vscode-descriptionForeground)); background: var(--vscode-checkbox-background); box-sizing: border-box; }
+.mrd.on { background: var(--vscode-foreground); box-shadow: inset 0 0 0 3px var(--vscode-checkbox-background, var(--vscode-input-background)); }
+.mbx, .cbx { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 3px; border: 1px solid var(--vscode-checkbox-border, var(--vscode-descriptionForeground)); background: var(--vscode-checkbox-background); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }
+.mbx vscode-icon, .cbx vscode-icon { --vscode-icon-size: 14px; }
+.cbx.fixed { opacity: .55; }
+.mx { flex: none; margin-top: 1px; color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
+.mfoot { display: flex; gap: 8px; align-items: center; padding: 8px 8px 4px; margin-top: 4px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.mfoot span { flex: 1; }
+.mnone { padding: 8px; }
+
+/* Several at once: a tab per model */
+.mtabs { display: flex; gap: 18px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); margin: 12px 0 4px 10px; }
+.mtabs button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 6px 2px; cursor: pointer; color: var(--vscode-descriptionForeground); }
+.mtabs button[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-focusBorder); }
+.tabnote { margin: 0 0 4px 10px; }
+
+/* A model's fields as a table */
+.ftable { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; padding: 4px 6px; }
+.frow { display: grid; grid-template-columns: 18px minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.4fr) 18px; gap: 10px; align-items: center; min-height: 23px; }
+.frow.fhead { font-size: .9em; }
+.frow .note { display: block; margin: 0; color: var(--vscode-descriptionForeground); font-size: .95em; min-width: 0; }
+.frow .mono { font-size: .9em; }
+.frow vscode-checkbox { margin: 0; }
+.frow.drag { cursor: grab; }
+.frow.dragging { opacity: .5; }
+.frow.over { box-shadow: inset 0 2px 0 var(--vscode-focusBorder); }
+.frow .grip { color: var(--vscode-descriptionForeground); }
+.shownby { display: inline-flex; gap: 6px; align-items: center; }
+.shownby vscode-single-select { width: auto; min-width: 120px; }
+
+/* Pages */
+.segrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.segrow .seg { margin: 0; }
+.f .seg { margin-left: 0; }
 .seg button[disabled] { opacity: .5; cursor: default; }
+.segsel { display: flex; gap: 10px; align-items: center; }
+.segsel vscode-single-select { flex: 1; }
+.radios { display: flex; flex-direction: column; gap: 4px; }
+.rrow { display: flex; gap: 10px; align-items: flex-start; padding: 3px 0; cursor: pointer; }
+.rrow:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .cchips { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 2px 0; }
-p.help.words { margin: -4px 0 6px 12px; color: var(--vscode-descriptionForeground); font-size: .95em; }
-.form .grid2 { max-width: 572px; }
+.arows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; align-items: center; margin-top: 6px; }
+.arow { display: contents; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips .chip { display: inline-flex; gap: 4px; align-items: center; padding: 1px 8px; }
+.chips .addsel { width: auto; min-width: 160px; }
+vscode-textfield.icon { width: 140px; flex: none; }
+
+/* The bar across the bottom: what izzy will make, then Review Changes, the command and copy in one row */
+.pane .bar { position: sticky; bottom: 0; max-width: none; margin: 0; padding: 10px 24px 12px; gap: 8px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.narrow .pane .bar { padding: 10px 16px 12px; }
+.bar .line { flex-wrap: nowrap; align-items: flex-start; gap: 8px; }
+.bar .line vscode-icon { flex: none; margin-top: 1px; }
+.bar .what .errt { color: var(--vscode-errorForeground); }
+.bar .row { display: flex; gap: 8px; align-items: flex-start; }
+.bar .row vscode-button { flex: none; }
+.bar .row .cmd { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 2px; white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.4;
+  background: var(--vscode-textCodeBlock-background, var(--vscode-editorWidget-background));
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); }
+.bar .row .cmd .w { white-space: nowrap; }
+.bar .row vscode-icon { flex: none; margin-top: 3px; }
+
+/* The review */
+.review .files { list-style: none; padding: 0; margin: 10px 0 8px; }
+.review .file { display: flex; gap: 8px; align-items: center; width: 100%; background: none; border: 0; padding: 3px 4px; text-align: left; cursor: pointer; }
+.review .file:hover { background: var(--vscode-list-hoverBackground); }
+.review .file .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review .file .chip { font-size: .85em; }
+.review .plus { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-charts-green)); min-width: 36px; text-align: right; }
+.review .minus { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-errorForeground)); }
+.review > p.dim { margin: 0 0 14px; }
+.review .buttons { margin: 16px 0; }
+details.izcmd summary { cursor: pointer; color: var(--vscode-descriptionForeground); margin-bottom: 6px; }
+.addcols .item .name { font-weight: 400; }
+.form .f .lab .ln, .f.mod .lab .ln { font-weight: 600; }
+vscode-button > vscode-icon { margin-right: 4px; }

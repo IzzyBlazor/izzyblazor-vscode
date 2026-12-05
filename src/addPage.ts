@@ -23,11 +23,11 @@ export const isCrud = (id: AddItemId) => id === 'crudGrid' || id === 'crudPages'
 export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro' }
 
 export const ADD_ITEMS: AddItem[] = [
-  { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'file-add' },
-  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Pages and components', icon: 'symbol-class' },
+  { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'new-file' },
+  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Pages and components', icon: 'new-file' },
   // One form for both: Mode switches between them, and the item follows.
-  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'One page whose grid edits in a dialog.', group: 'For a model', icon: 'table', tier: 'account' },
-  { id: 'crudPages', title: 'CRUD Pages', summary: 'A list, a page for each record, a form.', group: 'For a model', icon: 'files', tier: 'pro' },
+  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'account' },
+  { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'pro' },
 ];
 
 /** CRUD: izzy's models (`add crud --help --json`'s `models`, with their columns) and its settings for no model in particular. */
@@ -36,7 +36,9 @@ export interface AddCrud { models: CrudModelInfo[]; settings: Record<string, Set
 export interface CrudModelInfo extends CrudModel {
   key?: string;
   contexts?: string[];
-  columns?: { name: string; label: string; kind: string; shown: boolean; required: boolean; neededFor: string[]; searchable: boolean; searchDefault: boolean; filter: string | null; filterDefault: boolean }[];
+  columns?: { name: string; property?: string; label: string; kind: string; type?: string; shown: boolean; required: boolean; readOnly?: boolean; neededFor: string[]; searchable: boolean; searchDefault: boolean; filter: string | null; filterDefault: boolean }[];
+  /** What it links to: the column a linked record is shown by (`display`) and the ones it could be. */
+  references?: { name: string; property: string; target: string; display: string | null; displayChoices: string[] }[];
 }
 
 /** What the page needs to know about the app to check settings before izzy runs, and to offer its choices. */
@@ -45,6 +47,8 @@ export interface AddApp {
   routes: { address: string; file: string }[];
   /** The app's layouts (MainLayout, EmptyLayout): a choice only when there's more than one. */
   layouts: string[];
+  /** The layout the app's router uses when a page names none (Routes.razor's DefaultLayout). */
+  defaultLayout?: string;
   /** The app has a navigation menu (an AppShell or NavMenu) for a page's link. */
   nav: boolean;
   /** Sign-in is set up: who may open a page is a choice, with the app's policies. */
@@ -63,6 +67,8 @@ export interface AddView {
   crud?: AddCrud;
   /** Signed in (CRUD needs a free account) and Pro: what the gates say. */
   account: { signedIn: boolean; pro: boolean };
+  /** The database's tables that have no model yet, when Configure › Database has read them this session. */
+  tables?: { provider: string; count: number; noModel: string[] };
 }
 
 /** What the page can ask for. */
@@ -89,9 +95,11 @@ export type AddMessage =
   | { type: 'openModel'; path: string; line: number }
   /** A model class written for the person (New Model Class…), then the list again. */
   | { type: 'newModel' }
-  /** Configure › Database, where Make Models from Tables is. */
-  | { type: 'database' }
+  /** Configure › Database, where Make Models from Tables is (`tables`: with its tables read). */
+  | { type: 'database'; tables?: boolean }
   | { type: 'signIn' }
+  /** Create a Free Account…: the account site in the browser. */
+  | { type: 'signUp' }
   | { type: 'getPro' };
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
@@ -103,9 +111,12 @@ export interface AddHost {
   /** `add crud <Model> --help --json`: that model's settings, its defaults in them. */
   crudModel: (project: ProjectInfo, model: string) => Promise<Record<string, SettingSchema>>;
   newModel: (project: ProjectInfo, taken: string[]) => Promise<string | undefined>;
-  database: (project: ProjectInfo) => Promise<void>;
+  database: (project: ProjectInfo, tables?: boolean) => Promise<void>;
+  /** The database's tables as Configure last read them, if it has this session. */
+  tables: (project: ProjectInfo) => AddView['tables'];
   account: () => { signedIn: boolean; pro: boolean };
   signIn: () => Promise<void>;
+  signUp: () => Promise<void>;
   getPro: () => Promise<void>;
   app: (project: ProjectInfo) => Promise<AddApp>;
   /** izzy's arguments for an item's values, `--project` last. */
@@ -187,7 +198,7 @@ async function load() {
   ]);
   if (current !== c) { return; }
   if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
-  c.view = { ...c.view, settings, errors, app, crud, account: c.host.account() };
+  c.view = { ...c.view, settings, errors, app, crud, account: c.host.account(), tables: c.host.tables(c.project) };
   post({ type: 'state', view: c.view });
 }
 
@@ -272,8 +283,9 @@ async function onMessage(m: AddMessage) {
       if (made) { await load(); post({ type: 'pickModel', model: made }); }
       return;
     }
-    case 'database': await c.host.database(c.project); return;
+    case 'database': await c.host.database(c.project, m.tables); return;
     case 'signIn': await c.host.signIn(); c.view.account = c.host.account(); await load(); return;
+    case 'signUp': await c.host.signUp(); return;
     case 'getPro': await c.host.getPro(); return;
     case 'browse': {
       const root = c.project.root;
@@ -305,7 +317,12 @@ function pageReview(c: NonNullable<typeof current>, item: AddItemId): ReviewPage
       post({ type: 'review', item, files: r.files, packages: r.packages, warnings: r.warnings, stale });
       stale = false;
     }),
-    applied: (what, created) => post({ type: 'applied', item, what, created }),
+    applied: (what, created, changed) => {
+      post({ type: 'applied', item, what, created, changed });
+      // The new page or component opens beside the Add page, which keeps the focus for its next steps.
+      const main = created.find((f) => /\.razor$/i.test(f)) ?? created[0];
+      if (main) { void vscode.window.showTextDocument(fileOf(c, main), { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: false }); }
+    },
     stale: () => { stale = true; },
   };
 }
@@ -319,7 +336,7 @@ ${elementsHead(webview, nonce)}
 <link rel="stylesheet" href="${asset('configure.css', 'configure')}">
 <link rel="stylesheet" href="${asset('add.css')}">
 </head><body>
-<div id="app" aria-busy="true"><header class="top"><h1>Add</h1></header><div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div></div>
+<div id="app" aria-busy="true"><div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div></div>
 <script nonce="${nonce}" src="${asset('add.js')}"></script>
 </body></html>`;
 }

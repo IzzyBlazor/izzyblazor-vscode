@@ -66,8 +66,10 @@ suite('Add page', () => {
     // Apply: izzy writes with --expect, the page says what it made, Undo puts the app back.
     izzyRuns.length = 0;
     await review('page', values, true);
-    const applied = lastOf<{ what: string; created: string[] }>('applied');
+    const applied = lastOf<{ what: string; created: string[]; changed: string[] }>('applied');
     assert.ok(applied?.created.includes('Components/Pages/TestPage.razor'), JSON.stringify(applied));
+    // The page says where the link went: the changed files come with the result.
+    assert.ok(applied?.changed.some((f) => /Layout\.razor$/.test(f)), JSON.stringify(applied));
     const changed = differences();
     assert.ok(changed.includes('added Components/Pages/TestPage.razor') && changed.some((d) => /^changed .*Layout\.razor$/.test(d)), changed.join(', '));
     const write = izzyRuns.find((a) => a[0] === 'add' && a[1] === 'page' && a.includes('--expect'));
@@ -146,6 +148,12 @@ suite('Add page', () => {
     assert.match(await command({ Model: 'Note', Mode: 'Grid', Store: 'Memory' }), /izzy add crud Note --store Memory$/);
     assert.match(await command({ Model: 'Note', Mode: 'Pages', Part: 'List' }), /izzy add page list Note$/);
     assert.match(await command({ Model: 'Note', Mode: 'Grid', Columns: ['Title,Body'], Search: ['none'] }), /--fields Title,Body --search none/);
+    // Several at once (Pro): the models as words, each one's own choices as Model=value.
+    const several = await command({ Models: ['Note', 'Deal'], Mode: 'Grid', Columns: ['Note=Title,Body'], Search: ['Deal=none'] });
+    assert.match(several, /izzy add crud Note Deal /);
+    assert.match(several, /--fields Note=Title,Body/);
+    assert.match(several, /--search Deal=none/);
+    assert.doesNotMatch(several, /--model|--route|--plural/, 'Nothing one model’s own is sent for all of them.');
 
     // Apply: izzy writes with --expect; Undo puts the app back.
     izzyRuns.length = 0;

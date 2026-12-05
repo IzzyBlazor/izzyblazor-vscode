@@ -7,7 +7,7 @@ import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, s
 import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
-import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
+import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, isCrud, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
@@ -857,7 +857,13 @@ async function addPage(item: AddItemId, arg?: unknown) {
   let crudAll: ItemDescription | undefined;
   const crudDescs = new Map<string, ItemDescription>();
   const crudArgs = (p: ProjectInfo, v: Record<string, unknown>) => {
-    const { Model, Part, ...rest } = v;
+    const { Model, Models, Part, ...rest } = v;
+    // Several models in one run (Pro): the shared settings once, the per-model ones as Model=… (the page writes them so).
+    if (Array.isArray(Models) && Models.length > 1 && crudAll) {
+      const props = Object.fromEntries(Object.entries(crudAll.parameters.properties).filter(([k]) => k !== 'Model' && k !== 'Part')
+        .map(([k, x]): [string, SettingSchema] => [k, { ...x, default: undefined }]));
+      return ['add', 'crud', ...Models.map(String), ...settingFlags({ ...crudAll, parameters: { ...crudAll.parameters, properties: props } }, rest), '--project', p.csproj.fsPath];
+    }
     const m = String(Model ?? '');
     const d = crudDescs.get(m);
     const base = d ?? crudAll;
@@ -882,7 +888,12 @@ async function addPage(item: AddItemId, arg?: unknown) {
       return d.parameters.properties;
     },
     newModel: async (p, taken) => (await writeModel(p, taken))?.name,
-    database: async (p) => configurePage('database', p),
+    database: async (p, tables) => { await configurePage('database', p); if (tables) { await configureShowTables(); } },
+    tables: (p) => {
+      const t = tablesKnown(p.root.fsPath);
+      return t ? { provider: t.provider, count: t.tables.length, noModel: t.tables.filter((x) => x.pullable && !x.pulled).map((x) => x.name) } : undefined;
+    },
+    signUp: async () => { await vscode.env.openExternal(vscode.Uri.parse('https://account.izzyblazor.com')); },
     account: () => ({ signedIn: isSignedIn(account.state.plan), pro: hasPro(account.state.plan) }),
     signIn: async () => { await account.signIn(); },
     getPro: async () => { await showGate(account, 'pro', { name: 'CRUD Pages' } as ListItem); },
@@ -935,14 +946,24 @@ async function addPage(item: AddItemId, arg?: unknown) {
 
 /** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */
 async function addApp(project: ProjectInfo): Promise<AddApp> {
-  const [routes, layouts, nav, auth] = await Promise.all([
+  const [routes, layouts, nav, auth, defaultLayout] = await Promise.all([
     findRoutes(project).catch(() => [] as Route[]),
     vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50)
       .then((us) => us.map((u) => path.basename(u.fsPath, '.razor')).sort(), () => [] as string[]),
     hasNavigation(project).catch(() => false),
     readConfig(project, 'auth').then((s) => s as AuthState, () => undefined),
+    // The router's DefaultLayout="typeof(Layout.MainLayout)", in Routes.razor (or App.razor in older apps).
+    vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/{Routes,App}.razor'), '**/{bin,obj}/**', 5).then(async (us) => {
+      for (const u of us) {
+        const t = Buffer.from(await vscode.workspace.fs.readFile(u)).toString('utf8');
+        const m = /DefaultLayout\s*=\s*"@?typeof\(([\w.]+)\)"/.exec(t);
+        if (m) { return m[1].split('.').pop(); }
+      }
+      return undefined;
+    }, () => undefined),
   ]);
   return {
+    defaultLayout,
     routes: routes.map((r) => ({ address: r.template, file: path.relative(project.root.fsPath, r.uri.fsPath).split(path.sep).join('/') })),
     layouts, nav, signIn: !!auth && isSetUp(auth), policies: (auth?.policies ?? []).map((x) => x.name),
   };

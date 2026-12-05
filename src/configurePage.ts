@@ -324,6 +324,11 @@ async function onMessage(m: PageMessage) {
   }
 }
 
+/** The tables Configure › Database has read for an app this session, if it has (the Add page's model list). */
+export const tablesKnown = (root: string) => tablesRead.get(root)?.result;
+/** Shows the open page's tables, reading them if it hasn't (Add › CRUD's Make Models from Tables…). */
+export async function configureShowTables() { if (current && !current.view.tables?.result) { await readTables(current); } }
+
 /** The database's tables from izzy, kept for the window; the page shows "Reading the tables…" meanwhile. */
 async function readTables(c: NonNullable<typeof current>) {
   post({ type: 'readingTables' });

@@ -396,3 +396,10 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** a command that does it, previewed like any change: `izzy app set --titles app` (every page's `<PageTitle>` to `<AppTitle>`, the title inside kept), or `izzy upgrade`'s renames taking it on. And the warning as an object with this fix (item 48's shape), plus every file in it rather than the first five and "…".
     - **Why:** Configure › App says how many pages leave the name off; a count with nothing to do about it is noise (Israel, Dec 4).
     - **Stopgap:** an exception to "izzy is the only source of changes" (Israel, Dec 4): **Change Them to AppTitle…** under the App tab's "End page titles with the name" swaps the tag names in every .razor file of the app outside bin, obj and wwwroot (`appTitles` in `configurePage.ts`), reviewed in the Configure page like izzy's changes (files and diffs, Apply or Discard, Undo), written only if no file changed since the review. Checked on a copy of SuperCRM: it builds, and izzy's warning is gone.
+
+## Add › CRUD (Dec 5)
+
+51. **A per-model address and words when `add crud` makes several models.** `izzy add crud Contact Deal Company` takes per-model `--fields`, `--display`, `--search`, `--filters` and `--icon` (`Model=…`), but `--route`, `--plural`, `--singular` and `--name` are one value for the run.
+    - **Asked:** the same `Model=value` form for them: `--route Deal=/sales/deals`, `--plural Deal=Opportunities`, `--singular Deal=opportunity`, `--name Deal=Opportunities`, with a bare value still meaning the one model when there's one.
+    - **Why:** the Add page's Several at once (Pro) shows a tab per model over its fields, address and words; the address and words are what people most often change per model.
+    - **Stopgap:** each tab shows izzy's own address and words for that model, read-only, with a note that they can be changed by making the model on its own.

@@ -49,8 +49,8 @@ export interface PageReview { files: ReviewFile[]; packages: string[]; open: (pa
 export interface ReviewPage {
   /** Shows the review; resolves true on Apply, false on Discard. */
   decide: (review: PageReview) => Promise<boolean>;
-  /** After Apply: "Changed 3 files", for the page to say with Undo, and the files izzy made. */
-  applied?: (what: string, created: string[]) => void;
+  /** After Apply: "Changed 3 files", for the page to say with Undo, the files izzy made and the ones it changed. */
+  applied?: (what: string, created: string[], changed: string[]) => void;
   /** A file changed after the review, so nothing was written and izzy looks again: the page says so with the new review. */
   stale?: () => void;
 }
@@ -172,7 +172,7 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   if (!opts.direct && !opts.page) { await openMainFile(created, opts.root); }
   const what = await offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct || !!opts.page);
   // A page says it itself, with Undo and Build the App beside it.
-  if (opts.page) { opts.page.applied?.(what, created.map((c) => c.path)); return 'applied'; }
+  if (opts.page) { opts.page.applied?.(what, created.map((c) => c.path), [...changed]); return 'applied'; }
   if ((cs.inserts.length || cs.packages.length) && opts.build !== false && !opts.direct) { await afterApply(opts.root); }
   return 'applied';
 }
