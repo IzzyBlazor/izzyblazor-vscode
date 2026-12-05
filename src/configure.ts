@@ -137,10 +137,10 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
       label: 'Email',
       description: host ?? 'Written to the log',
       tooltip: [
-        host ? `Sends through ${host}${value(e.settings, 'Port') ? `:${value(e.settings, 'Port')}` : ''}${value(e.settings, 'From') ? `, from ${value(e.settings, 'From')}` : ''}.`
-          : 'No server set: in Development each email is written to the log, and elsewhere sending fails.',
+        host ? `Email is sent through ${host}${value(e.settings, 'Port') ? `:${value(e.settings, 'Port')}` : ''}${value(e.settings, 'From') ? `, from ${value(e.settings, 'From')}` : ''}.`
+          : 'No server is set: in Development each email is written to the log, and elsewhere sending fails.',
         e.identity.throughEmailSender ? 'Identity’s emails go through it.' : '',
-        host && value(e.settings, 'UserName') ? (e.password.set ? 'Its password is in user secrets on this machine.' : 'No password set on this machine.') : '',
+        host && value(e.settings, 'UserName') ? (e.password.set ? 'The password is kept in user secrets on this machine.' : 'No password is set on this machine.') : '',
         ...e.warnings,
       ].filter(Boolean),
     };

@@ -35,7 +35,7 @@
   const base = (p) => String(p).split('/').pop();
   const dir = (p) => String(p).split('/').slice(0, -1).join('/');
   const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
-  const pro = (t = 'Pro') => (labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. It needs a Pro plan once Pro is on sale.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
+  const pro = (t = 'Pro') => (labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. Once Pro is on sale, this needs a Pro plan.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
   const keep = () => host.setState({ item, more: [...moreOpen], tag: listTag });
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   /** izzy's sentences mark code with backticks: shown in the editor's font. */
@@ -155,18 +155,18 @@
   function pageForm() {
     const i = 'page', s = izzyOf(i);
     const mode = valueOf(i, 'Mode');
-    const modeHtml = s.Mode ? `<div class="f" data-field="Mode">${lab('Render mode')}${select('Mode', 'Render mode', (s.Mode.enum || []).map((x, k) => [x, (s.Mode['x-enum-titles'] || [])[k] || x]), mode)}${under('Mode', mode === s.Mode.default ? 'The app’s default.' : '')}</div>` : '';
+    const modeHtml = s.Mode ? `<div class="f" data-field="Mode">${lab('Render mode')}${select('Mode', 'Render mode', (s.Mode.enum || []).map((x, k) => [x, (s.Mode['x-enum-titles'] || [])[k] || x]), mode)}${under('Mode', mode === s.Mode.default ? 'This is the app’s default.' : '')}</div>` : '';
     const layouts = view.app?.layouts || [];
     const layoutHtml = showLayout() ? `<div class="f" data-field="Layout">${lab('Layout')}${select('Layout', 'Layout', layouts.map((l) => [l, l]), valueOf(i, 'Layout') || layouts[0])}</div>` : '';
     const nav = isOn(valueOf(i, 'Nav'));
-    const navNote = !view.app?.nav ? 'This app has no navigation menu for the link.' : navFile() ? `A link in ${base(navFile())}.` : 'A link in the app’s navigation.';
+    const navNote = !view.app?.nav ? 'This app has no navigation menu to add a link to.' : navFile() ? `The link goes in ${base(navFile())}.` : 'The link goes in the app’s navigation.';
     const access = String(valueOf(i, 'Access') || '');
     const policies = view.app?.policies || [];
     const accessHtml = showAccess() ? `<div class="f" data-field="Access">${lab('Who may open it')}${select('Access', 'Who may open it', [['', 'The app’s default'], ['Everyone', 'Everyone'], ['Authenticated', 'Anyone signed in'], ...policies.map((p) => [p, p])], access)}
-      ${under('Access', policies.length && !policies.includes(access) ? `Or one of the app’s policies: ${policies.join(', ')}.` : '')}</div>` : '';
+      ${under('Access', policies.length && !policies.includes(access) ? `You can also pick one of the app’s policies: ${policies.join(', ')}.` : '')}</div>` : '';
     const folder = `<div class="f" data-field="Folder">${lab('Folder')}${folderField('Folder', E(i).Folder ?? '', usualFolder(s.Folder))}${under('Folder')}</div>`;
-    let h = `<div class="f" data-field="Name">${lab('Name')}${textField('Name', E(i).Name ?? '', 'Name')}${under('Name', 'A C# name, like InvoiceList.')}</div>
-      <div class="f" data-field="Route">${lab('Route')}${textField('Route', E(i).Route ?? '', 'Route', routeOf() && !E(i).Route ? routeOf() : '', 'class="mono"')}${under('Route', 'Empty: izzy makes it from the name.')}</div>`;
+    let h = `<div class="f" data-field="Name">${lab('Name')}${textField('Name', E(i).Name ?? '', 'Name')}${under('Name', 'Use a C# name, like InvoiceList.')}</div>
+      <div class="f" data-field="Route">${lab('Route')}${textField('Route', E(i).Route ?? '', 'Route', routeOf() && !E(i).Route ? routeOf() : '', 'class="mono"')}${under('Route', 'Leave it empty and izzy makes it from the name.')}</div>`;
     h += narrow ? modeHtml : `<div class="grid2">${modeHtml}${layoutHtml}</div>`;
     h += `<div class="f" data-field="Nav">${lab('Navigation')}<div class="cbn">${check('Nav', 'Add it to the navigation', nav, view.app?.nav ? '' : 'disabled')}<p class="help" id="navNote">${esc(navNote)}</p></div></div>`;
     if (!narrow) { h += accessHtml; }
@@ -181,12 +181,12 @@
     const tag = n && !problems().Name ? n : 'ContactCard';
     const folder = `<div class="f" data-field="Folder">${lab('Folder')}${folderField('Folder', E(i).Folder ?? '', usualFolder(s.Folder))}${under('Folder')}</div>`;
     const takes = `<div class="f grp" data-field="Takes">${lab('What it takes')}
-      ${boolRow('ChildContent', 'Content between its tags', `A ChildContent parameter: <${tag}>…</${tag}>`)}
-      ${boolRow('TypeParam', 'A type parameter', 'Like TItem, for a component that works with any type.')}
-      ${boolRow('ItemTemplate', 'An item template', typeParams().length ? `Each of an Items list shown with a template the page passes in.` : 'Needs a type parameter.', !typeParams().length)}</div>`;
-    const files = `<div class="f grp" data-field="Files">${lab('Its files')}
+      ${boolRow('ChildContent', 'Content between its tags', `The component gets a ChildContent parameter: <${tag}>…</${tag}>`)}
+      ${boolRow('TypeParam', 'A type parameter', 'A type parameter, such as TItem, lets the component work with any type.')}
+      ${boolRow('ItemTemplate', 'An item template', typeParams().length ? `The page passes in a template that shows each item in an Items list.` : 'This needs a type parameter.', !typeParams().length)}</div>`;
+    const files = `<div class="f grp" data-field="Files">${lab('The component’s files')}
       ${boolRow('CodeBehind', 'C# in a code-behind file', `${tag}.razor.cs`)}
-      ${boolRow('Css', 'Its own CSS file', `${tag}.razor.css, scoped to this component`)}</div>`;
+      ${boolRow('Css', 'A CSS file of its own', `${tag}.razor.css, scoped to this component`)}</div>`;
     let h = `<div class="f" data-field="Name">${lab('Name')}${textField('Name', E(i).Name ?? '', 'Name')}${under('Name', `Used as its tag: <${tag} />`)}</div>`;
     if (!narrow) { h += folder; }
     h += paramsHtml() + takes;
@@ -207,7 +207,7 @@
       <vscode-icon name="close" action-icon data-pdel="${i}" label="Remove ${esc(p.name || 'parameter')}" title="Remove"></vscode-icon></div>`).join('');
     const head = list.length ? `<div class="prow phead dim"><span>Name</span><span>Type</span><span></span></div>` : '';
     return `<div class="f" data-field="Parameters">${lab('Parameters')}${head}${rows}
-      <div>${btn('addParam', 'Add a Parameter', true)}</div>${under('Parameters', list.length ? '' : 'Values a page passes in, like Title or Count.')}</div>`;
+      <div>${btn('addParam', 'Add a Parameter', true)}</div>${under('Parameters', list.length ? '' : 'Parameters are values a page passes in, like Title or Count.')}</div>`;
   }
 
   /** The type list in groups: the app's models, then the usual types, then TItem's, or anything typed. */
@@ -414,8 +414,8 @@
     const g = [];
     const one = String(cdef('Singular') || C().Model || 'record');
     if (modeOf() === 'Pages') {
-      g.push({ html: `<b>Pages is in IzzyBlazor Pro.</b> A list with filters, a page for each ${esc(one)} and a form page, for models with many fields. Your settings stay as they are; Data Grid makes one page from them now.`,
-        acts: btn('getPro', 'Get Pro…') + btn('useGrid', 'Use Data Grid', true), bar: 'Pages needs Pro. Data Grid would make one page from these settings.' });
+      g.push({ html: `<b>CRUD Pages is in IzzyBlazor Pro.</b> A list with filters, a page for each ${esc(one)} and a form page, for models with many fields. Your settings stay as they are; Data Grid makes one page from them now.`,
+        acts: btn('getPro', 'Get Pro…') + btn('useGrid', 'Use Data Grid', true), bar: 'CRUD Pages needs Pro. CRUD Data Grid would make one page from these settings.' });
     }
     if (several()) {
       g.push({ html: '<b>Several models at once is in IzzyBlazor Pro.</b> Your settings stay as they are; one model at a time is free.',
@@ -439,13 +439,13 @@
     if (!models().length) { return noModelsHtml(); }
     if (!signedIn()) { return `<div class="dimmed">${modelsHtml()}</div>`; }
     const m = modelOf();
-    let h = sec(1, 'Model', several() ? 'Tick the models; each one’s fields, address and words are set on its tab.' : 'Which records the pages are for, and the fields they show.') + modelsHtml();
+    let h = sec(1, 'Model', several() ? 'Tick the models; each one’s fields, address and words are set on its tab.' : 'Pick the records the pages are for and the fields they show.') + modelsHtml();
     if (!m && !several()) { return h; }
     h += several() ? tabsHtml() : '';
     const tm = tabModel();
     if (tm) { h += fieldsHtml(tm); }
     if (several() && tm) { h += readOnlyWords(tm); }
-    h += `<div class="divider"></div>` + sec(2, 'Pages', 'What gets made, and who may use it.') + pagesHtml();
+    h += `<div class="divider"></div>` + sec(2, 'Pages', 'Choose what gets made and who may use it.') + pagesHtml();
     h += `<div class="divider"></div>` + sec(3, 'Details', 'Each has a good default.') + detailsHtml();
     return h;
   }
@@ -454,7 +454,7 @@
     const t = view.tables;
     const says = t && t.count ? `${esc(t.provider)} has ${plural(t.count, 'table', 'tables')}: make models from them in Configure › Database › Tables, or write a class.` : 'Make models from the database’s tables in Configure › Database › Tables, or write a class.';
     return card(`<b>Your app has no model classes yet.</b> CRUD lists a class’s records. ${says}`, `<vscode-button id="toTables">Make Models from Tables…${pro() ? ` ${pro()}` : ''}</vscode-button>${btn('toDb', 'Open Configure › Database', true)}`)
-      + `<div class="f" data-field="Model">${lab('Model')}<div class="mbox empty dim">No model classes in the app.</div></div>`;
+      + `<div class="f" data-field="Model">${lab('Model')}<div class="mbox empty dim">The app has no model classes.</div></div>`;
   }
 
   function modelsHtml() {
@@ -470,8 +470,8 @@
       const facts = `${plural(cs.length, 'field', 'fields')}${links.length ? ` · links ${links.slice(0, 3).join(', ')}${links.length > 3 ? '…' : ''}` : ''}`;
       const only = usable && m.modes.length === 1;
       const chips = !usable ? '' : only ? `<span class="chip">${m.modes[0] === 'Pages' ? 'Pages only' : 'Grid only'}</span>${m.modes[0] === 'Pages' ? pro() : ''}` : m.modes.map((x) => `<span class="chip">${x}</span>`).join('');
-      const note = !m.note ? '' : usable ? `<div class="mnote">${only ? `Can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only: ` : ''}${esc(noteText(m.note))}</div>`
-        : `<div class="mnote">Can’t be used: ${esc(noteText(m.note))} <button class="link" data-openmodel="${esc(m.path)}" data-line="${m.line}">Open ${esc(base(m.path))}</button></div>`;
+      const note = !m.note ? '' : usable ? `<div class="mnote">${only ? `This model can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only: ` : ''}${esc(noteText(m.note))}</div>`
+        : `<div class="mnote">This model can’t be used: ${esc(noteText(m.note))} <button class="link" data-openmodel="${esc(m.path)}" data-line="${m.line}">Open ${esc(base(m.path))}</button></div>`;
       const mark = !usable ? icon('circle-slash', 'mx') : `<span class="${sev ? 'mbx' : 'mrd'} ${on ? 'on' : ''}">${sev && on ? icon('check') : ''}</span>`;
       return `<div class="mrow ${on ? 'on' : ''} ${usable ? '' : 'off'}" role="${sev ? 'checkbox' : 'radio'}" aria-checked="${on}" aria-disabled="${!usable}" tabindex="${usable ? 0 : -1}" data-model="${esc(m.name)}">
         ${mark}<div class="mtext"><div><b>${esc(m.name)}</b> <span class="mf">${esc(facts)}</span></div>${note}</div><div class="mchips">${chips}</div></div>`;
@@ -482,7 +482,7 @@
       <div class="mtop"><vscode-textfield id="mfilter" value="${esc(filterText)}" placeholder="Filter the ${all.length} models" aria-label="Filter the models"></vscode-textfield>
         <vscode-checkbox id="several" label="Several at once" ${sev ? 'checked' : ''}></vscode-checkbox>${pro()}</div>
       <div class="mbox" role="${sev ? 'group' : 'radiogroup'}" aria-label="Model">${rows || `<div class="mnone dim">No model is called “${esc(filterText)}”.</div>`}${foot}</div>
-      ${under('Model', 'Every model class in the app, with the modes it can use; one that can’t be used says why. Picking one shows its fields just below, and nothing else changes, so it’s safe to look.')}</div>`;
+      ${under('Model', 'Every model class in the app. One that can’t be used says why. Picking one only shows its fields below.')}</div>`;
   }
 
   function tabsHtml() {
@@ -505,15 +505,15 @@
       const type = r ? `→ ${r.target}` : c.type || c.kind;
       const choicesD = r?.displayChoices || [];
       const note = r ? (can && choicesD.length ? `<span class="shownby"><span class="dim">display</span>${select('', `${c.name}: display`, choicesD.map((x) => [x, x]), displayOf(m, c), `data-display="${esc(r.target)}"`)}</span>` : displayOf(m, c) ? `display ${esc(displayOf(m, c))}` : '')
-        : c.readOnly ? `Set by the app: not in the ${pages ? 'form' : 'dialog'}` : c.kind === 'longtext' ? 'Long text' : '';
+        : c.readOnly ? `The app sets this, so it isn’t in the ${pages ? 'form' : 'dialog'}` : c.kind === 'longtext' ? 'Long text' : '';
       const box = can ? `<vscode-checkbox data-col="${esc(n)}" aria-label="Show ${esc(n)}" ${on.includes(n) ? 'checked' : ''} ${locked ? `disabled title="The ${pages ? 'form' : 'dialog'} needs it while people add or edit."` : ''}></vscode-checkbox>`
         : `<span class="cbx on fixed" aria-hidden="true">${icon('check')}</span>`;
       return `<div class="frow ${can ? 'drag' : ''}" data-row="${esc(n)}" ${can ? 'draggable="true"' : ''}>${box}<span>${esc(n)}</span><span class="mono dim">${esc(type)}</span><span class="note">${note}</span>${can ? icon('gripper', 'grip') : '<span></span>'}</div>`;
     });
     const cut = narrow && !showAllFields && rows.length > 6;
-    const keyRow = key ? `<div class="frow">${icon('key', 'dim')}<span>${esc(key.name)}</span><span class="mono dim">${esc(key.type || '')}</span><span class="note">The key: not a column</span><span></span></div>` : '';
+    const keyRow = key ? `<div class="frow">${icon('key', 'dim')}<span>${esc(key.name)}</span><span class="mono dim">${esc(key.type || '')}</span><span class="note">The key isn’t a column</span><span></span></div>` : '';
     const note = can ? `Ticked fields are the ${pages ? 'list’s' : 'grid’s'} columns, in this order: untick or drag to change.`
-      : `${plural(colsOf(m).length, 'column', 'columns')}, every field but the key. Picking, ordering and what a link displays are Pro.`;
+      : `The ${pages ? 'list' : 'grid'} shows ${plural(colsOf(m).length, 'column', 'columns')}: every field but the key. Picking, ordering and what a link displays are Pro.`;
     return `<div class="f" data-field="Fields">${lab(`${m}’s fields`)}
       <div class="ftable"><div class="frow fhead dim"><span></span><span>Field</span><span>Type</span><span></span><span></span></div>${keyRow}${(cut ? rows.slice(0, 6) : rows).join('')}
       ${cut ? `<div class="frow"><span></span><button class="link" id="allFields">${rows.length - 6} more fields</button></div>` : ''}</div>
@@ -525,16 +525,16 @@
     const r = plainAddress(String(cdefOf(m, 'Route') || ''));
     const pl = String(cdefOf(m, 'Plural') || m), one = String(cdefOf(m, 'Singular') || m);
     return `<div class="f" data-field="Address">${lab('Address')}<vscode-textfield class="mono" value="${esc(r)}" readonly aria-label="Address"></vscode-textfield>
-        <p class="help">Then ${esc(r)}/{id} and ${esc(r)}/new for Pages.</p></div>
+        <p class="help">CRUD Pages also uses ${esc(r)}/{id} and ${esc(r)}/new.</p></div>
       <div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><vscode-textfield value="${esc(pl)}" readonly aria-label="Plural"></vscode-textfield><vscode-textfield value="${esc(one)}" readonly aria-label="Singular"></vscode-textfield></div>
-        <p class="help">Plural and singular: “Add a ${esc(one)}”, “3 ${esc(pl)}”.</p></div>`;
+        <p class="help">The pages use these words, as in “Add a ${esc(one)}” and “3 ${esc(pl)}”.</p></div>`;
   }
 
   /** What the item makes, for the picked model: "One page: the grid lists Deals and adds, edits and deletes in a dialog." */
   function crudSummary() {
     const pl = String(several() ? 'records' : C().Plural || cdef('Plural') || tabModel() || 'records');
     const one = String(several() ? 'record' : C().Singular || cdef('Singular') || tabModel() || 'record');
-    return modeOf() === 'Pages' ? `A list with filters, a page for each ${one}, and a form page.` : `One page: the grid lists ${pl} and adds, edits and deletes in a dialog.`;
+    return modeOf() === 'Pages' ? `You get a list with filters, a page for each ${one} and a form page.` : `You get one page: the grid lists ${pl} and adds, edits and deletes in a dialog.`;
   }
 
   function pagesHtml() {
@@ -549,10 +549,10 @@
         <p class="help">A page links to the others; one not made yet gets a TODO comment and can be added later from here.</p></div>`;
     }
     h += `<div class="f" data-field="Actions">${lab('What people can do')}<div class="cchips">${ACTIONS.map((a) => `<vscode-checkbox data-act="${a}" label="${a}" ${actions().includes(a) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div>
-      ${under('Actions', 'View alone makes a list to read.')}</div>`;
+      ${under('Actions', 'View alone makes a read-only list.')}</div>`;
     if (!several()) {
       const r = crudRoute();
-      h += `<div class="f" data-field="Route">${lab('Address')}${textField('Route', C().Route ?? plainAddress(String(cdef('Route') || '')), 'Address', '', 'class="mono"')}${under('Route', `Then ${r}/{id} and ${r}/new for Pages.`)}</div>`;
+      h += `<div class="f" data-field="Route">${lab('Address')}${textField('Route', C().Route ?? plainAddress(String(cdef('Route') || '')), 'Address', '', 'class="mono"')}${under('Route', `CRUD Pages also uses ${r}/{id} and ${r}/new.`)}</div>`;
     }
     if (view.app?.signIn) { h += accessHtml(); }
     return h;
@@ -564,7 +564,7 @@
     const perA = !!C().PerAction;
     const seg = `<div class="seg" role="radiogroup" aria-label="Who may open them"><button role="radio" data-peraction="0" aria-pressed="${!perA}">One policy</button><button role="radio" data-peraction="1" aria-pressed="${perA}">One per action</button></div>`;
     if (!perA) { return `<div class="f" data-field="Access">${lab('Who may open them')}<div class="segsel">${seg}${select('Access', 'Who may open them', policyOpts('The app’s default'), C().Access ?? '')}</div></div>`; }
-    const rows = [['View', 'ViewPolicy', 'The app’s default'], ['Add', 'AddPolicy', 'As for Edit'], ['Edit', 'EditPolicy', 'Anyone who may open them'], ['Delete', 'DeletePolicy', 'As for Edit']]
+    const rows = [['View', 'ViewPolicy', 'The app’s default'], ['Add', 'AddPolicy', 'Same as Edit'], ['Edit', 'EditPolicy', 'Anyone who may open them'], ['Delete', 'DeletePolicy', 'Same as Edit']]
       .map(([t, n, none]) => `<div class="arow"><span>${t}</span>${select(n, `${t}: who may`, policyOpts(none), C()[n] ?? '')}</div>`).join('');
     return `<div class="f" data-field="Access">${lab('Who may open them')}${seg}<div class="arows">${rows}</div></div>`;
   }
@@ -585,7 +585,7 @@
     const db = view.app?.db || {};
     const ctxNow = String(cval('Context') || ctx[0] || db.context || '');
     const connNow = String(C().Connection || db.connection || '');
-    const storeNote = store === 'Ef' ? [ctxNow, connNow ? `${connNow}${db.provider ? ` (${db.provider})` : ''}` : ''].filter(Boolean).join(' · ') : store === 'Memory' ? 'Kept in memory until the app stops.' : '';
+    const storeNote = store === 'Ef' ? [ctxNow, connNow ? `${connNow}${db.provider ? ` (${db.provider})` : ''}` : ''].filter(Boolean).join(' · ') : store === 'Memory' ? 'The data is kept in memory and lost when the app stops.' : '';
     const chipList = (n, list) => list.map((x) => `<span class="chip">${esc(x)}${can ? `<vscode-icon name="close" action-icon size="12" data-unpick="${n}" data-v="${esc(x)}" label="Remove ${esc(x)}"></vscode-icon>` : ''}</span>`).join('');
     const adder = (n, list) => {
       if (!can || !tm) { return ''; }
@@ -613,7 +613,7 @@
     const inner = [
       `<div class="f" data-field="Store">${lab('Where the data lives')}${select('Store', 'Where the data lives', stores, store)}${storeNote ? `<p class="help">${esc(storeNote)}</p>` : ''}</div>`,
       several() ? '' : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight">${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</div>
-        <p class="help">Plural and singular: “Add a ${esc(one)}”, “3 ${esc(pl)}”.</p></div>`,
+        <p class="help">The pages use these words, as in “Add a ${esc(one)}” and “3 ${esc(pl)}”.</p></div>`,
       `<div class="f" data-field="Nav">${lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}${textField('Icon', C().Icon ?? '', 'Icon', String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1]?.replace(/^Lucide\./, '') || ''), 'class="icon"')}</div></div>`,
       searchHtml, filtersHtml,
       `<div class="grid2"><div class="f" data-field="FolderPath">${lab('Folder')}${folderField('FolderPath', folderPath(), '')}</div>
@@ -626,7 +626,7 @@
   /** "One page at /deals where people who have ViewRecords list, add, edit and delete Deals." */
   function crudIntent() {
     const v = crudValues();
-    if (v.Models) { return `Pages for ${andList(v.Models)}, ${v.Mode === 'Grid' ? 'a grid each' : 'a list, a page for each record and a form each'}.`; }
+    if (v.Models) { return `This makes CRUD for ${andList(v.Models)}: ${v.Mode === 'Grid' ? 'a grid for each' : 'a list, a page per record and a form for each'}.`; }
     const m = modelOf();
     const pl = String(v.Plural || cdef('Plural') || m?.name || '');
     const one = String(v.Singular || cdef('Singular') || m?.name || '');
@@ -634,10 +634,10 @@
     const verbs = ['list', ...actions().filter((a) => a !== 'View').map((a) => a.toLowerCase())];
     const who = v.Access === 'Everyone' ? 'anyone' : v.Access === 'Authenticated' ? 'people signed in' : v.Access ? `people who have ${v.Access}` : 'people';
     if (v.Mode === 'Grid') { return `One page at ${r} where ${who} ${andList(verbs)} ${pl}.`; }
-    if (v.Part === 'List') { return `The list of ${pl} at ${r}. A ${one}’s page and the form aren’t made: their links are TODO comments.`; }
-    if (v.Part === 'Details') { return `A page for each ${one}, at ${r}/{id}.`; }
-    if (v.Part === 'Form') { return `The form for a ${one}, at ${r}/new and ${r}/{id}/edit.`; }
-    return `A list of ${pl} at ${r}, a page for each ${one} and a form page, where ${who} ${andList(verbs)} them.`;
+    if (v.Part === 'List') { return `This makes the list of ${pl} at ${r}. A ${one}’s page and the form aren’t made: their links are TODO comments.`; }
+    if (v.Part === 'Details') { return `This makes a page for each ${one}, at ${r}/{id}.`; }
+    if (v.Part === 'Form') { return `This makes the form for a ${one}, at ${r}/new and ${r}/{id}/edit.`; }
+    return `This makes a list of ${pl} at ${r}, a page for each ${one} and a form page, where ${who} ${andList(verbs)} them.`;
   }
 
   /** What the pages show, for the review: the columns, the search and the filters, as izzy will make them. */
@@ -744,8 +744,8 @@
   const FIXED = { users: '/admin/users', roles: '/admin/roles', 'audit-log': '/admin/audit', 'access-denied': '/Account/AccessDenied' };
   /** The policy each admin page asks for (izzy's help; hand-off 53 asks for it as data). */
   const POLICY = { users: 'ManageUsers', 'audit-log': 'ViewAudit' };
-  const ADMIN_NOTE = 'Gets the Admin role at sign-in, once their email is confirmed.';
-  const EMAIL_NOTE = 'For questions, shown on the page.';
+  const ADMIN_NOTE = 'This person gets the Admin role at sign-in, once their email is confirmed.';
+  const EMAIL_NOTE = 'The page shows this address for questions.';
   const tplRoute = (t) => FIXED[t.id] || plainAddress(String(TV(t.id).Route ?? '').trim() || String(t.settings.Route?.default ?? t.id));
   /** Users' mode as izzy's enum has it: what's picked, else the one the app has, else izzy's default. */
   const usersMode = (t) => String(TV(t.id).Mode ?? (hasTpl(t)?.mode ? cap(String(hasTpl(t).mode).toLowerCase()) : t.settings.Mode?.default ?? 'Grid'));
@@ -761,10 +761,10 @@
   function needs(t) {
     const a = view.app || {};
     if (['users', 'roles', 'access-denied'].includes(t.id) && !a.individual) {
-      return { text: `${t.name} needs individual accounts. ${a.signIn ? 'This app signs in another way, so it has no accounts of its own.' : 'This app has no sign-in yet.'}`, short: 'Needs individual accounts.', tab: 'auth', button: 'Open Configure › Sign-in' };
+      return { text: `${t.name} needs individual accounts. ${a.signIn ? 'This app signs in another way, so it has no accounts of its own.' : 'This app has no sign-in yet.'}`, short: 'This page needs individual accounts.', tab: 'auth', button: 'Open Configure › Sign-in' };
     }
-    if (t.id === 'audit-log' && !a.signIn) { return { text: `${t.name} needs sign-in, so each entry says who.`, short: 'Needs sign-in.', tab: 'auth', button: 'Open Configure › Sign-in' }; }
-    if (t.id === 'audit-log' && !a.db?.provider) { return { text: `${t.name} needs an Entity Framework database for its table.`, short: 'Needs a database.', tab: 'database', button: 'Set Up a Database…' }; }
+    if (t.id === 'audit-log' && !a.signIn) { return { text: `${t.name} needs sign-in, so each entry says who.`, short: 'This page needs sign-in.', tab: 'auth', button: 'Open Configure › Sign-in' }; }
+    if (t.id === 'audit-log' && !a.db?.provider) { return { text: `${t.name} needs an Entity Framework database for its table.`, short: 'This page needs a database.', tab: 'database', button: 'Set Up a Database…' }; }
     return null;
   }
   /** Whether the app has it: { has, file, mode } or { starter, file } or { count } (Legal, which can be added again). */
@@ -779,8 +779,8 @@
   }
   /** The line under the summary: what it needs and what's special about it. */
   function needLine(t) {
-    const req = { users: 'Needs individual accounts.', roles: 'Needs individual accounts.', 'access-denied': 'Needs individual accounts.', 'audit-log': 'Needs sign-in and an Entity Framework database.' }[t.id] || '';
-    const more = { 'access-denied': hasTpl(t)?.starter ? 'Replaces the starter’s page.' : '', legal: 'Can be added more than once.', maintenance: 'It’s added switched off, so your app runs as usual. During planned work, set Maintenance:Enabled to true in appsettings.json and every visitor sees this page.' }[t.id] || '';
+    const req = { users: 'This page needs individual accounts.', roles: 'This page needs individual accounts.', 'access-denied': 'This page needs individual accounts.', 'audit-log': 'This page needs sign-in and an Entity Framework database.' }[t.id] || '';
+    const more = { 'access-denied': hasTpl(t)?.starter ? 'The page replaces the starter’s own Access denied page.' : '', legal: 'You can add more than one legal page, such as a privacy policy and terms of use.', maintenance: 'The page is added switched off, so your app runs as usual. During planned work, set Maintenance:Enabled to true in appsettings.json and every visitor sees this page.' }[t.id] || '';
     return [req, more].filter(Boolean).join(' ');
   }
   const tplPro = (t) => t.tier === 'pro';
@@ -797,17 +797,17 @@
     if (gate === 'account') {
       h += card('<b>Page templates need a free IzzyBlazor account.</b> Sign in once, in the browser. Nothing is added before that.', btn('signIn', 'Sign In…') + btn('signUp', 'Create a Free Account…', true));
     } else if (gate === 'pro') {
-      h += card(`<b>${esc(t.name)} is in IzzyBlazor Pro.</b> Look around: the picture, the screens and the docs are all here. Nothing runs without Pro.`, btn('getPro', 'Get Pro…'));
+      h += card(`<b>${esc(t.name)} is in IzzyBlazor Pro.</b> You can look at the picture, the screens and the docs here. Adding it needs Pro.`, btn('getPro', 'Get Pro…'));
     } else if (no) {
       h += card(`<b>Not for this app.</b> ${esc(no)}`, '', 'circle-slash', 'plain');
     } else if (need) {
       h += card(`<b>${esc(need.text)}</b>`, `<vscode-button secondary data-configure="${need.tab}">${esc(need.button)}</vscode-button>`, 'info', 'plain');
     }
     if (ADMIN.includes(t.id)) { h += orderHtml(t); }
-    const status = has?.has ? `${icon('pass', 'okc')} In the app${has.mode ? ` · ${esc(cap(String(has.mode).toLowerCase()))}` : ''}` : has?.starter ? 'The starter’s' : has?.count ? `${icon('pass', 'okc')} ${has.count} in the app` : '';
+    const status = has?.has ? `${icon('pass', 'okc')} In the app${has.mode ? ` · ${esc(cap(String(has.mode).toLowerCase()))}` : ''}` : has?.starter ? 'From the starter' : has?.count ? `${icon('pass', 'okc')} ${has.count} in the app` : '';
     const open = has?.file && (has.has || has.starter) ? `<vscode-button secondary data-open="${esc(has.file)}">Open</vscode-button>` : '';
     h += `<div class="thd"><h2 class="title">${esc(t.name)}</h2>${tierChip(t.tier)}${t.docs ? `<button class="link" data-docs="${esc(t.docs)}">Docs ↗</button>` : ''}<span class="sp"></span>${status ? `<span class="tst">${status}</span>` : ''}${open}</div>
-      <p class="sub dim">${esc(t.summary)} At <span class="mono">${esc(tplRoute(t))}</span>.</p>${needLine(t) ? `<p class="help">${esc(needLine(t))}</p>` : ''}`;
+      <p class="sub dim">${esc(t.summary)} The page is at <span class="mono">${esc(tplRoute(t))}</span>.</p>${needLine(t) ? `<p class="help">${esc(needLine(t))}</p>` : ''}`;
     h += shotHtml(t);
     const off = !!(gate || no || need);
     h += `<div class="form ${off ? 'dimmed' : ''}" data-form>${off && !gate ? '' : tplForm(t)}</div>`;
@@ -838,7 +838,7 @@
       ['users', 'Users and roles', ...st('users')],
       ['roles', 'Roles and permissions', ...st('roles')],
     ];
-    return `<section class="order" aria-label="Admin pages order"><div><b>Admin pages: add them in this order</b><div class="tnote">Users logs what admins do and emails invites only if the audit log and email are there when it’s made.</div></div>
+    return `<section class="order" aria-label="Admin pages order"><div><b>Admin pages: add them in this order</b><div class="tnote">Users logs what admins do, and emails invites, only if the audit log and email are set up before it’s added.</div></div>
       <ol>${rows.map(([id, n, s, done, extra], k) => `<li class="${done ? 'ok' : ''} ${id === cur.id ? 'cur' : ''}" ${id === cur.id ? 'aria-current="step"' : ''}><span class="onum">${done ? icon('check') : k + 1}</span><span class="otext"><b>${esc(n)}</b><span class="tnote">${esc(s)}</span>${extra || ''}</span></li>`).join('')}</ol></section>`;
   }
 
@@ -851,26 +851,26 @@
     if (t.id === 'users') {
       const a = tplBy('audit-log'), auditOk = !a || !!notFor(a) || !!hasTpl(a)?.has;
       if (!auditOk || !view.app?.email) {
-        h += card(`<b>${auditOk ? 'Set up email first.' : `Add the audit log${view.app?.email ? '' : ' and set up email'} first.`}</b> Users pages log what admins do, and email invites, only if the app has those when they’re made. Added later, they won’t.`,
+        h += card(`<b>${auditOk ? 'Set up email first.' : `Add the audit log${view.app?.email ? '' : ' and set up email'} first.`}</b> The Users pages log what admins do and email invites only if the app has the audit log and email when they’re added. Setting those up later doesn’t change the pages.`,
           `${auditOk ? '' : '<vscode-button data-goitem="tpl:audit-log">Go to Audit Log</vscode-button>'}${view.app?.email ? '' : `<vscode-button ${auditOk ? '' : 'secondary'} data-configure="email">Set Up Email…</vscode-button>`}`, 'warning', 'warn');
       }
       const s = t.settings.Mode || {};
       const mode = usersMode(t);
       const fixed = !!has?.mode;
       h += `<div class="f" data-field="Mode">${lab('Mode')}<div class="seg" role="radiogroup" aria-label="Mode">${(s.enum || ['Grid', 'Pages']).map((x) => `<button role="radio" data-tmode="${esc(x)}" aria-pressed="${mode === x}">${esc(x)}</button>`).join('')}</div>
-        ${fixed && String(has.mode).toLowerCase() !== mode.toLowerCase() ? card(`<b>Users is already added, as ${esc(cap(String(has.mode).toLowerCase()))}.</b> A run again keeps it. To use ${esc(mode)}, delete the Users pages first, then add them again.`, has.file ? `<vscode-button secondary data-open="${esc(has.file)}">Show the Users Pages</vscode-button>` : '', 'error', 'err')
-          : `<p class="help">${mode === 'Pages' ? 'A list, a page per person, an invite page.' : 'One page, dialogs to invite and edit.'} Chosen once: changing it later means deleting the Users pages first.</p>`}</div>`;
+        ${fixed && String(has.mode).toLowerCase() !== mode.toLowerCase() ? card(`<b>Users is already added, as ${esc(cap(String(has.mode).toLowerCase()))}.</b> Adding them again keeps that mode. To use ${esc(mode)}, delete the Users pages first, then add them again.`, has.file ? `<vscode-button secondary data-open="${esc(has.file)}">Show the Users Pages</vscode-button>` : '', 'error', 'err')
+          : `<p class="help">${mode === 'Pages' ? 'Pages makes a list, a page per person and an invite page.' : 'Grid makes one page, with dialogs to invite and edit.'} You choose this once: changing it later means deleting the Users pages first.</p>`}</div>`;
       const admins = v.Admins?.length ? v.Admins : [''];
       h += `<div class="f" data-field="Admins">${lab('First Admin', ' <span class="dim">optional</span>')}<div class="admins">${admins.map((x, k) => `<div class="arow2"><vscode-textfield data-tadmin="${k}" value="${esc(x)}" placeholder="name@example.com" aria-label="First Admin’s email" ${bad.Admins && k === bad.Admins.at ? 'invalid' : ''}></vscode-textfield>${k ? `<vscode-icon name="close" action-icon data-tadmindel="${k}" label="Remove" title="Remove"></vscode-icon>` : ''}</div>`).join('')}
-</div>${under('Admins', ADMIN_NOTE)}<div class="another">${btn('tadminAdd', 'Another', true)}</div></div>`;
+</div>${under('Admins', ADMIN_NOTE)}<div class="another">${btn('tadminAdd', 'Add Another', true)}</div></div>`;
     }
     if (POLICY[t.id] || t.id === 'roles') {
       h += `<div class="f">${lab('Who may open it')}<div>${POLICY[t.id] ? `<span class="mono">${esc(POLICY[t.id])}</span>` : 'Admins'}</div><p class="help">${POLICY[t.id] ? `The Admin role has ${esc(POLICY[t.id])}.` : 'The Admin role has every permission.'}</p></div>`;
     }
     if (t.id === 'audit-log') {
       const ctx = view.app?.db?.context;
-      h += `<div class="f">${lab('What it logs')}<div>Every sign-in, and every change to a model marked <span class="mono">[Audited]</span>: izzy marks the models CRUD pages were made for. Mark any other model to log it.</div></div>
-        <div class="f">${lab('Its table')}<div>Goes in ${ctx ? `<span class="mono">${esc(ctx)}</span>, the accounts’ context` : 'the accounts’ context'}. It needs a migration after: the result gives the command.</div></div>`;
+      h += `<div class="f">${lab('What it logs')}<div>The log records every sign-in and every change to a model marked <span class="mono">[Audited]</span>: izzy marks the models CRUD pages were made for. Mark any other model to log it.</div></div>
+        <div class="f">${lab('The audit log’s table')}<div>The table goes in ${ctx ? `<span class="mono">${esc(ctx)}</span>, the accounts’ context` : 'the accounts’ context'}. It needs a migration once the page is added; the command is shown then.</div></div>`;
     }
     if (t.id === 'roles' && t.considerations[0]) {
       h += card(`<b>Access works differently after this.</b> ${md(t.considerations[0])}`, '', 'warning', 'warn');
@@ -883,11 +883,11 @@
     for (const [n, s] of own) {
       const val = v[n] ?? '';
       const ph = String(s.default ?? '');
-      const note = n === 'Route' ? `At ${tplRoute(t)}.` : n === 'Email' ? EMAIL_NOTE : n === 'StatusPage' ? 'Kept in appsettings.json; the page links to it.' : '';
+      const note = n === 'Route' ? `The page will be at ${tplRoute(t)}.` : n === 'Email' ? EMAIL_NOTE : n === 'StatusPage' ? 'The address is kept in appsettings.json, and the page links to it.' : '';
       h += `<div class="f" data-field="${esc(n)}">${lab(s.title || n, n === 'StatusPage' ? ' <span class="dim">optional</span>' : '')}${s.type === 'boolean' ? check('', s.title || n, isOn(v[n] ?? s.default), `data-tset="${esc(n)}"`)
         : `<vscode-textfield data-tset="${esc(n)}" value="${esc(val)}" placeholder="${esc(ph)}" aria-label="${esc(s.title || n)}" ${n === 'Route' || n === 'Name' ? 'class="mono"' : ''} ${bad[n] ? 'invalid' : ''}></vscode-textfield>`}${under(n, note)}</div>`;
     }
-    if (!h && !own.length) { h += '<p class="dim">No settings to choose.</p>'; }
+    if (!h && !own.length) { h += '<p class="dim">This page has no settings to choose.</p>'; }
     if (t.id === 'legal' && t.considerations[0]) { h += card(md(t.considerations[0]), '', 'warning', 'warn'); }
     // How it's switched on is said once, under the summary: a box here read as something in the way (Israel).
     if (t.id === 'maintenance' && t.considerations[1]) { h += card(md(t.considerations[1]), '', 'info', 'plain'); }
@@ -917,7 +917,7 @@
     if (!t) { return p; }
     const v = TV(t.id);
     const nm = String(v.Name ?? '').trim();
-    if (nm && !PASCAL.test(nm)) { p.Name = { text: 'A C# name: letters and digits, starting with a capital letter.', fix: PASCAL.test(pascal(nm)) ? pascal(nm) : '' }; }
+    if (nm && !PASCAL.test(nm)) { p.Name = { text: 'A C# name has only letters and digits and starts with a capital letter.', fix: PASCAL.test(pascal(nm)) ? pascal(nm) : '' }; }
     if (t.settings.Route) {
       const typed = String(v.Route ?? '').trim();
       if (/\s/.test(typed)) { p.Route = { text: 'An address has no spaces.' }; }
@@ -1008,7 +1008,7 @@
   /** After typing: the lines under its fields, the address in the summary and the bar; the fields stay as they are. */
   function tplRefresh() {
     const p = problems(), t = openTpl();
-    const notes = { Route: t ? `At ${tplRoute(t)}.` : '', StatusPage: 'Kept in appsettings.json; the page links to it.', Admins: ADMIN_NOTE, Email: EMAIL_NOTE };
+    const notes = { Route: t ? `The page will be at ${tplRoute(t)}.` : '', StatusPage: 'The address is kept in appsettings.json, and the page links to it.', Admins: ADMIN_NOTE, Email: EMAIL_NOTE };
     for (const u of document.querySelectorAll('[data-form] [id^="under-"]')) {
       const n = u.id.slice(6), bad = p[n], note = notes[n] || '';
       u.className = `fl ${bad ? 'bad' : 'help'}`;
@@ -1029,10 +1029,10 @@
     let next = '', extra = '';
     if (t.id === 'audit-log') {
       const cmd = 'dotnet ef migrations add AuditLog';
-      extra = card(`<b>Needs a migration.</b> Its table isn’t in the database yet: <span class="mono">${esc(cmd)}</span>, then <span class="mono">dotnet ef database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Command</vscode-button>`, 'database', 'warn');
+      extra = card(`<b>The audit log needs a migration.</b> Its table isn’t in the database yet. Run <span class="mono">${esc(cmd)}</span>, then <span class="mono">dotnet ef database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Command</vscode-button>`, 'database', 'warn');
     }
-    if (t.id === 'legal') { extra = card('Replace the sample text. It’s a starting point, not advice.', '', 'warning', 'plain'); }
-    if (t.id === 'maintenance') { extra = card('It’s switched off, so your app runs as usual. During planned work, set <span class="mono">Maintenance:Enabled</span> to true in appsettings.json and every visitor sees this page.', '', 'info', 'plain'); }
+    if (t.id === 'legal') { extra = card('The sample text is a starting point, not legal advice. Replace it with your own.', '', 'warning', 'plain'); }
+    if (t.id === 'maintenance') { extra = card('The page is switched off, so your app runs as usual. During planned work, set <span class="mono">Maintenance:Enabled</span> to true in appsettings.json and every visitor sees this page.', '', 'info', 'plain'); }
     next = `${btn('previewIt', `${icon('preview')} Preview ${esc(route)}`)}${btn('siteMap', 'Show in Site Map', true)}`;
     if (t.id === 'audit-log' && !view.app?.email && tplBy('users') && !notFor(tplBy('users'))) { next += `<vscode-button secondary data-configure="email">Next: Set Up Email…</vscode-button>`; }
     if (t.id === 'legal') { next += `<vscode-button secondary data-tagain="1">Add Another Legal Page…</vscode-button>`; }
@@ -1055,7 +1055,7 @@
         render(); send(); break;
       }
       case 'command': commands[K(m.item)] = m.text; if (K(m.item) === K(item) && $('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } break;
-      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `A link in ${base(navFile())}.`; } } } break;
+      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
       case 'preparing': phase[K(m.item)] = 'preparing'; render(); break;
       case 'review': phase[K(m.item)] = { kind: 'review', ...m }; render(); break;
       case 'reviewEnd': if (phase[K(m.item)] === 'discarded') { edits[K(m.item)] = {}; } delete phase[K(m.item)]; render(); send(); break;
@@ -1134,8 +1134,8 @@
     if (p?.kind === 'applied') { return appliedHtml(p); }
     if (p?.kind === 'refused') { return refusedHtml(p); }
     const head = `<h2 class="title">${esc(it.title)}</h2><p class="sub dim">${esc(isCrud(item) && view.settings?.[item] ? crudSummary() : it.summary)}</p>${isCrud(item) && C().Switched ? `<p class="help switched">${icon('info', 'dim')} ${esc(C().Switched)}</p>` : ''}`;
-    const undone = p?.kind === 'undone' ? card(`Undid “Add ${esc(p.label)}”. ${p.created?.length ? `Removed ${esc(andList(p.created.map(base)))}.` : ''}`, btn('restore', 'Back to the Settings, as They Were', true), 'discard', 'plain') : '';
-    if (view.errors?.[item]) { return head + card(`<b>izzy couldn’t give the settings.</b> ${esc(view.errors[item])}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
+    const undone = p?.kind === 'undone' ? card(`“Add ${esc(p.label)}” was undone. ${p.created?.length ? `Undo removed ${esc(andList(p.created.map(base)))}.` : ''}`, btn('restore', 'Bring Back the Settings', true), 'discard', 'plain') : '';
+    if (view.errors?.[item]) { return head + card(`<b>izzy couldn’t load the settings.</b> ${esc(view.errors[item])}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
     if (!view.settings?.[item]) { return head + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div>`; }
     if (isCrud(item)) { return `${models().length ? gateHtml() : ''}${head}${undone}<div class="form" data-form>${crudHtml()}</div>`; }
     if (isTpl(item)) { return `${undone}<div class="tpl">${tplPage(openTpl())}</div>`; }
@@ -1146,7 +1146,7 @@
 
   function barHtml() {
     return `<div class="bar" id="bar"><div class="line">${icon('info', 'dim')}<span class="what" id="what"></span></div>
-      <div class="row">${btn('review', addButton(), false, ready() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+      <div class="row">${btn('review', addButton(), false, ready() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
   /** The bar's button names what's added; the "…" says the review comes before anything is written (Israel, Dec 5:
@@ -1165,12 +1165,12 @@
     const bad = Object.keys(problems());
     const s = summary[K(item)];
     let html;
-    if (isCrud(item) && !models().length) { html = 'Nothing to list yet.'; }
+    if (isCrud(item) && !models().length) { html = 'The app has no models to list yet.'; }
     else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); }
     else if (isTpl(item) && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add this page.'; }
     else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); }
     else if (bad.length) { html = bad.length === 1 && LABELS[bad[0]] ? `Fix the ${isCrud(item) && bad[0] === 'Route' ? 'address' : LABELS[bad[0]]} to see what will be created.` : `Fix the ${bad.length} settings marked to see what will be created.`; }
-    else if (!name() && !(isCrud(item) && picked().length)) { html = isCrud(item) ? 'Pick a model to see what will be created.' : `Give the ${item === 'page' ? 'page' : 'component'} a name to see what it will create.`; }
+    else if (!name() && !(isCrud(item) && picked().length)) { html = isCrud(item) ? 'Pick a model to see what will be created.' : `Give the ${item === 'page' ? 'page' : 'component'} a name to see what will be created.`; }
     else if (!s || s === 'asking' || s.key !== JSON.stringify(izzyValues(item))) { html = 'izzy is working it out…'; }
     else if (s.error) { html = `<span class="errt">${esc(s.error)}</span>`; }
     else { html = esc(makes(s)); }
@@ -1190,7 +1190,7 @@
   /** "Creates Components/Pages/Invoices.razor at /invoices and adds a link to NavMenu.razor." */
   function makes(s) {
     const created = s.created || [], changed = s.changed || [];
-    if (!created.length && !changed.length) { return 'Nothing to change.'; }
+    if (!created.length && !changed.length) { return 'izzy has nothing to change.'; }
     const v = izzyValues(item);
     const nav = item === 'page' ? !!v.Nav : isCrud(item) && v.Nav !== false;
     const navFiles = nav ? changed.filter((f) => /nav|layout/i.test(base(f))).slice(0, 1) : [];
@@ -1239,7 +1239,7 @@
     const files = r.files.map((f) => `<li><button class="file" data-diff="${esc(f.path)}" title="${f.kind === 'new' ? 'Show the new file' : 'Show the change'} beside this page">
       ${icon(f.kind === 'new' ? 'new-file' : 'edit')}<span class="p">${esc(f.path)}</span><span class="chip">${f.kind === 'new' ? 'New' : 'Changed'}</span>
       <span class="plus">${f.added ? `+${f.added}` : ''}</span>${f.removed ? `<span class="minus">−${f.removed}</span>` : ''}</button></li>`).join('');
-    const pkgs = (r.packages || []).map((p) => card(`Adds ${esc(p)}`, '', 'package', 'plain')).join('');
+    const pkgs = (r.packages || []).map((p) => card(`This adds the ${esc(p)} package.`, '', 'package', 'plain')).join('');
     const notes = [isCrud(item) ? crudShows() : '', ...(r.warnings || [])].filter(Boolean);
     const notesHtml = notes.length ? `<div class="card2 plain notes">${notes.map((w, k) => `<div class="nl">${icon(k === 0 && isCrud(item) ? 'info' : 'warning', 'ic')}<span>${esc(w)}</span></div>`).join('')}</div>` : '';
     const stale = r.stale ? card('Nothing was written. A file changed after the review, so izzy looked again. These are the changes now.', '', 'refresh', 'warn') : '';
@@ -1249,7 +1249,7 @@
       <p class="dim">Click a file to see it in the diff editor. Nothing is written until you apply.</p>
       ${pkgs}${notesHtml}
       <div class="buttons">${btn('apply', 'Apply')}${btn('back', 'Back to Settings', true)}${btn('discard', 'Discard', true)}</div>
-      <details class="izcmd" open><summary>izzy command</summary><div class="cmdline"><span class="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></details></section>`;
+      <details class="izcmd" open><summary>izzy command</summary><div class="cmdline"><span class="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></details></section>`;
   }
 
   /** "Created Components/Pages/Invoices.razor and added its link to NavMenu.razor." */
@@ -1277,11 +1277,11 @@
       next = btn('siteMap', 'Show in Site Map', true);
     } else if (v.Part) {
       const what = { List: `the ${p.plural} list at ${p.route}`, Details: `a ${p.one}’s page at ${p.route}/{id}`, Form: `the ${p.one} form at ${p.route}/new` }[v.Part];
-      head = `Made ${esc(what)}.`;
+      head = `Added ${esc(what)}.`;
       const names = { List: 'Add the List', Details: `Add a ${p.one}’s Page`, Form: 'Add the Form' };
       const rest = Object.keys(names).filter((x) => x !== v.Part);
       const missing = { List: `a ${p.one}’s page and to the form`, Details: 'the list and to the form', Form: `the list and to a ${p.one}’s page` }[v.Part];
-      extra = card(`<b>Two pages aren’t made yet.</b> The ${v.Part === 'List' ? 'list' : v.Part === 'Details' ? 'page' : 'form'} links to ${esc(missing)}; each link is a TODO comment until that page exists. Each button opens this item with Make set to that page and every other setting kept.`);
+      extra = card(`<b>Two pages aren’t made yet.</b> The ${v.Part === 'List' ? 'list' : v.Part === 'Details' ? 'page' : 'form'} links to ${esc(missing)}; each link is a TODO comment until that page exists. The buttons below set up the others, with every other setting kept.`);
       next = `${v.Part !== 'Form' ? btn('previewIt', `${icon('preview')} Preview ${esc(v.Part === 'List' ? p.route : `${p.route}/{id}`)}`) : ''}${rest.map((x) => `<vscode-button secondary data-nextpart="${x}">${esc(names[x])}</vscode-button>`).join('')}`;
     } else {
       head = `Added CRUD for ${esc(v.Model || '')} at ${esc(p.route)}.`;
@@ -1289,11 +1289,11 @@
     }
     return `${card(`<b>${head}</b> ${esc(didText(p))}`, btn('undo', `${icon('discard')} Undo`, true) + btn('build', 'Build the App', true), 'pass', 'ok')}${extra}
       ${next ? `<h3 class="next">Next</h3><div class="buttons">${next}</div>` : ''}
-      <p><button class="link" id="another">Add another…</button></p>`;
+      <p><button class="link" id="another">Add Another…</button></p>`;
   }
 
   function refusedHtml(p) {
-    return card(`<b>izzy didn’t add ${esc(label(item))}.</b> ${p.message ? `“${esc(p.message)}”` : 'It stopped before it finished. Nothing was written.'}`,
+    return card(`<b>izzy didn’t add ${esc(label(item))}.</b> ${p.message ? `“${esc(p.message)}”` : 'izzy stopped before it finished. Nothing was written.'}`,
       btn('back', 'Back to Settings', false) + btn('output', 'Show izzy’s Output', true), 'error', 'err');
   }
 
@@ -1320,8 +1320,8 @@
     if (isCrud(item)) { send(); return; }
     const p = problems();
     const notes = {
-      page: { Name: 'A C# name, like InvoiceList.', Route: 'Empty: izzy makes it from the name.' },
-      razor: { Name: `Used as its tag: <${name() && !p.Name ? name() : 'ContactCard'} />`, Parameters: (E('razor').Parameters || []).length ? '' : 'Values a page passes in, like Title or Count.' },
+      page: { Name: 'Use a C# name, like InvoiceList.', Route: 'Leave it empty and izzy makes it from the name.' },
+      razor: { Name: `Used as its tag: <${name() && !p.Name ? name() : 'ContactCard'} />`, Parameters: (E('razor').Parameters || []).length ? '' : 'Parameters are values a page passes in, like Title or Count.' },
     }[item] || {};
     for (const el of document.querySelectorAll('[data-field]')) {
       const n = el.dataset.field;
@@ -1340,7 +1340,7 @@
     if (item === 'razor') {
       const tag = name() && !p.Name ? name() : 'ContactCard';
       const set = (id, t) => { const x = $(id); if (x) { x.textContent = t; } };
-      set('note-ChildContent', `A ChildContent parameter: <${tag}>…</${tag}>`);
+      set('note-ChildContent', `The component gets a ChildContent parameter: <${tag}>…</${tag}>`);
       set('note-CodeBehind', `${tag}.razor.cs`);
       set('note-Css', `${tag}.razor.css, scoped to this component`);
     }

@@ -313,11 +313,11 @@
     Name: { label: 'Database' },
     Auth: { label: 'Sign-in', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
     User: {},
-    Password: { help: 'Kept in user secrets on this machine.' },
-    TrustServerCertificate: { help: 'For development only.', info: 'Accepts a certificate nothing vouches for, such as a local SQL Server’s own. Anyone between the app and the server could read the connection.' },
+    Password: { help: 'The password is kept in user secrets on this machine.' },
+    TrustServerCertificate: { help: 'Use this for development only.', info: 'This accepts a certificate nothing vouches for, such as a local SQL Server’s own. Anyone between the app and the server could read the connection.' },
     Encrypt: { unset: 'Yes (the default)', same: 'true', titles: ['Yes', 'Strict (the certificate always checked)', 'No'] },
     SslMode: { label: 'SSL mode', help: '', info: 'How the connection to PostgreSQL uses TLS. For production, check the certificate and host.', unset: 'Prefer (the default)', same: 'prefer', titles: ['Off', 'Allow', 'Prefer', 'Require', 'Check the certificate', 'Check the certificate and host (for production)'] },
-    ConnectionString: { label: 'Connection string', help: 'Its password is kept in user secrets on this machine.' },
+    ConnectionString: { label: 'Connection string', help: 'The connection string’s password is kept in user secrets on this machine.' },
   };
   /** The connection string field in place of the fields. */
   let useString = false;
@@ -438,7 +438,7 @@
     const list = open.length ? `<div class="sel"><h3 class="first">Tables you can make models of <span class="dim">${open.length}</span></h3>${picks}</div><ul class="tlist">${open.map((t) => tableRow(t, true)).join('')}</ul>` : '';
     // The ones that can't be pulled, under their reason: most are the app's own, which has their models.
     const why = new Map();
-    for (const t of locked) { const k = t.notPulled || 'It can’t be pulled.'; if (!why.has(k)) { why.set(k, []); } why.get(k).push(t); }
+    for (const t of locked) { const k = t.notPulled || 'This table can’t be made into a model.'; if (!why.has(k)) { why.set(k, []); } why.get(k).push(t); }
     const lockedHtml = locked.length ? `<details class="locked" id="locked" ${pull.locked ? 'open' : ''}><summary>${plural(locked.length, 'table or view', 'tables and views')} can’t be made into models</summary>
       ${[...why].map(([w, ts]) => `<p class="why">${icon('lock')}<span>${esc(w)}</span></p><ul class="tlist">${ts.map((t) => tableRow(t, false)).join('')}</ul>`).join('')}</details>` : '';
     const store = open.length && !pulled.length ? `<div class="f" data-field="store"><vscode-label id="storeLabel">Models for</vscode-label>
@@ -565,7 +565,7 @@
   }
   /** A row's state, short: "In use", "Not added", "Needs Individual accounts". */
   const wayState = (w) => (w.has ? (w.noSecret ? 'In use · no secret on this machine' : 'In use') : w.blocked ? w.blocked.split(/[,:.]/)[0] : 'Not added');
-  const AUTH = { ClientSecret: { help: 'Kept in user secrets on this machine.' } };
+  const AUTH = { ClientSecret: { help: 'The password is kept in user secrets on this machine.' } };
 
   function authHtml() {
     const a = view.auth;
@@ -713,8 +713,8 @@
   function policyForm(pv) {
     const d = newPolicy || {};
     const roles = (pv?.roles || []).map((r) => `<vscode-checkbox data-role="${esc(r)}" label="${esc(r)}" ${(d.Roles || []).includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
-    return `<h2 class="title">New Policy</h2><p class="sub">It goes in ${esc(pv?.file || 'Security/Policies.cs')}. Pages name it to let in only these people.</p>
-      <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">A capital letter, then letters and digits.</p><p class="bad" id="pNameBad" hidden></p></div>
+    return `<h2 class="title">New Policy</h2><p class="sub">The policy goes in ${esc(pv?.file || 'Security/Policies.cs')}. A page that names it lets in only the people below.</p>
+      <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">The name starts with a capital letter, then letters and digits.</p><p class="bad" id="pNameBad" hidden></p></div>
       <div class="f"><vscode-label>What it allows</vscode-label><vscode-textfield id="pDesc" placeholder="Editing invoices" value="${esc(d.Description || '')}"></vscode-textfield></div>
       <h3>Who gets in</h3>
       <div class="f"><vscode-label>Roles</vscode-label>${roles ? `<div class="checks">${roles}</div>` : ''}
