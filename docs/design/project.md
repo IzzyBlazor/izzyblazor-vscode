@@ -177,6 +177,8 @@ What the app is: name, short name, description, site icon (favicon sizes from on
 
 ## Add
 
+Superseded by `add.md` (Dec 4), which covers these and Admin Pages in full.
+
 ### New Page… and New Component…
 
 **Job:** a blank .razor page (with an address) or component (without one).
