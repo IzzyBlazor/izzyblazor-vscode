@@ -309,9 +309,13 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .cmp .fold > summary { cursor: pointer; font-weight: 600; }
 .cmp .fold > summary .dim { font-weight: 400; }
 .cmp .fold > vscode-textfield { display: block; width: 100%; max-width: 280px; margin-top: 6px; }
-.cmp .otbl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.6fr); gap: 4px 12px; padding: 6px 8px; margin-top: 6px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; align-items: baseline; }
-.cmp .otbl.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 2fr); }
-.cmp .otbl > span { overflow-wrap: anywhere; }
+.pane main.lib { max-width: 880px; }
+/* The name, type and default as wide as they are (up to a cap, past which they wrap), the description the rest:
+   izzy's real names and types (Accent.Primary, EventCallback<MouseEventArgs>) broke in fractions of the width. */
+.cmp .otbl { display: grid; grid-template-columns: fit-content(180px) fit-content(200px) fit-content(140px) minmax(240px, 1fr); gap: 4px 12px; padding: 6px 8px; margin-top: 6px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; align-items: baseline; }
+.cmp .otbl.three { grid-template-columns: fit-content(200px) fit-content(260px) minmax(180px, 1fr); }
+.cmp .otbl > span { overflow-wrap: break-word; }
+.cmp .otbl > .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cmp .otbl .odesc { font-size: 12px; color: var(--vscode-descriptionForeground); }
 .cmp .otbl .wide { grid-column: 1 / -1; }
 .cmp .otbl .req { color: var(--vscode-descriptionForeground); font-family: var(--vscode-font-family); font-size: 12px; }
