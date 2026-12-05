@@ -497,7 +497,7 @@
       const c = by[n], r = refOf(m, c), locked = need.includes(n);
       const type = r ? `→ ${r.target}` : c.type || c.kind;
       const choicesD = r?.displayChoices || [];
-      const note = r ? (can && choicesD.length ? `<span class="shownby"><span class="dim">shown by</span>${select('', `${c.name} shown by`, choicesD.map((x) => [x, x]), displayOf(m, c), `data-display="${esc(r.target)}"`)}</span>` : displayOf(m, c) ? `shown by ${esc(displayOf(m, c))}` : '')
+      const note = r ? (can && choicesD.length ? `<span class="shownby"><span class="dim">display</span>${select('', `${c.name}: display`, choicesD.map((x) => [x, x]), displayOf(m, c), `data-display="${esc(r.target)}"`)}</span>` : displayOf(m, c) ? `display ${esc(displayOf(m, c))}` : '')
         : c.readOnly ? `Set by the app: not in the ${pages ? 'form' : 'dialog'}` : c.kind === 'longtext' ? 'Long text' : '';
       const box = can ? `<vscode-checkbox data-col="${esc(n)}" aria-label="Show ${esc(n)}" ${on.includes(n) ? 'checked' : ''} ${locked ? `disabled title="The ${pages ? 'form' : 'dialog'} needs it while people add or edit."` : ''}></vscode-checkbox>`
         : `<span class="cbx on fixed" aria-hidden="true">${icon('check')}</span>`;
@@ -506,7 +506,7 @@
     const cut = narrow && !showAllFields && rows.length > 6;
     const keyRow = key ? `<div class="frow">${icon('key', 'dim')}<span>${esc(key.name)}</span><span class="mono dim">${esc(key.type || '')}</span><span class="note">The key: not a column</span><span></span></div>` : '';
     const note = can ? `Ticked fields are the ${pages ? 'list’s' : 'grid’s'} columns, in this order: untick or drag to change.`
-      : `${plural(colsOf(m).length, 'column', 'columns')}, every field but the key. Picking, ordering and the field a link is shown by are Pro.`;
+      : `${plural(colsOf(m).length, 'column', 'columns')}, every field but the key. Picking, ordering and what a link displays are Pro.`;
     return `<div class="f" data-field="Fields">${lab(`${m}’s fields`)}
       <div class="ftable"><div class="frow fhead dim"><span></span><span>Field</span><span>Type</span><span></span><span></span></div>${keyRow}${(cut ? rows.slice(0, 6) : rows).join('')}
       ${cut ? `<div class="frow"><span></span><button class="link" id="allFields">${rows.length - 6} more fields</button></div>` : ''}</div>
