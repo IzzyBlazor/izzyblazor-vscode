@@ -514,10 +514,8 @@ export class Izzy {
   }
 
   /** A component's tag at a position, as a changeset against `text`. */
-  async addComponent(name: string, file: string, line: number, col: number, text: string, cwd: string, example?: boolean, exampleName?: string) {
-    const at = example ? `${file}:${line}` : `${file}:${line}:${col}`;
-    const what = example ? (exampleName ? ['--example', exampleName] : []) : ['--tag'];
-    return changeset(await this.json<ChangeSet>(['add', 'component', name, ...what, '--at', at, '--stdin', '--dry-run'], { cwd, input: text }));
+  async addComponent(name: string, file: string, line: number, col: number, text: string, cwd: string) {
+    return changeset(await this.json<ChangeSet>(['add', 'component', name, '--tag', '--at', `${file}:${line}:${col}`, '--stdin', '--dry-run'], { cwd, input: text }));
   }
 
   /** A dry run of add / add crud / new / init: the changes as data, nothing written. `input`: a secret izzy reads from stdin. */

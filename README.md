@@ -46,7 +46,7 @@ Open the IzzyBlazor icon in the Activity Bar.
 - **Components** shows the **Components** view: every component by category, with the ones you used lately under **Recent**.
 - **Apps** lists the starters and app kits, to make a new app.
 
-- **Item pages.** Click an item to open its page: screenshots at desktop and phone sizes, render modes and settings for blocks, pages and kits, and the full API for components (options, defaults, events, slots, parts, examples).
+- **Item pages.** Click an item to open its page: screenshots at desktop and phone sizes, render modes and settings for blocks, pages and kits, and the full API for components (options, defaults, events, slots, parts).
 - **One tab.** A single click opens the page in a preview tab that the next click reuses, like a file in the Explorer. Double-click the item, or use **Keep Open** in the tab's title bar, to keep it. The `izzyblazor.itemPages.reuseTab` setting turns this off.
 - **Search.** Type in the Components view to filter it, or use **Search Catalog** for any item. The item's page opens there.
 - **Labels.** Items that need a free account or Pro say so.
@@ -70,9 +70,8 @@ Open the IzzyBlazor icon in the Activity Bar.
 Insert components and blocks into the `.razor` page you're editing, at the cursor:
 
 - **The + button** on an item's page. The page says which file and line it will go into.
-- **Drag** a component from the Components view into the page. Hold **Shift** as you drop; without it, VS Code opens the item instead. After dropping a component, **Drop with…** switches between its tag and its usage example.
+- **Drag** a component from the Components view into the page. Hold **Shift** as you drop; without it, VS Code opens the item instead.
 - **Ctrl+Alt+I** (Cmd+Alt+I on Mac) searches every component and block at the cursor, recent components first.
-- **Insert Example…** inserts one of a component's usage examples.
 
 If the cursor is inside another tag's attributes, the new tag goes just after that tag.
 

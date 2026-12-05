@@ -10,7 +10,7 @@ import { commandLine, friendlyType, itemCommand, ItemDescription, SettingSchema,
 // The command line lives in the settings form, where it carries the person's choices (and in the
 // catalog's right-click menu). On this page a bare command would build from defaults with no form.
 import { tierLabel } from './catalog';
-import { exampleList, insertTarget, onDidChangeInsertTarget } from './components';
+import { insertTarget, onDidChangeInsertTarget } from './components';
 import { hasPro, isSignedIn, Plan } from './account';
 
 interface Page { panel: vscode.WebviewPanel; desc: ItemDescription; preview: boolean }
@@ -59,7 +59,6 @@ export function showItemPage(desc: ItemDescription, plan: Plan, keep = false) {
     const d = entry.desc;
     // Acting on a preview page keeps it, as editing a previewed file does.
     if (entry.preview && msg !== 'docs' && msg !== 'copy') { keepPreview(); }
-    if (msg.startsWith('example:')) { void vscode.commands.executeCommand('izzy.insertExample', d, msg.slice(8)); return; }
     const creates = d.kind === 'starter' || d.kind === 'kit';
     // The blank page and component have their own forms (folder, route, render mode, navigation).
     // CRUD starts from a model class: the same form as Project › Add › CRUD Data Grid and CRUD Pages, on izzy's own mode.
@@ -68,7 +67,6 @@ export function showItemPage(desc: ItemDescription, plan: Plan, keep = false) {
       : d.kind === 'component' ? 'izzy.insertComponent' : creates ? 'izzy.newApp' : 'izzy.addItem';
     if (msg === 'run') { void vscode.commands.executeCommand(run, d); }
     if (msg === 'insertBlock') { void vscode.commands.executeCommand('izzy.insertBlock', d); return; }
-    if (msg === 'example') { void vscode.commands.executeCommand('izzy.insertExample', d); }
     if (msg === 'signin') { void vscode.commands.executeCommand('izzy.signIn'); }
     if (msg === 'gate-pro') { void vscode.commands.executeCommand('izzy.showGate', 'pro', d.name); }
     if (msg === 'docs' && d.docs) { void vscode.env.openExternal(vscode.Uri.parse(d.docs)); }
@@ -136,7 +134,7 @@ function splitSentence(text: string): [string, string] {
 const GROUPS: Record<string, string> = { FieldBase: 'Field', LayoutItemBase: 'Layout', StyledComponentBase: 'Styling', IzzyComponentBase: 'Common' };
 const groupName = (g: string) => GROUPS[g] ?? g.replace(/(Component)?Base$/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
 
-/** Name and summary of a slot, event, part or example, whatever shape describe gives it. */
+/** Name and summary of a slot, event or part, whatever shape describe gives it. */
 function entry(x: unknown): { name: string; type?: string; summary?: string } {
   if (typeof x === 'string') { return { name: x }; }
   const o = (x ?? {}) as Record<string, unknown>;
@@ -159,7 +157,7 @@ function typeHtml(type: string | undefined, esc: (s: unknown) => string): string
   return `<span class="opt-type"${short !== type ? ` title="${esc(type)}"` : ''}>${esc(short)}</span>`;
 }
 
-/** A component's page is its API reference: every option with type and default, then events, slots, parts and examples. */
+/** A component's page is its API reference: every option with type and default, then events, slots and parts. */
 function componentReference(desc: ItemDescription, esc: (s: unknown) => string): string {
   const props = Object.entries(desc.parameters.properties).filter(([, p]) => !p['x-hidden']);
   const required = new Set(desc.parameters.required ?? []);
@@ -197,7 +195,6 @@ ${[...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([g, es]) => 
 ${list('Events', desc.events)}
 ${list('Slots', desc.slots)}
 ${list('Parts', desc.parts)}
-<div id="examples"></div>${section('Examples', exampleList(desc.examples).map((x, i) => `<div class="opt"><div class="opt-head"><span class="ex-name">${esc(x.title)}</span>${i === 0 ? '<span class="opt-def">Default</span>' : ''}<button type="button" class="link needs-target" data-cmd="example:${esc(x.name)}" ${insertTarget() ? '' : 'hidden'}>Insert</button></div>${x.detail ? `<p class="opt-desc">${esc(x.detail)}</p>` : ''}${x.picture ? `<figure class="shot ex-shot"><img class="light" src="${esc(x.picture.light)}" alt="${esc(x.title)}" loading="lazy"><img class="dark" src="${esc(x.picture.dark)}" alt="${esc(x.title)}" loading="lazy"></figure>` : ''}</div>`), true)}
 </div>`;
 }
 
@@ -215,21 +212,15 @@ function render(panel: vscode.WebviewPanel, desc: ItemDescription, plan: Plan) {
   // Insert buttons say where they insert: the page the person was last in, and the line.
   const intoLabel = (t?: { file: string }) => (t ? `Insert into ${t.file}` : 'Insert');
   const action = isComponent ? intoLabel(target) : creates ? 'Create an App' : desc.id === 'crud' ? 'Choose a Model\u2026' : desc.kind === 'recipe' ? 'Set Up\u2026' : 'Add to App';
-  const exampleCount = desc.examples?.length ?? 0;
   const isBlock = desc.kind === 'block' || desc.kind === 'section';
   const blockAtCursor = isBlock
     ? `<vscode-button data-cmd="run" class="add" ${target ? 'secondary' : ''} title="Adds the block to the app: its settings say which page.">Add to App\u2026</vscode-button>` : '';
-  const secondary = isComponent && exampleCount
-    ? (exampleCount > 1
-      ? `<vscode-button secondary class="needs-target" data-jump="examples" ${target ? '' : 'hidden'} title="Shows this component's examples below, each with its own Insert.">Insert Example\u2026</vscode-button>`
-      : `<vscode-button secondary class="needs-target" data-cmd="example" ${target ? '' : 'hidden'} title="Inserts the example's markup at the cursor's line, with any @using lines and @code members it needs.">Insert Example</vscode-button>`)
-    : '';
   const primary =
     reach === 'pro' ? `<vscode-button data-cmd="gate-pro">Reserve the Founding Price</vscode-button><span class="note">${esc(desc.name)} is part of IzzyBlazor Pro.</span>` :
     reach === 'account' ? `<vscode-button data-cmd="signin">Sign In to Use</vscode-button><span class="note">${esc(desc.name)} needs a free account.</span>` :
     `${isBlock
       ? `<vscode-button class="insert" data-cmd="insertBlock" ${target ? '' : 'hidden'}>${esc(intoLabel(target))}\u2026</vscode-button>`
-      : `<vscode-button class="${isComponent ? 'insert' : ''}" data-cmd="run" ${isComponent && !target ? 'hidden' : ''}>${esc(action)}</vscode-button>`}${blockAtCursor}${secondary}
+      : `<vscode-button class="${isComponent ? 'insert' : ''}" data-cmd="run" ${isComponent && !target ? 'hidden' : ''}>${esc(action)}</vscode-button>`}${blockAtCursor}
 `;
   const label = tierLabel(desc);
   const labelTip = '';
@@ -319,8 +310,6 @@ ${elementsHead(webview, nonce, { img: 'https:' })}
   .opt-def code { font-family: var(--vscode-editor-font-family); }
   .opt-desc { margin: 2px 0 0; color: var(--vscode-descriptionForeground); max-width: 90ch; }
   .opt-desc code { font-family: var(--vscode-editor-font-family); font-size: 0.95em; color: var(--vscode-foreground); }
-  .ex-name { font-weight: 600; }
-  .ex-shot { margin: 8px 0 4px; max-width: min(100%, 560px); }
   .target { margin: -2px 0 8px; color: var(--vscode-descriptionForeground); font-size: 0.95em; }
   .opt-def b { color: var(--vscode-foreground); font-weight: 600; }
   .opt-def.req { color: var(--vscode-foreground); font-weight: 600; }
@@ -368,16 +357,6 @@ ${desc.accessibility?.length ? `<h2>Accessibility</h2><ul class="a11y">${desc.ac
     if (add) add.toggleAttribute('secondary', has);
   });
   document.body.addEventListener('click', (e) => {
-    const j = e.target.closest('[data-jump]');
-    if (j) {
-      const anchor = document.getElementById(j.dataset.jump);
-      const d = anchor && anchor.nextElementSibling;
-      if (d && d.tagName === 'VSCODE-COLLAPSIBLE') {
-        d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        const first = d.querySelector('[data-cmd^="example:"]'); if (first) first.focus({ preventScroll: true });
-      }
-      return;
-    }
     const m = e.target.closest('[data-more]');
     if (m) {
       e.preventDefault();

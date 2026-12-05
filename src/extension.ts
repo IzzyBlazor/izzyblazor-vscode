@@ -12,7 +12,7 @@ import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, PageTemplate, i
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
-import { ComponentData, insertComponent, noteMoved, pickExample, razorEditor, safeLine, trackRazorEditors } from './components';
+import { ComponentData, insertComponent, noteMoved, razorEditor, safeLine, trackRazorEditors } from './components';
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
@@ -252,19 +252,7 @@ export async function activate(context: vscode.ExtensionContext) {
   };
   cmd('izzy.insertComponent', async (arg: unknown) => {
     const item = asItem(arg);
-    if (needsComponents() && item && (await insertComponent(izzy, item, false, (e) => handleCliError(account, e, item)))) { recent.add(item.id); void markDone('added'); }
-  });
-  cmd('izzy.insertExample', async (arg: unknown, exampleName?: string) => {
-    const item = asItem(arg) as (ListItem & { examples?: unknown[] }) | undefined;
-    if (!needsComponents() || !item) { return; }
-    let name: string | null | undefined = exampleName;
-    if (!name) {
-      // A catalog row has no examples; ask describe for them.
-      const examples = item.examples ?? (await izzy.describe(item).then((d) => d.examples, () => undefined));
-      name = await pickExample(item.name, examples);
-      if (name === undefined) { return; }
-    }
-    if (await insertComponent(izzy, item, true, (e) => handleCliError(account, e, item), name ?? undefined)) { recent.add(item.id); void markDone('added'); }
+    if (needsComponents() && item && (await insertComponent(izzy, item, (e) => handleCliError(account, e, item)))) { recent.add(item.id); void markDone('added'); }
   });
   cmd('izzy.inspect', () => needsComponents() && inspector.showForCursor());
   cmd('izzy.search', async () => { const item = await searchCatalog(catalog); if (item) { await openItem(item); } });
@@ -618,7 +606,7 @@ async function addItem(item?: ListItem, at?: { file: string; line: number; uri?:
       at ? { Into: at.file, __line: String(at.line), Place: 'line' } : undefined);
   }
   // A component goes in at the cursor; a starter or kit makes a new app.
-  if (item.kind === 'component') { const c = item; return insertComponent(izzy, c, false, (e) => handleCliError(account, e, c)); }
+  if (item.kind === 'component') { const c = item; return insertComponent(izzy, c, (e) => handleCliError(account, e, c)); }
   if (item.kind === 'starter' || item.kind === 'kit') { return newApp(item); }
   // Anything else izzy lists later: its own settings form.
   izzy.log.info(`Add ${item.id}: tier ${item.tier}, signed in as ${account.state.plan}`);
@@ -690,7 +678,7 @@ async function addAtCursor() {
   if (!pick?.i) { return; }
   if (pick.i.kind === 'component') {
     const item = pick.i;
-    if (await insertComponent(izzy, item, false, (e) => handleCliError(account, e, item))) { recent.add(item.id); void markDone('added'); }
+    if (await insertComponent(izzy, item, (e) => handleCliError(account, e, item))) { recent.add(item.id); void markDone('added'); }
     return;
   }
   const spot = safeLine(editor.document, editor.selection.active.line);

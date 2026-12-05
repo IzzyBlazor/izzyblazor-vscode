@@ -67,7 +67,7 @@ export function safePosition(doc: vscode.TextDocument, pos: vscode.Position): { 
   return t ? { pos: doc.positionAt(t.end), movedOut: t.name } : { pos };
 }
 
-/** The same for things placed at a line (blocks, examples): the line after the tag when the line is inside one. */
+/** The same for things placed at a line (blocks): the line after the tag when the line is inside one. */
 export function safeLine(doc: vscode.TextDocument, line: number): { line: number; movedOut?: string } {
   const text = doc.lineAt(Math.min(line, doc.lineCount - 1));
   const t = tagAt(doc.getText(), doc.offsetAt(new vscode.Position(text.lineNumber, text.firstNonWhitespaceCharacterIndex)));
@@ -109,10 +109,10 @@ export async function changesetEdit(doc: vscode.TextDocument, cs: ChangeSet, pro
 }
 
 /**
- * The + button on a component: its tag at the cursor (`--tag`), or the docs' usage example at the cursor's
- * line. No form and no review: the change is one tag in the open page, and undo takes it back.
+ * The + button on a component: its tag at the cursor (`--tag`). No form and no review: the change is one tag in
+ * the open page, and undo takes it back.
  */
-export async function insertComponent(izzy: Izzy, item: Pick<ListItem, 'id' | 'name'>, example: boolean, onError: (e: unknown) => Promise<unknown>, exampleName?: string): Promise<boolean> {
+export async function insertComponent(izzy: Izzy, item: Pick<ListItem, 'id' | 'name'>, onError: (e: unknown) => Promise<unknown>): Promise<boolean> {
   if (!item?.id) {
     void vscode.window.showErrorMessage('The extension lost track of which component to insert. Pick it from the catalog again.');
     return false;
@@ -124,20 +124,18 @@ export async function insertComponent(izzy: Izzy, item: Pick<ListItem, 'id' | 'n
   }
   const project = await pickProject({ requireIzzy: true, uri: editor.document.uri });
   if (!project) { return false; }
-  return insertComponentAt(izzy, item, editor, project, editor.selection.active, example, onError, exampleName);
+  return insertComponentAt(izzy, item, editor, project, editor.selection.active, onError);
 }
 
-/** Inserts a component's tag (or example) at `at` in `editor`'s page, moving out of any tag it's inside. */
+/** Inserts a component's tag at `at` in `editor`'s page, moving out of any tag it's inside. */
 export async function insertComponentAt(izzy: Izzy, item: Pick<ListItem, 'id' | 'name'>, editor: vscode.TextEditor, project: ProjectInfo,
-  at: vscode.Position, example: boolean, onError: (e: unknown) => Promise<unknown>, exampleName?: string): Promise<boolean> {
+  at: vscode.Position, onError: (e: unknown) => Promise<unknown>): Promise<boolean> {
   const doc = editor.document, version = doc.version;
-  let target = at, movedOut: string | undefined;
-  if (example) { const l = safeLine(doc, at.line); target = new vscode.Position(l.line, 0); movedOut = l.movedOut; }
-  else { ({ pos: target, movedOut } = safePosition(doc, at)); }
+  const { pos: target, movedOut } = safePosition(doc, at);
   const { file, line, col } = where(project, doc, target);
   let cs: ChangeSet;
   try {
-    cs = await izzy.addComponent(item.id, file, line, col, doc.getText(), project.root.fsPath, example, exampleName);
+    cs = await izzy.addComponent(item.id, file, line, col, doc.getText(), project.root.fsPath);
   } catch (e) {
     await onError(e);
     return false;
@@ -160,29 +158,6 @@ export async function insertComponentAt(izzy: Izzy, item: Pick<ListItem, 'id' | 
   noteMoved(movedOut);
   for (const w of cs.warnings) { void vscode.window.showWarningMessage(w); }
   return true;
-}
-
-/** A component's usage examples, whatever shape describe gives them: a name to pass to --example and a title to show. */
-export function exampleList(examples: unknown[] | undefined): { name: string; title: string; detail?: string; picture?: { light: string; dark: string } }[] {
-  return (examples ?? []).map((x) => {
-    if (typeof x === 'string') { return { name: x, title: x }; }
-    const o = (x ?? {}) as Record<string, unknown>;
-    const name = String(o.name ?? o.id ?? '');
-    const pic = o.picture as { light?: unknown; dark?: unknown } | null | undefined;
-    const picture = pic && typeof pic.light === 'string' && typeof pic.dark === 'string' ? { light: pic.light, dark: pic.dark } : undefined;
-    return { name, title: String(o.title ?? o.caption ?? name), detail: (o.summary ?? o.description) as string | undefined, picture };
-  }).filter((e) => e.name);
-}
-
-/** Which example to insert: the only one, or the person's pick. Undefined when cancelled. */
-export async function pickExample(name: string, examples: unknown[] | undefined): Promise<string | null | undefined> {
-  const list = exampleList(examples);
-  if (list.length <= 1) { return list[0]?.name ?? null; } // null: none listed, let izzy use its default
-  const pick = await vscode.window.showQuickPick(
-    list.map((e, i) => ({ label: e.title, description: i === 0 ? 'Default' : undefined, detail: e.detail, name: e.name })),
-    { title: `Insert a ${name} example`, placeHolder: 'The markup goes at the cursor\u2019s line, with any @using lines and @code members it needs' },
-  );
-  return pick?.name;
 }
 
 /** `describe component --all`, cached per app folder and izzy version (the data follows the app's IzzyBlazor). */

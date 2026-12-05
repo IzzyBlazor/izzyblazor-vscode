@@ -10,7 +10,7 @@ The first public version of IzzyBlazor for VS Code.
 
 - **Components** view, with the components you used lately under **Recent** and the rest by category.
 - **Project › Catalog** holds izzy's designs: **Pages** (the page templates) and **Blocks** each open a page with their list, **Components** shows the Components view, and **Apps** lists the starters and app kits for a new app. Each item is labeled with the account or plan it needs (a Pro label shows only while you don't have Pro, here and everywhere else). **Search Catalog** finds any item by name.
-- An item page for everything in the catalog, opened in a preview tab that the next click reuses, as files do. Double-click or **Keep Open** to keep it. Blocks, pages and kits show screenshots at desktop and phone sizes, their render modes and their settings. Components show every option with its type and default, plus events, slots, parts and examples.
+- An item page for everything in the catalog, opened in a preview tab that the next click reuses, as files do. Double-click or **Keep Open** to keep it. Blocks, pages and kits show screenshots at desktop and phone sizes, their render modes and their settings. Components show every option with its type and default, plus events, slots and parts.
 
 ### Create and add
 
