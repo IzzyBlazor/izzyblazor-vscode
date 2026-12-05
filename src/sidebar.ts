@@ -221,10 +221,10 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     const arg = { project };
     switch (group) {
       case 'Add': return [
-        act('New Page\u2026', 'file-add', 'izzy.newPage', [arg], undefined, 'A .razor page with a route, render mode and layout, optionally added to the app\u2019s navigation.'),
-        act('New Component\u2026', 'symbol-class', 'izzy.newComponent', [arg], undefined, 'A .razor component without a route.'),
-        act('CRUD Data Grid\u2026', 'table', 'izzy.addCrudGrid', [], undefined, 'One page whose grid lists a model class\u2019s records and adds, edits and deletes them in a dialog.'),
-        act('CRUD Pages\u2026', 'files', 'izzy.addCrudPages', [], status.pro ? undefined : 'Pro',
+        act('New Blank Page\u2026', 'file-add', 'izzy.newPage', [arg], 'with an address', 'A .razor page with an address, its render mode and layout, and a link in the navigation.'),
+        act('New Component\u2026', 'symbol-class', 'izzy.newComponent', [arg], 'no address', 'A .razor component, used by its tag. No address.'),
+        act('CRUD Data Grid\u2026', 'table', 'izzy.addCrudGrid', [], 'one page, dialogs', 'One page whose grid lists a model class\u2019s records and adds, edits and deletes them in a dialog.'),
+        act('CRUD Pages\u2026', 'files', 'izzy.addCrudPages', [], status.pro ? 'list, record, form' : 'Pro \u00b7 list, record, form',
            'A list with filters, a page for each record and a form page, for a model class with many fields.'),
       ];
       case 'Configure': {

@@ -56,7 +56,8 @@ suite('Configure', () => {
     const add = top.find((r) => label(r.tree) === 'Add')!;
     const rows = await Promise.all(((await appProvider.getChildren(add.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
     // One rule for every label: "Pro" says what you'd need, so it shows only while you don't have it.
-    assert.strictEqual(rows.find((t) => label(t) === 'CRUD Pages…')?.description, status.pro ? undefined : 'Pro');
+    assert.strictEqual(rows.find((t) => label(t) === 'CRUD Pages…')?.description, status.pro ? 'list, record, form' : 'Pro · list, record, form');
+    assert.deepStrictEqual(rows.slice(0, 2).map((t) => [label(t), t.description]), [['New Blank Page…', 'with an address'], ['New Component…', 'no address']]);
     assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'Pro');
   });
 

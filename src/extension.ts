@@ -5,9 +5,10 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
+import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
+import { AddApp, AddHost, AddItemId, initAddPage, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -19,9 +20,9 @@ import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProv
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
 import { GeneratedEntry, showGenerated } from './generatedPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
-import { buildApp, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
+import { buildApp, lastChangeLabel, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
 import { Upgrades } from './upgrade';
-import { Audit, Route } from './audit';
+import { Audit, findRoutes, Route } from './audit';
 import { PagesProvider } from './pagesView';
 import { LibraryCheck } from './check';
 import { TokenHelp } from './tokens';
@@ -44,12 +45,15 @@ let extContext: vscode.ExtensionContext;
 let libraryCheck: LibraryCheck | undefined;
 let tokenHelp: TokenHelp | undefined;
 let themeEditorRef: ThemeEditor | undefined;
+let previewRef: Preview | undefined;
+let pagesRef: PagesProvider | undefined;
 
 export async function activate(context: vscode.ExtensionContext) {
   extContext = context;
   registerReviewCommands(context);
   initElements(context.extensionUri);
   initConfigurePage(context.extensionUri);
+  initAddPage(context.extensionUri);
   setExtensionUri(context.extensionUri);
   context.subscriptions.push(trackRazorEditors());
   const log = vscode.window.createOutputChannel('IzzyBlazor', { log: true });
@@ -288,6 +292,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.addCrudGrid', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined, 'Grid'));
   cmd('izzy.addCrudPages', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined, 'Pages'));
   const preview = new Preview(context, (line) => izzy.log.info(line));
+  previewRef = preview;
   context.subscriptions.push(preview);
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   cmd('izzy.stopPreview', () => preview.stop());
@@ -296,6 +301,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // A Pages row's click: its file in the code's editor group, never over the Preview.
   // The Site Map view (izzy.pages): the app's pages by title and address; it selects the page you're on.
   const pages = new PagesProvider(() => preview.shownPath);
+  pagesRef = pages;
   const pagesView = vscode.window.createTreeView('izzy.pages', { treeDataProvider: pages, showCollapseAll: true });
   pages.attach(pagesView);
   context.subscriptions.push(pages, pagesView, preview.onDidNavigate((at) => { void pages.revealAddress(at); }));
@@ -307,8 +313,8 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
   cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons' }) => themeEditor.open(arg?.tab));
-  cmd('izzy.newPage', (arg?: unknown) => newPage(arg));
-  cmd('izzy.newComponent', (arg?: unknown) => newComponent(arg));
+  cmd('izzy.newPage', (arg?: unknown) => addPage('page', arg));
+  cmd('izzy.newComponent', (arg?: unknown) => addPage('razor', arg));
   cmd('izzy.newColor', (arg?: unknown) => newColor(arg));
   cmd('izzy.renameColor', (arg?: unknown) => renameColor(arg));
   cmd('izzy.removeColor', (arg?: unknown) => removeColor(arg));
@@ -947,116 +953,80 @@ async function chosenFolder(project: ProjectInfo, arg: unknown): Promise<string 
   } catch { return undefined; }
 }
 
-const PASCAL_PATTERN = '[A-Z][A-Za-z0-9_]*';
-const PASCAL_MESSAGE = 'Use a name like OrderList: letters and digits, starting with a capital letter, no spaces.';
-const PASCAL = (v: string) => (new RegExp(`^${PASCAL_PATTERN}$`).test(v) ? undefined : PASCAL_MESSAGE);
-/** The route izzy makes from a page's name: OrderList → order-list. */
-/**
- * The route izzy gives a page's name: OrderHistory → order-history, HTMLEditor → htmleditor. A name typed as
- * words ("Test Page", which izzy refuses as a name) reads as the name it should be (TestPage → test-page).
- */
-const kebabRoute = (name: string) => name.trim().replace(/[\s-]+([A-Za-z0-9])/g, (_, c: string) => c.toUpperCase())
-  .replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-
 async function projectFrom(arg: unknown): Promise<ProjectInfo | undefined> {
   const p = (arg as { project?: ProjectInfo } | undefined)?.project;
   if (p) { return p; }
   return pickProject({ requireIzzy: true, uri: arg instanceof vscode.Uri ? arg : vscode.window.activeTextEditor?.document.uri });
 }
 
-/** A folder the person typed, checked before asking izzy: inside the app, with forward slashes. */
-function folderError(project: ProjectInfo, value: unknown): string | undefined {
-  const v = String(value ?? '').trim().replace(/\\/g, '/');
-  if (!v) { return undefined; } // izzy's usual folder
-  const rel = path.isAbsolute(v) ? path.relative(project.root.fsPath, v).split(path.sep).join('/') : v;
-  return rel.startsWith('..') || path.isAbsolute(rel) ? 'Choose a folder inside the app.' : undefined;
-}
-
 /**
- * New Page and New Component: izzy's own settings (`describe page`, `describe razor`), a name required before
- * asking izzy, a sentence saying what it makes, then the review. `shown` changes only what the form shows; the
- * flags come from izzy's schema, so a default the form changed (Navigation on) is still sent.
+ * New Blank Page and New Component: the Add page on that item (addPage.ts, media/add). izzy's settings for each
+ * (`add page|razor --help --json`, kept between opens), the app's routes, layouts, navigation and policies for the
+ * checks and choices, the review in the page. A folder right-clicked in the Explorer fills in Folder.
  */
-async function newFile(project: ProjectInfo, id: 'page' | 'razor', title: string, opts: {
-  shown?: (props: Record<string, SettingSchema>) => void;
-  initial?: Values;
-  /** Values as izzy takes them (the form's "app's default" layout is no --layout). */
-  toIzzy?: (v: Values) => Values;
-  intent: (v: Values) => string;
-  placeholders?: (v: Values) => Record<string, string>;
-  what: string;
-}) {
-  const desc = await busy(izzy.describe({ id, kind: 'page' }, project.root.fsPath)).catch((e) => { void handleCliError(account, e); return undefined; });
-  if (!desc) { return; }
-  const props: Record<string, SettingSchema> = JSON.parse(JSON.stringify(desc.parameters.properties));
-  if (props.Name) { Object.assign(props.Name, { pattern: PASCAL_PATTERN, 'x-pattern-message': PASCAL_MESSAGE, 'x-required': true, 'x-priority': 'important' }); }
-  opts.shown?.(props);
-  const shown = { ...desc, parameters: { ...desc.parameters, properties: props } } as ItemDescription;
-  const args = (v: Values) => ['add', id, ...settingFlags(desc, (opts.toIzzy ?? ((x) => x))(v)), '--project', project.csproj.fsPath];
-  const values = useQuickPick(shown)
-    ? await collectWithQuickPick(shown, { title, plan: account.state.plan, initial: opts.initial })
-    : await collectWithPanel(shown, {
-      title, plan: account.state.plan, submitLabel: 'Review Changes', initial: opts.initial, cwd: project.root.fsPath,
-      args,
-      dryRun: (a, token) => izzy.dryRun(a, project.root.fsPath, token),
-      ready: (v) => (!v.Name ? `Give the ${opts.what} a name to see what it will create.` : PASCAL(String(v.Name)) ?? folderError(project, v.Folder)),
-      intent: opts.intent,
-      placeholders: opts.placeholders,
-    });
-  if (!values) { return; }
-  await dryRunAndReview(args(values), project, `${values.Name} ${opts.what}`);
-}
-
-const DEFAULT_LAYOUT = 'The app’s default';
-
-async function newPage(arg?: unknown) {
+async function addPage(item: AddItemId, arg?: unknown) {
   const project = await projectFrom(arg);
   if (!project) { return; }
-  // izzy puts a page in Components/Pages, or in the .Client project for WebAssembly and Auto; a folder
-  // right-clicked in the Explorer is sent as chosen.
   const folder = await chosenFolder(project, arg);
-  const layouts = (await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50))
-    .map((u) => path.basename(u.fsPath, '.razor')).sort();
-  // A link in the navigation by default when the app has a menu (an app shell's starter); not when it hasn't.
-  const nav = await hasNavigation(project);
-  const linked = (v: Values) => v.Nav === true || (v.Nav === undefined && nav);
-  await newFile(project, 'page', 'New Page', {
-    what: 'page',
-    initial: folder ? { Folder: folder } : undefined,
-    shown: (p) => {
-      for (const k of ['Name', 'Route', 'Mode', 'Nav']) { if (p[k]) { p[k]['x-priority'] = 'important'; } }
-      if (p.Nav) {
-        p.Nav.default = nav;
-        if (!nav) { p.Nav.description = `${p.Nav.description ?? ''} This app has no navigation menu (AppShell or NavMenu) for the link to go in.`.trim(); }
-      }
-      // The app's own layouts to choose from, when it has more than one.
-      if (p.Layout && layouts.length > 1) { Object.assign(p.Layout, { enum: [DEFAULT_LAYOUT, ...layouts], default: DEFAULT_LAYOUT }); }
+  const descs = new Map<AddItemId, ItemDescription>();
+  const host: AddHost = {
+    describe: async (p, id) => {
+      const desc = await izzy.describe({ id, kind: 'page' }, p.root.fsPath);
+      descs.set(id, desc);
+      const props: Record<string, SettingSchema> = JSON.parse(JSON.stringify(desc.parameters.properties));
+      // The app's model classes as parameter types, a group of their own.
+      if (id === 'razor') { addAppTypes(props, (await findModelClasses(p).catch(() => [])).map((m) => m.name)); }
+      return props;
     },
-    // Navigation as the form shows it, on by default here though izzy's default is off.
-    toIzzy: (v) => { const { Layout, ...rest } = v; return { ...rest, Nav: linked(v), ...(Layout && Layout !== DEFAULT_LAYOUT ? { Layout } : {}) }; },
-    placeholders: (v) => ({ Route: v.Name ? kebabRoute(String(v.Name)) : '' }),
-    intent: (v) => {
-      if (!v.Name) { return ''; }
-      const route = String(v.Route || kebabRoute(String(v.Name))).replace(/^\/?/, '/');
-      const mode = v.Mode && v.Mode !== 'Static' ? `, in ${v.Mode} mode` : '';
-      return `A page at ${route}${mode}${linked(v) ? ', with a link in the navigation' : ''}.`;
+    app: addApp,
+    args: (p, id, v) => {
+      const desc = descs.get(id);
+      return ['add', id, ...(desc ? settingFlags(desc, v) : []), '--project', p.csproj.fsPath];
     },
-  });
+    dryRun: (p, args, token) => izzy.dryRun(args, p.root.fsPath, token),
+    change: async (p, args, label, page, refused) => {
+      const result = await dryRunAndReview(args, p, label, {
+        page, build: false,
+        // izzy's own sentence goes to the page; a gate or a crash is the IDE's.
+        refused: async (e) => {
+          if (!(e instanceof CliError) || e.needsAccount || e.needsPro || e.code === -1) { return false; }
+          refused(e.message);
+          return true;
+        },
+      });
+      if (result === 'applied') { changed(); }
+      return result === 'applied';
+    },
+    undo: async () => {
+      const before = lastChangeLabel();
+      await undoLastChange(false);
+      return !!before && !lastChangeLabel();
+    },
+    build: (p) => buildApp(p.root),
+    preview: async (_p, uri, address) => { await previewRef?.showPage({ template: address, uri, line: 0 }); },
+    siteMap: async (uri) => {
+      await vscode.commands.executeCommand('izzy.pages.focus');
+      pagesRef?.refresh();
+      await pagesRef?.revealFile(uri);
+    },
+    output: () => izzy.log.show(),
+  };
+  await showAdd(project, host, item, folder ? { Folder: folder } : undefined);
 }
 
-/**
- * Type parameter right before the parameters, with them at the top of the form: a parameter of type List<TItem>
- * needs TItem declared, and once it is, the types offered include it. izzy puts it under More settings.
- */
-function typeParamsFirst(props: Record<string, SettingSchema>) {
-  const tp = Object.entries(props).find(([, s]) => s['x-option'] === 'typeparam');
-  const params = Object.keys(props).find((k) => props[k].items?.['x-format'] === 'parameter');
-  if (!tp || !params) { return; }
-  tp[1]['x-priority'] = 'important';
-  // The order of the form is the order of the keys: put it back in with the type parameter before the parameters.
-  const entries = Object.entries(props).filter(([k]) => k !== tp[0]);
-  for (const k of Object.keys(props)) { delete props[k]; }
-  for (const [k, s] of entries) { if (k === params) { props[tp[0]] = tp[1]; } props[k] = s; }
+/** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */
+async function addApp(project: ProjectInfo): Promise<AddApp> {
+  const [routes, layouts, nav, auth] = await Promise.all([
+    findRoutes(project).catch(() => [] as Route[]),
+    vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50)
+      .then((us) => us.map((u) => path.basename(u.fsPath, '.razor')).sort(), () => [] as string[]),
+    hasNavigation(project).catch(() => false),
+    readConfig(project, 'auth').then((s) => s as AuthState, () => undefined),
+  ]);
+  return {
+    routes: routes.map((r) => ({ address: r.template, file: path.relative(project.root.fsPath, r.uri.fsPath).split(path.sep).join('/') })),
+    layouts, nav, signIn: !!auth && isSetUp(auth), policies: (auth?.policies ?? []).map((x) => x.name),
+  };
 }
 
 /** New Color…: the app's own color, as Accent.<Name> and Color.<Name> and its CSS variables (izzy color add). */
@@ -1148,26 +1118,6 @@ async function removeColor(arg?: unknown) {
     },
   });
   return out;
-}
-
-async function newComponent(arg?: unknown) {
-  const project = await projectFrom(arg);
-  if (!project) { return; }
-  const folder = await chosenFolder(project, arg);
-  // The app's model classes are offered as parameter types, after the usual ones.
-  const models = (await findModelClasses(project).catch(() => [])).map((m) => m.name);
-  await newFile(project, 'razor', 'New Component', {
-    what: 'component',
-    initial: folder ? { Folder: folder } : undefined,
-    shown: (p) => { addAppTypes(p, models); typeParamsFirst(p); },
-    intent: (v) => {
-      if (!v.Name) { return ''; }
-      const generic = v.TypeParam ? ` ${String(v.TypeParam).split(',').map((t) => `${t.trim()}="…"`).join(' ')}` : '';
-      const n = Array.isArray(v.Parameters) ? v.Parameters.length : 0;
-      const tag = v.ChildContent ? `<${v.Name}${generic}>…</${v.Name}>` : `<${v.Name}${generic} />`;
-      return `${v.Name}, used as ${tag}${n ? `, with ${n} ${n === 1 ? 'parameter' : 'parameters'}` : ''}.`;
-    },
-  });
 }
 
 async function init() {

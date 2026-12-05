@@ -74,12 +74,12 @@ If the cursor is inside another tag's attributes, the new tag goes just after th
 
 A block's form starts with **Page** and **Line**, filled in from the cursor. Change either to put it somewhere else; leave Line empty and izzy puts the block after the page's title.
 
-Make new files from **Project › Add**, or right-click a folder › **IzzyBlazor**:
+Make new files from **Project › Add**, or right-click a folder › **IzzyBlazor**. Both open the **Add** page, with what you can add down the side and the picked one's settings beside it:
 
-- **New Page…** makes a page with a route, render mode, layout and a link in the navigation. Leave the route empty for one made from the name. WebAssembly and Auto pages go in the app's .Client project.
-- **New Component…** makes a component with no route: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
+- **New Blank Page…** makes a page with an address, render mode, layout, a link in the navigation, and who may open it (everyone, anyone signed in, or one of your policies). Leave the address empty for one made from the name. A name with spaces or an address another page has is said under the field as you type, with the fix.
+- **New Component…** makes a component with no address: add its parameters one per row, each a name and a type (pick one such as `int`, `List<TItem>` or one of your models, or type any C# type), and choose whether it takes content between its tags, a type parameter such as `TItem`, a code-behind `.razor.cs` file, and a scoped `.razor.css` file.
 
-Right-click a folder in the Explorer to put the new page or component there.
+The bar under the settings says what izzy will make and shows its command. **Review Changes** (or Ctrl+Enter) turns the page into the review: the files, each opening as a diff beside it, with **Apply**, **Back to Settings** and **Discard**. After Apply the page says what changed, with **Undo**, **Build the App** and what to do next (open the file, preview the page, find it in the Site Map). Right-click a folder in the Explorer to put the new page or component there.
 - **CRUD Data Grid…** makes one page whose grid lists a model's records and adds, edits and deletes them in a dialog. **CRUD Pages…** (Pro) makes a list with filters, a page for each record and a form page, for models with many fields. Both run on the server, in WebAssembly or Auto, and open the same form, where you can still change the kind. A model is a C# class or record with a key (`Id`, `<Name>Id` or `[Key]`); the list has the ones izzy can make pages for, with a note when one can't use every kind; right-click its `.cs` file to start from it, or choose **New model…** in the form to make one.
 
 Folders and files in these forms have a **Browse…** button, so you never have to type a path.

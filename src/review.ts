@@ -49,8 +49,10 @@ export interface PageReview { files: ReviewFile[]; packages: string[]; open: (pa
 export interface ReviewPage {
   /** Shows the review; resolves true on Apply, false on Discard. */
   decide: (review: PageReview) => Promise<boolean>;
-  /** After Apply: "Changed 3 files", for the page to say with Undo. */
-  applied?: (what: string) => void;
+  /** After Apply: "Changed 3 files", for the page to say with Undo, and the files izzy made. */
+  applied?: (what: string, created: string[]) => void;
+  /** A file changed after the review, so nothing was written and izzy looks again: the page says so with the new review. */
+  stale?: () => void;
 }
 
 // The proposed text of a changed file, shown as a diff against the file as it is.
@@ -155,6 +157,7 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   const folders = await newFolders(opts.root, cs.creates.map((c) => c.path));
   const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Applying ${opts.label}…` },
     () => opts.apply(cs, replace));
+  if (result === 'stale' && opts.page?.stale) { opts.page.stale(); return 'stale'; }
   if (result === 'stale') {
     void vscode.window.showInformationMessage(`Since the preview, a file was edited that ${opts.label} also changes, so nothing was written. Here are the changes again.`);
     return 'stale';
@@ -169,7 +172,7 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   if (!opts.direct && !opts.page) { await openMainFile(created, opts.root); }
   const what = await offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct || !!opts.page);
   // A page says it itself, with Undo and Build the App beside it.
-  if (opts.page) { opts.page.applied?.(what); return 'applied'; }
+  if (opts.page) { opts.page.applied?.(what, created.map((c) => c.path)); return 'applied'; }
   if ((cs.inserts.length || cs.packages.length) && opts.build !== false && !opts.direct) { await afterApply(opts.root); }
   return 'applied';
 }

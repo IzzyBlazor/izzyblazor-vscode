@@ -14,6 +14,10 @@ Replaced by `npm test` (`src/test`), which runs the same Apply and Undo checks i
 
 `configure.js` serves the Configure page (`media/configure`) with a stub of the host's messages, at http://127.0.0.1:5126/: `node harness/configure.js "$(pwd)" <folder>`, where the folder has `email.json`, `database.json` and `auth.json` (`izzy email|database|auth --json` for an app). Query: `?tab=email|database|auth|policies|app` (app needs `app.json`, `izzy app --json`), `&state=review|applied|checked|failed|pending|setup`, `&light`, and `&click=<selector>` (repeatable) to click something once the page is drawn, such as `[data-kind="postgres"]`. Elements' text fields stay dark in `&light` (the harness doesn't set their input variables).
 
+## Add page
+
+`add.js` serves the Add page (`media/add`) the same way, at http://127.0.0.1:5127/: `node harness/add.js "$(pwd)" <folder>`, where the folder has `page.json` and `razor.json` (`izzy add page --help --json`, `izzy add razor --help --json`). Query: `?item=page|razor`, `&name=<Name>` (typed into Name), `&state=review|applied|refused|undone`, `&light`, `&click=<selector>`.
+
 ## Theme page (reference)
 
 `form.js` serves Project › Configure's form (`formFor` in `configure.ts`) the same way, at http://127.0.0.1:5124/: `node harness/form.js "$(pwd)" database.json`, where `database.json` is `izzy database --json` (or `izzy email --json`, with `email` in the file's name) for an app. The repo path must be absolute. Headless Chrome's `--dump-dom --virtual-time-budget=4000` shows which fields the page hides.

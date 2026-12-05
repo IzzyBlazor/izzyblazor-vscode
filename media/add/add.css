@@ -1,0 +1,47 @@
+/* The Add page, on top of the Configure page's styles (configure.css): the items down the side, the picked one's
+   settings, the bar under them. VS Code's theme variables only. */
+.addcols { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 28px; padding: 16px 24px 0; align-items: start; }
+.addcols main { padding: 0 0 40px; max-width: 760px; }
+.addcols .list { padding-right: 12px; position: sticky; top: 12px; }
+.addcols .item { display: flex; gap: 8px; align-items: flex-start; }
+.addcols .item .ic { flex: none; margin-top: 1px; }
+.addcols .item > span { min-width: 0; }
+.addcols .item .rule { white-space: normal; }
+.picker { display: none; margin-bottom: 14px; }
+.picker vscode-single-select { width: 100%; max-width: 320px; }
+/* Narrow: the list becomes a picker at the top. */
+@container (max-width: 600px) {
+  .addcols { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 0; }
+  .addcols .list { display: none; }
+  .picker { display: block; }
+}
+
+.form { margin-top: 16px; }
+.f.bool { padding-top: 4px; padding-bottom: 4px; }
+.f.bool .help { margin-left: 26px; }
+.f.off .help { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
+.f .bad .link { margin-left: 4px; }
+.f vscode-textfield[invalid] { --vscode-input-border: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); }
+fieldset.grpf { border: 0; margin: 14px 0 0; padding: 0; }
+fieldset.grpf legend { font-weight: 600; padding: 0 0 4px 12px; }
+
+/* More settings: closed, with what they're set to beside it */
+details.more { margin-top: 14px; max-width: 572px; }
+details.more summary { cursor: pointer; padding: 6px 0 6px 10px; display: flex; gap: 10px; align-items: baseline; }
+details.more summary::-webkit-details-marker { display: none; }
+details.more summary::before { content: '\25B8'; color: var(--vscode-descriptionForeground); width: 10px; }
+details.more[open] summary::before { content: '\25BE'; }
+details.more summary .mt { font-weight: 600; flex: none; }
+details.more summary .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.more summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+
+/* Parameters: a name and a type each */
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px; gap: 6px; align-items: center; margin-bottom: 4px; }
+.prow vscode-textfield, .prow vscode-single-select { width: 100%; }
+.prow.phead { font-size: .9em; margin-bottom: 2px; }
+.addp { display: inline-flex; gap: 4px; align-items: center; margin-top: 2px; }
+
+.bar .what .errt { color: var(--vscode-errorForeground); display: inline-flex; gap: 6px; align-items: flex-start; }
+.review .status { margin-bottom: 14px; }
+.review-cmd { margin-top: 18px; }
+.review p.dim { margin: 0 0 14px; }

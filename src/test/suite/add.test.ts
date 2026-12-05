@@ -1,0 +1,117 @@
+// The Add page (addPage.ts, media/add) against the real izzy on a copy of SuperCRM: New Blank Page and New Component
+// open the page on their item, the page's messages are sent as a click would send them, and the app is checked on disk.
+import * as assert from 'node:assert';
+import * as vscode from 'vscode';
+import { addPosted as posted, AddView, closeAdd, fromAddPage } from '../../addPage';
+import { differences, extension, file, izzyRuns, read, reset, shown, shownText, wait } from './helpers';
+
+interface ReviewMsg { files: { path: string; kind: string; added: number }[]; stale?: boolean }
+const type = (m: unknown) => (m as { type: string }).type;
+const lastOf = <T>(t: string) => [...posted].reverse().find((m) => type(m) === t) as T | undefined;
+/** The arguments without `--project <path>` (its drive letter's case varies). */
+const bare = (args: string[]) => args.filter((a, i) => a !== '--project' && args[i - 1] !== '--project');
+/** Waits until fn gives something. */
+async function until<T>(fn: () => T | undefined | Promise<T | undefined>, ms = 30_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) { const v = await fn(); if (v) { return v; } if (Date.now() > end) { throw new Error(`Timed out waiting. Posted: ${posted.map(type).join(', ')}
+Shown:
+${shownText()}`); } await wait(100); }
+}
+/** The page's view once izzy's settings for the item and the app's facts are in. */
+const ready = (item: 'page' | 'razor') => until(() => { const v = lastOf<{ view: AddView }>('state')?.view; return v?.settings[item] && v.app ? v : undefined; }, 60_000);
+
+/** Review Changes, then Apply or Discard; resolves with the review shown. */
+async function review(item: 'page' | 'razor', values: Record<string, unknown>, apply: boolean) {
+  posted.length = 0;
+  const done = fromAddPage({ type: 'review', item, values });
+  const r = await until(() => lastOf<ReviewMsg>('review'), 60_000);
+  assert.ok(!shown.some((s) => /Apply\?$|^Before you review/.test(s.message)), `Nothing asked outside the page: ${shownText()}`);
+  await fromAddPage({ type: 'decide', apply });
+  await done;
+  return r;
+}
+
+suite('Add page', () => {
+  suiteSetup(async function () { this.timeout(300_000); await extension(); });
+  setup(() => { posted.length = 0; return reset(); });
+  teardown(() => { closeAdd(); return reset(); });
+
+  test('New Blank Page: the page’s settings and checks, a link in the navigation by default, Discard, Apply, Undo', async () => {
+    await vscode.commands.executeCommand('izzy.newPage');
+    const view = await ready('page');
+    assert.ok(posted.some((m) => type(m) === 'item' && (m as { item: string }).item === 'page'), 'It opens on New Blank Page.');
+    // What the page checks before izzy runs: SuperCRM's addresses, its menu, its policies.
+    assert.strictEqual(view.app!.nav, true, 'SuperCRM has an AppShell: the link should be on.');
+    assert.ok(view.app!.routes.some((r) => r.address === '/'), JSON.stringify(view.app!.routes));
+    assert.ok(view.app!.signIn && view.app!.policies.length > 0, `SuperCRM has sign-in and policies: ${JSON.stringify(view.app)}`);
+    assert.ok(['Name', 'Route', 'Mode', 'Nav', 'Access', 'Folder'].every((k) => view.settings.page![k]), `izzy’s settings: ${Object.keys(view.settings.page!).join(', ')}`);
+
+    // The command as typed, and what izzy would make. The page sends its own values first (no name yet), which
+    // would cancel a preview still waiting: let it.
+    await until(() => lastOf('command'));
+    const values = { Name: 'TestPage', Nav: true };
+    await fromAddPage({ type: 'values', item: 'page', values, preview: true });
+    assert.match(lastOf<{ text: string }>('command')?.text ?? '', /^(dotnet )?izzy add page --name TestPage --nav( true)?$/);
+    const sum = await until(() => lastOf<{ created?: string[]; changed?: string[]; error?: string }>('summary'));
+    assert.ok(sum.created?.includes('Components/Pages/TestPage.razor'), JSON.stringify(sum));
+    assert.ok(sum.changed?.some((f) => /Layout\.razor$/.test(f)), `The layout gets the link: ${JSON.stringify(sum)}`);
+    assert.deepStrictEqual(differences(), [], 'Typing writes nothing.');
+
+    // Discard: nothing is written.
+    const r = await review('page', values, false);
+    assert.ok(r.files.some((f) => f.path === 'Components/Pages/TestPage.razor' && f.kind === 'new' && f.added > 0), JSON.stringify(r.files));
+    assert.ok(posted.some((m) => type(m) === 'reviewEnd'));
+    assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
+
+    // Apply: izzy writes with --expect, the page says what it made, Undo puts the app back.
+    izzyRuns.length = 0;
+    await review('page', values, true);
+    const applied = lastOf<{ what: string; created: string[] }>('applied');
+    assert.ok(applied?.created.includes('Components/Pages/TestPage.razor'), JSON.stringify(applied));
+    const changed = differences();
+    assert.ok(changed.includes('added Components/Pages/TestPage.razor') && changed.some((d) => /^changed .*Layout\.razor$/.test(d)), changed.join(', '));
+    const write = izzyRuns.find((a) => a[0] === 'add' && a[1] === 'page' && a.includes('--expect'));
+    assert.ok(write && bare(write).includes('--nav'), `Written with --expect and --nav: ${izzyRuns.map((a) => a.join(' ')).join('\n')}`);
+    // The new page's address is taken now: the page knows it for the next one.
+    await until(() => lastOf<{ app: AddView['app'] }>('app')?.app?.routes.some((x) => /test-page/i.test(x.address)));
+    await fromAddPage({ type: 'undo' });
+    assert.deepStrictEqual(lastOf<{ done: boolean }>('undone'), { type: 'undone', done: true });
+    assert.deepStrictEqual(differences(), [], 'Undo leaves the app as it was.');
+  });
+
+  test('New Component: parameters, child content and scoped CSS; izzy’s refusal said in the page', async () => {
+    await vscode.commands.executeCommand('izzy.newComponent');
+    const view = await ready('razor');
+    const params = view.settings.razor!.Parameters;
+    const types = [...(params?.items?.['x-suggestions'] ?? []), ...(params?.items?.['x-app-types'] ?? [])];
+    assert.ok(types.includes('int') && types.includes('UserRow'), `The types include int and the app’s models: ${types.join(', ')}`);
+
+    // As the page sends them: a string parameter is its name alone.
+    const values = { Name: 'OrderCard', Parameters: ['Title', 'Count:int'], ChildContent: true, Css: true };
+    izzyRuns.length = 0;
+    await review('razor', values, true);
+    const write = izzyRuns.find((a) => a[0] === 'add' && a[1] === 'razor' && a.includes('--expect'));
+    assert.deepStrictEqual(bare(write ?? []).slice(0, 12), ['add', 'razor', '--name', 'OrderCard', '--parameter', 'Title', '--parameter', 'Count:int', '--child-content', 'true', '--css', 'true']);
+    const changed = differences();
+    assert.ok(changed.includes('added Components/OrderCard.razor') && changed.includes('added Components/OrderCard.razor.css'), changed.join(', '));
+    const card = read('Components/OrderCard.razor') ?? '';
+    assert.ok(/public string\? Title/.test(card) && /public int Count/.test(card) && /@ChildContent/.test(card), card);
+
+    // The same name again: izzy refuses (the file is there), and the page says izzy's sentence; nothing else changes.
+    posted.length = 0;
+    await fromAddPage({ type: 'review', item: 'razor', values: { Name: 'OrderCard' } });
+    assert.match(lastOf<{ message: string }>('refused')?.message ?? '', /OrderCard\.razor is already there/, JSON.stringify(posted));
+    assert.ok(!posted.some((m) => type(m) === 'review'), 'No review for a refusal.');
+    assert.deepStrictEqual(differences().sort(), changed.sort(), 'A refusal writes nothing.');
+
+    await fromAddPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo leaves the app as it was.');
+  });
+
+  test('a folder right-clicked in the Explorer fills in Folder', async () => {
+    const folder = vscode.Uri.file(file('Components/Pages'));
+    await vscode.commands.executeCommand('izzy.newPage', folder);
+    const item = await until(() => lastOf<{ initial?: Record<string, unknown> }>('item'));
+    assert.deepStrictEqual(item.initial, { Folder: 'Components/Pages' });
+  });
+});
