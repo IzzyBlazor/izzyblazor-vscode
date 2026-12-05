@@ -223,11 +223,13 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 .tpl .tst { font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
 .tpl .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
 .tpl > .sub, .tpl > .help { margin: -8px 0 0; }
-.tpl .tshot { margin: 0; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; display: flex; justify-content: center; }
+.tpl .tshot { margin: 0; width: fit-content; max-width: 100%; box-sizing: border-box; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; }
 /* The picture is read, not glanced at (Israel: 240px high was unreadable): a template's page widens to 1100 for it,
    the picture fills the width (up to most of the window's height); the text and settings keep the usual column. */
-.pane main.wide { max-width: 1100px; }
-.pane main.wide .tpl > :not(.tshot):not(.tthumbs) { max-width: 720px; }
+.pane main.wide { max-width: 1104px; }
+/* One width for the page (Israel: the 720 text column beside the wider picture was out of line): the order, the cards,
+   the heading row and the picture share both edges; sentences wrap at a readable length, fields keep their own. */
+.tpl p { max-width: 90ch; }
 .tpl .tshot { cursor: zoom-in; }
 .tpl .tshot:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .tpl .tshot img { display: block; max-width: 100%; height: auto; }
