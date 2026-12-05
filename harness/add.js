@@ -48,7 +48,7 @@ const TPL_ICONS = { users: 'organization', roles: 'shield', 'access-denied': 'lo
 const items = [
   { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages', icon: 'new-file' },
   ...(templates || []).map((t) => ({ id: `tpl:${t.id}`, title: t.name, summary: t.summary, group: 'Pages', icon: TPL_ICONS[t.id] || 'file', tier: t.tier === 'pro' ? 'pro' : 'account', tags: t.tags })),
-  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Components', icon: 'symbol-class' },
+  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Components', icon: 'extensions' },
   { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'account' },
   { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'pro' },
   ...(blocks || []).map((b) => ({ id: `blk:${b.id}`, title: b.name, summary: b.summary, group: 'Blocks', icon: 'symbol-misc', tier: 'account', tags: b.tags })),

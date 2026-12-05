@@ -49,7 +49,7 @@ export interface AddItem { id: AddItemId; title: string; summary: string; group:
 
 export const ADD_ITEMS: AddItem[] = [
   { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages', icon: 'new-file' },
-  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Components', icon: 'symbol-class' },
+  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Components', icon: 'extensions' },
   // One form for both: Mode switches between them, and the item follows.
   { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'account' },
   { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'pro' },

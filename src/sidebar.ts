@@ -226,7 +226,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         // No descriptions (Israel, Dec 5: noise) but Pro's label; the tooltip says what each makes.
         return [
           act('New Blank Page…', 'new-file', 'izzy.newPage', [arg], undefined, 'Makes a .razor page with an address. Opens the Add page.'),
-          act('New Component…', 'symbol-class', 'izzy.newComponent', [arg], undefined, 'Makes a .razor component that you use as a tag, with no address. Opens the Add page.'),
+          act('New Component…', 'extensions', 'izzy.newComponent', [arg], undefined, 'Makes a .razor component that you use as a tag, with no address. Opens the Add page.'),
           act('CRUD Data Grid…', 'table', 'izzy.addCrudGrid', [arg], undefined, 'Makes one page with a grid that lists a model’s records. You add, edit and delete records in a dialog.'),
           act('CRUD Pages…', 'table', 'izzy.addCrudPages', [arg], tierLabel({ tier: 'pro', kind: 'page' }), 'Makes a list page, a page for each record and a form page. Use it for a model with many fields.'),
         ];
@@ -414,7 +414,7 @@ export interface GeneratedItem {
   files?: string[]; changed?: string[];
 }
 
-const KIND_ICON: Record<string, string> = { kit: 'package', starter: 'rocket', block: 'layout', page: 'file', component: 'symbol-class' };
+const KIND_ICON: Record<string, string> = { kit: 'package', starter: 'rocket', block: 'layout', page: 'file', component: 'extensions' };
 const KIND_WORD: Record<string, string> = { kit: 'App kit', starter: 'Starter', block: 'Block', page: 'Page', component: 'Component' };
 
 /** .izzy/items.json: `{ items: [{ id, version, settings }] }`. Missing or unreadable is an empty list. */
@@ -526,7 +526,7 @@ export class CatalogViewProvider implements vscode.TreeDataProvider<{ label: str
   private readonly rows = [
     { label: 'Pages', icon: 'file', kind: 'pages', tooltip: 'izzy’s page templates. These are pages an app needs only once, such as Users and roles, Access denied or a Legal page.' },
     { label: 'Blocks', icon: 'layout', kind: 'blocks', tooltip: 'Ready-made sections you can put in a page, such as a hero, pricing or a sign-up form.' },
-    { label: 'Components', icon: 'symbol-class', kind: 'components', tooltip: 'Browse IzzyBlazor’s components and their options, and insert one into a page at a line.' },
+    { label: 'Components', icon: 'extensions', kind: 'components', tooltip: 'Browse IzzyBlazor’s components and their options, and insert one into a page at a line.' },
     { label: 'Apps', icon: 'rocket', kind: 'apps', tooltip: 'Starters and app kits. Use one to make a new app.' },
   ];
   getChildren() { return this.rows; }
