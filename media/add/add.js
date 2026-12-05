@@ -1060,7 +1060,7 @@
     const where = `${item}:${typeof p === 'object' ? p?.kind : p || ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
     app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="What to add"><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="What to add">${listHtml()}</div></nav>`}
-      <div class="pane"><main id="main">${narrow && settings ? pick : ''}${body()}</main>${settings && view?.settings?.[item] && (!isCrud(item) || true) ? barHtml() : ''}</div></div>`;
+      <div class="pane"><main id="main" class="${isTpl(item) && settings ? 'wide' : ''}">${narrow && settings ? pick : ''}${body()}</main>${settings && view?.settings?.[item] && (!isCrud(item) || true) ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
     if (pane) { pane.scrollTop = top; }

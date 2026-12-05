@@ -224,8 +224,11 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 .tpl .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
 .tpl > .sub, .tpl > .help { margin: -8px 0 0; }
 .tpl .tshot { margin: 0; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; display: flex; justify-content: center; }
-.tpl .tshot img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
-.addcols.narrow .tpl .tshot img { max-height: 170px; }
+/* The picture is read, not glanced at (Israel: 240px high was unreadable): a template's page widens to 1100 for it,
+   the picture fills the width (up to most of the window's height); the text and settings keep the usual column. */
+.pane main.wide { max-width: 1100px; }
+.pane main.wide .tpl > :not(.tshot):not(.tthumbs) { max-width: 720px; }
+.tpl .tshot img { display: block; width: 100%; height: auto; max-height: 80vh; object-fit: contain; }
 .tpl .tthumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: -6px; }
 .tpl .tthumb { width: 64px; height: 40px; padding: 0; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; background: var(--vscode-editor-background); overflow: hidden; cursor: pointer; }
 .tpl .tthumb[aria-current="true"] { border: 2px solid var(--vscode-focusBorder); }
