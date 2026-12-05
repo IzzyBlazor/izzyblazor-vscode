@@ -40,15 +40,13 @@ Open the IzzyBlazor icon in the Activity Bar.
 
 ## Browse the catalog
 
-**Project › Catalog** holds izzy's designs:
+The **Catalog** view holds izzy's designs:
 
 - **Pages** and **Blocks** open a page with their list down the side: the page templates with a check once your app has one, the blocks with a small picture of each. Filter either list by name or by izzy's tags.
-- **Components** shows the **Components** view: every component by category, with the ones you used lately under **Recent**.
-- **Apps** lists the starters and app kits, to make a new app.
+- **Components** opens a page with every component down the side: the ones you inserted recently under **Recent**, then the rest by category, each folding, with a filter by name and a menu for one category. Each component's page has its picture, its render modes, and its full API in folds (options with their types and defaults, events, slots, parts).
+- **Apps** lists the starters and app kits, to make a new app. Each has its own page, with screenshots at desktop and phone sizes.
 
-- **Item pages.** Click an item to open its page: screenshots at desktop and phone sizes, render modes and settings for blocks, pages and kits, and the full API for components (options, defaults, events, slots, parts).
-- **One tab.** A single click opens the page in a preview tab that the next click reuses, like a file in the Explorer. Double-click the item, or use **Keep Open** in the tab's title bar, to keep it. The `izzyblazor.itemPages.reuseTab` setting turns this off.
-- **Search.** Type in the Components view to filter it, or use **Search Catalog** for any item. The item's page opens there.
+- **Search.** **Search Catalog** finds any item by name and opens its page.
 - **Labels.** Items that need a free account or Pro say so.
 
 ---
@@ -67,11 +65,9 @@ Open the IzzyBlazor icon in the Activity Bar.
 
 ## Add to your app
 
-Insert components and blocks into the `.razor` page you're editing, at the cursor:
+**A component** from **Catalog › Components**: **Where it goes** is a page and a line, filled in from the cursor in the `.razor` page you were editing. You can change either, and a line inside `@code` is pointed out before anything runs. **Insert** puts the tag there at once, with no review, since it's one tag and no new files. The page opens beside, and Ctrl+Z in the editor takes it back. **Show in Properties** then shows its options.
 
-- **The + button** on an item's page. The page says which file and line it will go into.
-- **Drag** a component from the Components view into the page. Hold **Shift** as you drop; without it, VS Code opens the item instead.
-- **Ctrl+Alt+I** (Cmd+Alt+I on Mac) searches every component and block at the cursor, recent components first.
+**Ctrl+Alt+I** (Cmd+Alt+I on Mac), or **Insert a Component or Block Here…** on right-click, searches every component and block at the cursor, recent components first.
 
 If the cursor is inside another tag's attributes, the new tag goes just after that tag.
 
@@ -199,7 +195,6 @@ The **Project** view shows the IzzyBlazor version your app uses, and warns when 
 - **Add:** **New Blank Page…**, **New Component…**, **CRUD Data Grid…** and **CRUD Pages…** each open the Add page on that item. **Add…** in the Command Palette opens the Add page on what you added last.
 - **Check:** accessibility and past audits. Closed, it shows the last check's result, such as "3 problems · Nov 26".
 - **Maintain:** updating izzy (the app's own when it pins one), updating the app's package when it's behind izzy, renamed IzzyBlazor names, agent files for coding agents, Check Setup, and **Generated**: what izzy made in your app, each with a page showing the version and settings it was made with. Closed, it says **Update available** when something is behind.
-- **Catalog:** **Pages** (izzy's page templates) and **Blocks** each open a page with their list, **Components** shows the Components view, and **Apps** lists the starters and app kits.
 
 **Renamed IzzyBlazor names.** Before 1.0, IzzyBlazor still renames things now and then. Where your app uses a name a release renamed or removed (a component, an option, a CSS variable), it shows as a warning in the Problems panel, checked again each time you save. For a renamed one, the light bulb (Ctrl+.) offers **Change to** its new name, and **Change All** does every one in the app. A removed one says what to use instead.
 

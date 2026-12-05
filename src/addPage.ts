@@ -8,20 +8,41 @@
 // media/add (plain script and styles, VS Code's theme variables only), and it talks to this file only through the
 // messages below. This side runs izzy, opens files and diffs, and keeps nothing the page can work out.
 import * as vscode from 'vscode';
-import { ChangeSet, CliError, commandLine, CrudModel, SettingSchema } from './cli';
+import { ChangeSet, CliError, commandLine, componentAt, CrudModel, SettingSchema } from './cli';
 import { copyText } from './copy';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
 import { ProjectInfo } from './project';
+import { ComponentPlace } from './components';
 import { PageReview, ReviewPage } from './review';
 
 /** The items the page adds, in the order of its list. Each of izzy's page templates is an item of its own,
  *  `tpl:<id>` (Users and roles, Audit log, Legal page…), listed under Pages after New Blank Page; each block too,
- *  `blk:<id>` (Hero, Pricing, Footer…), under Blocks at the end. */
-export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages' | `tpl:${string}` | `blk:${string}`;
+ *  `blk:<id>` (Hero, Pricing, Footer…), under Blocks at the end. The library's components are `cmp:<id>`: Catalog ›
+ *  Components lists them itself (`AddView.components`), by izzy's categories. */
+export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages' | `tpl:${string}` | `blk:${string}` | `cmp:${string}`;
 export const isCrud = (id: AddItemId) => id === 'crudGrid' || id === 'crudPages';
 export const isTpl = (id: string): id is `tpl:${string}` => id.startsWith('tpl:');
 export const isBlk = (id: string): id is `blk:${string}` => id.startsWith('blk:');
+export const isCmp = (id: string): id is `cmp:${string}` => id.startsWith('cmp:');
+
+/** A component as the Components page lists it (`show component --all`, without its parts). */
+export interface ComponentSummary { id: string; name: string; tag: string; category: string; summary: string; tier: string }
+/** One component as its page shows it: the summary and izzy's description of its API. */
+export interface ComponentInfo extends ComponentSummary {
+  docs?: string | null;
+  picture?: { light: string; dark: string } | null;
+  /** `static`/`interactive`: izzy's "full", "partial" or "none"; `notes`: what differs between them. */
+  modes?: Record<string, string>;
+  typeParameters: string[];
+  parameters: { properties: Record<string, SettingSchema>; required?: string[] };
+  bindable: unknown[];
+  slots: { name: string; type?: string; summary?: string }[];
+  events: { name: string; type?: string; summary?: string }[];
+  parts: { name: string; type?: string; summary?: string }[];
+}
+/** What izzy would write at a place: `text` its tag; else why nothing is asked (`inCode`, `past`, `missing`) or izzy's error. */
+export interface ComponentPreview { key: string; line: number; text?: string; inCode?: boolean; past?: number; missing?: boolean; movedOut?: string; error?: string; command: string }
 
 /** `tier`: what it needs, labeled in the list while the person hasn't it. `tags`: izzy's, for the list's tag filter. */
 export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro'; tags?: string[] }
@@ -110,7 +131,7 @@ export interface AddView {
   /** izzy's settings for each item, as it gives them (`parameters.properties`), with the app's models as types. */
   settings: Partial<Record<AddItemId, Record<string, SettingSchema>>>;
   /** `templates`, `blocks`: izzy couldn't list its page templates or blocks. */
-  errors: Partial<Record<AddItemId | 'templates' | 'blocks', string>>;
+  errors: Partial<Record<AddItemId | 'templates' | 'blocks' | 'components', string>>;
   app?: AddApp;
   crud?: AddCrud;
   templates?: PageTemplate[];
@@ -120,6 +141,11 @@ export interface AddView {
   account: { signedIn: boolean; pro: boolean; label: boolean; preview: boolean };
   /** The database's tables that have no model yet, when Configure › Database has read them this session. */
   tables?: { provider: string; count: number; noModel: string[] };
+  /** Catalog › Components: the library's components, the ones last inserted (ids, newest first), and the last .razor
+   *  page's cursor, which fills Where it goes. */
+  components?: ComponentSummary[];
+  recent?: string[];
+  target?: { file: string; line: number };
 }
 
 /** What the page can ask for. */
@@ -159,7 +185,14 @@ export type AddMessage =
   /** A command to run by hand, such as the audit log's migration. */
   | { type: 'copyText'; text: string }
   /** A template's documentation on izzyblazor.com. */
-  | { type: 'docs'; url: string };
+  | { type: 'docs'; url: string }
+  /** A component's page: its API (`component` back). */
+  | { type: 'component'; id: string }
+  /** What izzy would write for a component at a place (`cmpPreview` back); Insert writes it into the page's buffer. */
+  | { type: 'cmpPreview'; id: string; file: string; line: number }
+  | { type: 'cmpInsert'; id: string; file: string; line: number }
+  /** The Properties view on the component just inserted. */
+  | { type: 'properties' };
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface AddHost {
@@ -193,6 +226,15 @@ export interface AddHost {
   preview: (project: ProjectInfo, uri: vscode.Uri, address: string) => Promise<void>;
   siteMap: (uri: vscode.Uri) => Promise<void>;
   output: () => void;
+  /** The library's components (`show component --all`), and the ones last inserted. */
+  components: (project: ProjectInfo) => Promise<ComponentInfo[]>;
+  recent: () => string[];
+  /** izzy's change for a component above a line of a page, worked out against the page's text in the editor. */
+  place: (project: ProjectInfo, id: string, file: string, line: number, token: vscode.CancellationToken) => Promise<ComponentPlace>;
+  /** Writes a place's change; the component goes first in Recent. */
+  insert: (project: ProjectInfo, id: string, place: ComponentPlace) => Promise<boolean>;
+  cursor: (project: ProjectInfo) => AddView['target'];
+  properties: () => Promise<void>;
 }
 
 let panel: vscode.WebviewPanel | undefined;
@@ -201,6 +243,8 @@ let current: {
   project: ProjectInfo; host: AddHost; view: AddView; item: AddItemId; ready: boolean; queue: unknown[];
   review?: { open: (path: string) => void; decide: (apply: boolean) => void };
   preview?: vscode.CancellationTokenSource; timer?: NodeJS.Timeout;
+  /** Catalog › Components: every component as izzy describes it, and the place last worked out. */
+  library?: ComponentInfo[]; place?: { key: string; at: ComponentPlace }; cmp?: vscode.CancellationTokenSource;
 } | undefined;
 
 /** Every message posted to the page, for the tests. */
@@ -216,21 +260,32 @@ export const closeAdd = () => panel?.dispose();
 
 export function initAddPage(extensionUri: vscode.Uri) { media = vscode.Uri.joinPath(extensionUri, 'media'); }
 
+/** The last .razor page's cursor moved: Where it goes follows it until the person changes the place. */
+export function cursorMoved() {
+  const c = current;
+  if (!c) { return; }
+  const target = c.host.cursor(c.project);
+  if (JSON.stringify(target) === JSON.stringify(c.view.target)) { return; }
+  c.view.target = target;
+  post({ type: 'target', target });
+}
+
 /** The item the page was last on: Project › Add… opens it there (New Blank Page the first time). */
 let lastItem: AddItemId = 'page';
 export const lastAddItem = () => lastItem;
 /** Each kind's last item: Project › Add › CRUD… opens on the CRUD item last used. */
 const lastOfKind: Record<string, AddItemId> = {};
-export const kindOf = (i: AddItemId) => (i === 'page' ? 'page' : isTpl(i) ? 'template' : i === 'razor' ? 'component' : isBlk(i) ? 'block' : 'crud');
+export const kindOf = (i: AddItemId) => (i === 'page' ? 'page' : isTpl(i) ? 'template' : i === 'razor' ? 'component' : isBlk(i) ? 'block' : isCmp(i) ? 'library' : 'crud');
 /** `tpl:` alone is the first page template, once izzy has listed them. */
-export const lastAddItemOf = (kind: 'page' | 'component' | 'crud' | 'block' | 'template'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid', block: 'blk:hero', template: 'tpl:' } as const)[kind];
+export const lastAddItemOf = (kind: 'page' | 'component' | 'crud' | 'block' | 'template' | 'library'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid', block: 'blk:hero', template: 'tpl:', library: 'cmp:button' } as const)[kind];
 /**
  * Which items the page lists beside the one shown (Israel, Dec 5): your own (New Blank Page, New Component, CRUD) open
- * with no list, since the Project row is the list; Catalog › Pages lists the page templates, Catalog › Blocks the blocks.
+ * with no list, since the Project row is the list; Catalog › Pages lists the page templates, Catalog › Blocks the blocks,
+ * Catalog › Components the library's components.
  */
-export const scopeOf = (i: AddItemId): 'own' | 'pages' | 'blocks' => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : 'own');
-/** The tab's title: "Add · SuperCRM", "Catalog · Pages", "Catalog · Blocks". */
-export const addTitle = (i: AddItemId, app: string) => ({ own: `Add · ${app}`, pages: 'Catalog · Pages', blocks: 'Catalog · Blocks' })[scopeOf(i)];
+export const scopeOf = (i: AddItemId): 'own' | 'pages' | 'blocks' | 'components' => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : isCmp(i) ? 'components' : 'own');
+/** The tab's title: "Add · SuperCRM", "Catalog · Pages", "Catalog · Blocks", "Catalog · Components". */
+export const addTitle = (i: AddItemId, app: string) => ({ own: `Add · ${app}`, pages: 'Catalog · Pages', blocks: 'Catalog · Blocks', components: 'Catalog · Components' })[scopeOf(i)];
 
 /** Opens the page on an item; `initial` fills settings in (a folder right-clicked in the Explorer). */
 export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItemId = 'page', initial?: Record<string, unknown>) {
@@ -275,8 +330,10 @@ async function load() {
   let crud: AddCrud | undefined;
   let templates: PageTemplate[] | undefined;
   let blocks: PageTemplate[] | undefined;
+  let library: ComponentInfo[] | undefined;
   const [app] = await Promise.all([
     c.host.app(c.project).catch(() => undefined),
+    c.host.components(c.project).then((x) => { library = x; }, (e) => { errors.components = why(e); }),
     c.host.templates(c.project).then((x) => { templates = x; for (const t of x) { settings[`tpl:${t.id}`] = t.settings; } }, (e) => { errors.templates = why(e); }),
     c.host.blocks(c.project).then((x) => { blocks = blockOrder(x); for (const b of x) { settings[`blk:${b.id}`] = b.settings; } }, (e) => { errors.blocks = why(e); }),
     ...ADD_ITEMS.filter((i) => !isCrud(i.id)).map(async (i) => {
@@ -286,7 +343,9 @@ async function load() {
   ]);
   if (current !== c) { return; }
   if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
-  c.view = { ...c.view, items: addItems(templates, blocks), settings, errors, app, crud, templates, blocks, account: c.host.account(), tables: c.host.tables(c.project) };
+  c.library = library;
+  c.view = { ...c.view, items: addItems(templates, blocks), settings, errors, app, crud, templates, blocks, account: c.host.account(), tables: c.host.tables(c.project),
+    components: library?.map(({ id, name, tag, category, summary, tier }) => ({ id, name, tag, category, summary, tier })), recent: c.host.recent(), target: c.host.cursor(c.project) };
   post({ type: 'state', view: c.view });
   // Catalog › Pages the first time: izzy's first page template.
   if (c.item === 'tpl:' && templates?.length) {
@@ -397,6 +456,41 @@ async function onMessage(m: AddMessage) {
     case 'configure': await c.host.configure(c.project, m.tab); return;
     case 'copyText': await copyText(m.text); return;
     case 'docs': if (/^https:\/\//.test(m.url)) { await vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
+    case 'component': { const x = c.library?.find((k) => k.id === m.id); if (x) { post({ type: 'component', component: x }); } return; }
+    case 'cmpPreview': {
+      c.cmp?.cancel();
+      const mine = c.cmp = new vscode.CancellationTokenSource();
+      const key = `${m.id}|${m.file}|${m.line}`;
+      // No place yet: the command alone, as far as it goes.
+      if (!m.file || !m.line) { post({ type: 'cmpPreview', preview: { key, line: m.line, command: shown(c, ['add', 'component', m.id, '--tag']) } satisfies ComponentPreview }); return; }
+      const command = shown(c, ['add', 'component', m.id, ...componentAt(m.file, m.line)]);
+      try {
+        const at = await c.host.place(c.project, m.id, m.file, m.line, mine.token);
+        if (mine.token.isCancellationRequested) { return; }
+        c.place = { key, at };
+        const text = at.cs?.inserts.map((x) => x.text).join('').trim();
+        post({ type: 'cmpPreview', preview: { key, line: at.line, text, inCode: at.inCode, past: at.past, missing: at.missing, movedOut: at.movedOut,
+          command: at.line !== m.line ? shown(c, ['add', 'component', m.id, ...componentAt(m.file, at.line)]) : command } satisfies ComponentPreview });
+      } catch (e) {
+        if (mine.token.isCancellationRequested) { return; }
+        post({ type: 'cmpPreview', preview: { key, line: m.line, error: e instanceof Error ? e.message : String(e), command } satisfies ComponentPreview });
+      }
+      return;
+    }
+    case 'cmpInsert': {
+      const key = `${m.id}|${m.file}|${m.line}`;
+      // The change previewed, if it's for this place and the page hasn't changed since; else worked out again.
+      let at = c.place?.key === key && c.place.at.doc?.version === c.place.at.version ? c.place.at : undefined;
+      try { at ??= await c.host.place(c.project, m.id, m.file, m.line, new vscode.CancellationTokenSource().token); } catch (e) {
+        post({ type: 'cmpInserted', id: m.id, error: e instanceof Error ? e.message : String(e) }); return;
+      }
+      const done = !at.inCode && !at.past && !at.missing && (await c.host.insert(c.project, m.id, at));
+      c.place = undefined;
+      post({ type: 'cmpInserted', id: m.id, file: m.file, line: at.line, done, recent: c.host.recent(),
+        error: done ? undefined : 'The page changed while izzy was working. Try again.' });
+      return;
+    }
+    case 'properties': await c.host.properties(); return;
     case 'browse': {
       const root = c.project.root;
       const start = m.value ? vscode.Uri.joinPath(root, ...m.value.split('/')) : root;

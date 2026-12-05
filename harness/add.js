@@ -8,6 +8,9 @@
 // (item=blk:hero; the preview says Hero's level-1 heading warning, as izzy does on SuperCRM's Home.razor).
 // http://127.0.0.1:5127/?item=page (or razor); &state=review, &state=applied, &state=refused or &state=undone show
 // those states (item=crudGrid or crudPages for CRUD; &pro, &preview (Pro open, labels kept), &signedout for the account), &light the light theme, &name=<Name> types a name, &click=<selector> clicks once drawn (repeatable), &scroll=<px> scrolls the page first.
+// components.json is `izzy show component --all --json` and list.json `izzy list --json` (its order): item=cmp:<id>
+// (Catalog › Components); &target=<file>:<line> the editor's cursor, &recent=<id>,<id> the ones last inserted. A line past
+// 30 reads as inside @code, and Insert answers as VS Code would.
 // Codicons show; VS Code Elements load from media/vendor.
 const path = require('path');
 const fs = require('fs');
@@ -22,6 +25,18 @@ const templates = fs.existsSync(path.join(dataDir, 'templates.json')) ? JSON.par
 for (const t of templates || []) { settings[`tpl:${t.id}`] = t.settings; t.screens ||= []; }
 const blocks = fs.existsSync(path.join(dataDir, 'blocks.json')) ? JSON.parse(fs.readFileSync(path.join(dataDir, 'blocks.json'), 'utf8')) : null;
 for (const b of blocks || []) { settings[`blk:${b.id}`] = b.settings; b.screens ||= []; }
+// As addPage.ts's host: izzy list's order, parts' summaries from their own entries.
+const library = (() => {
+  if (!fs.existsSync(path.join(dataDir, 'components.json'))) { return null; }
+  const all = read('components.json').components;
+  const lt = fs.existsSync(path.join(dataDir, 'list.json')) ? fs.readFileSync(path.join(dataDir, 'list.json'), 'utf8') : '[]';
+  const order = new Map(JSON.parse(lt.slice(lt.indexOf('['))).filter((x) => x.kind === 'component').map((x, k) => [x.id, k]));
+  const byName = new Map(all.map((x) => [x.name, x]));
+  const entry = (x) => (typeof x === 'string' ? { name: x, summary: byName.get(x)?.summary } : x);
+  return all.filter((x) => !x.partOf).sort((a, b) => (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6)).map((d) => ({
+    id: d.id, name: d.name, tag: d.tag || d.name, category: d.category, summary: d.summary, tier: d.tier, docs: d.docs, picture: d.picture, modes: d.modes,
+    typeParameters: d.typeParameters || [], parameters: d.parameters, bindable: d.bindable || [], slots: (d.slots || []).map(entry), events: (d.events || []).map(entry), parts: (d.parts || []).map(entry) }));
+})();
 if (crudAll) { settings.crudGrid = settings.crudPages = crudAll.parameters.properties; }
 settings.razor.Parameters.items['x-app-types'] = ['Contact', 'Company', 'Deal', 'Activity', 'Note', 'UserRow'];
 const app = {
@@ -44,7 +59,8 @@ function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
   const item = q.get('item') || 'page';
-  const view = { name: 'SuperCRM', items, settings, errors: {}, templates, blocks, app: { ...app, individual: !q.has('noaccounts'), email: q.has('email'), crmKit: q.has('crm'), users: null, made: [] }, account: { signedIn: !q.has('signedout'), pro: q.has('pro') || q.has('preview'), label: !q.has('pro'), preview: q.has('preview') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
+  const view = { name: 'SuperCRM', items, settings, errors: {}, templates, blocks, app: { ...app, individual: !q.has('noaccounts'), email: q.has('email'), crmKit: q.has('crm'), users: null, made: [] }, account: { signedIn: !q.has('signedout'), pro: q.has('pro') || q.has('preview'), label: !q.has('pro'), preview: q.has('preview') }, components: library?.map(({ id, name, tag, category, summary, tier }) => ({ id, name, tag, category, summary, tier })), recent: (q.get('recent') || '').split(',').filter(Boolean),
+    target: q.get('target') ? { file: q.get('target').split(':')[0], line: Number(q.get('target').split(':')[1]) } : undefined, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
   const files = item.startsWith('blk:')
     ? [{ path: 'Components/Pages/Home.razor', kind: 'changed', added: 24, removed: 0 }, ...(item === 'blk:hero' ? [{ path: 'wwwroot/images/hero-screenshot.svg', kind: 'new', added: 40 }] : [])]
     : item === 'page'
@@ -62,11 +78,14 @@ function page(q) {
   const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'item',item:'${item}'});post({type:'state',view:${JSON.stringify(view)}});${typing}setTimeout(()=>{${after}},${name ? 600 : 50});${clicks}});
+ if(m.type==='component'){const all=${JSON.stringify(library || [])};setTimeout(()=>post({type:'component',component:all.find(x=>x.id===m.id)}),80);return;}
+ if(m.type==='cmpPreview'){const all=${JSON.stringify((library || []).map((x) => [x.id, x.tag]))};const tag=(all.find(x=>x[0]===m.id)||[])[1];const key=m.id+'|'+m.file+'|'+m.line;const cmd='izzy add component '+m.id+' --tag'+(m.file&&m.line?' --at '+m.file+':'+m.line:'');setTimeout(()=>post({type:'cmpPreview',preview:!m.file||!m.line?{key,line:m.line,command:cmd}:m.line>30?{key,line:m.line,inCode:true,command:cmd}:{key,line:m.line,text:'<'+tag+'></'+tag+'>',command:cmd}}),250);return;}
+ if(m.type==='cmpInsert'){setTimeout(()=>post({type:'cmpInserted',id:m.id,file:m.file,line:m.line,done:true,recent:[m.id]}),200);return;}
  if(m.type==='crudModel'){const s=${JSON.stringify(crudModel)};setTimeout(()=>post({type:'crudModel',model:m.model,settings:s}),200);return;}
  if(m.type==='values'){const v=m.values;post({type:'command',item:m.item,text:'izzy add '+m.item+Object.entries(v).map(([k,x])=>Array.isArray(x)?x.map(y=>' --'+k.toLowerCase().replace(/s$/,'')+' '+y).join(''):' --'+k.toLowerCase()+(x===true?'':' '+x)).join('')});
   if(m.preview&&m.item.startsWith('blk:')){const into=v.Into||'Components/Pages/Home.razor';setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item==='blk:hero'?['wwwroot/images/hero-screenshot.svg']:m.item==='blk:cookies'?['Components/Blocks/CookieNotice.razor','Components/Pages/Cookies.razor','Consent.cs']:[],changed:[into].concat(m.item==='blk:cookies'?['Program.cs','Components/_Imports.razor']:[]),packages:[],conflicts:[],warnings:m.item==='blk:hero'&&v.HeadingLevel!=='2'?["hero: "+into+" already has a level-1 heading, and the hero's headline is one too. Remove one, or set HeadingLevel to 2."]:[]}),300);return;}
   if(m.preview)setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item.startsWith('tpl:')?['Components/Pages/'+({legal:'Privacy',maintenance:'Maintenance'}[m.item.slice(4)]||'Admin/'+m.item.slice(4))+'.razor']:m.item.startsWith('crud')?['Components/Pages/'+v.Model+'s/'+v.Model+'sGrid.razor','Components/Pages/'+v.Model+'s/'+v.Model+'Dialog.razor']:m.item==='page'?['Components/Pages/'+v.Name+'.razor']:['Components/'+v.Name+'.razor'].concat(v.Css?['Components/'+v.Name+'.razor.css']:[]),changed:m.item.startsWith('crud')?['Program.cs','Components/Layout/NavMenu.razor']:m.item==='page'&&v.Nav?['Components/Layout/NavMenu.razor']:[],packages:[],conflicts:[]}),300);}
- },getState:()=>(${JSON.stringify({ tag: q.get('tag') || '' })}),setState:()=>{}});</script>`;
+ },getState:()=>(${JSON.stringify({ tag: q.get('tag') || '', cat: q.get('cat') || '' })}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
 <link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/add/add.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/add/add.js"></script></body></html>`;

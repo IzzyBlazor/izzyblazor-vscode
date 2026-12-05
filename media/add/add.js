@@ -36,7 +36,7 @@
   const dir = (p) => String(p).split('/').slice(0, -1).join('/');
   const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
   const pro = (t = 'Pro') => (labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. Once Pro is on sale, this needs a Pro plan.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
-  const keep = () => host.setState({ item, more: [...moreOpen], tag: listTag });
+  const keep = () => host.setState({ item, more: [...moreOpen], tag: listTag, cat: cmpCat });
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   /** izzy's sentences mark code with backticks: shown in the editor's font. */
   const md = (t) => esc(t).replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
@@ -965,8 +965,8 @@
   const tplReady = () => !!openTpl() && !tplGate(openTpl()) && !tplBlocked();
 
   function wireTemplates() {
-    if (!isTpl(item) && !isBlk(item)) { return; }
-    const t = openTpl() || openBlk();
+    if (!isTpl(item) && !isBlk(item) && !isCmp(item)) { return; }
+    const t = openTpl() || openBlk() || { id: String(item).slice(4), screens: [] };
     for (const b of document.querySelectorAll('[data-tmode]')) { b.addEventListener('click', () => { TV('users').Mode = b.dataset.tmode; again(`[data-tmode="${b.dataset.tmode}"]`); }); }
     // A thumbnail swaps the picture in place: drawing the page again reloaded every image, and it flickered (Israel).
     for (const b of document.querySelectorAll('[data-shot]')) {
@@ -1314,7 +1314,15 @@
     const b = openBlk();
     if (!b) { return; }
     for (const x of document.querySelectorAll('[data-bseg]')) { x.addEventListener('click', () => { BV(b)[x.dataset.bseg] = x.dataset.v; again(`[data-bseg="${x.dataset.bseg}"][data-v="${x.dataset.v}"]`); }); }
-    for (const x of document.querySelectorAll('[data-bplace]')) { x.addEventListener('click', () => { BV(b).Place = x.dataset.bplace; again(x.dataset.bplace === 'line' ? `[data-f="${LINE}"]` : `[data-bplace="into"]`); }); }
+    for (const x of document.querySelectorAll('[data-bplace]')) {
+      x.addEventListener('click', () => {
+        BV(b).Place = x.dataset.bplace;
+        // At a line, the first time: the last .razor page's cursor, as Insert at Cursor did.
+        const t = view?.target;
+        if (x.dataset.bplace === 'line' && !String(BV(b)[LINE] ?? '').trim() && t && !forLayout(b)) { BV(b).Into = t.file; BV(b)[LINE] = String(t.line); }
+        again(x.dataset.bplace === 'line' ? `[data-f="${LINE}"]` : `[data-bplace="into"]`);
+      });
+    }
     for (const x of document.querySelectorAll('.gate [data-bfree], .card2 [data-bfree]')) { x.addEventListener('click', () => { BV(b)[x.dataset.bfree] = x.dataset.v; again(); }); }
     const ap = phase[K(item)];
     for (const x of document.querySelectorAll('[data-openfind]')) {
@@ -1340,6 +1348,249 @@
       if (l && b) { const html = linkHtml(b, n); l.hidden = !html; l.innerHTML = html; wireLinks(l); }
     }
     send();
+  }
+
+  // ------------------------------------------------------------ Catalog › Components (the Components board)
+
+  const isCmp = (i) => String(i).startsWith('cmp:');
+  const comps = () => view?.components || [];
+  const cmpBy = (id) => comps().find((x) => x.id === id);
+  const openCmp = () => (isCmp(item) ? cmpBy(String(item).slice(4)) : undefined);
+  /** izzy's description of each component, asked for as it's picked ('asking' until it comes). */
+  const cmpInfo = {};
+  /** The category menu: one category as a flat list, or '' for all of them grouped. */
+  let cmpCat = saved.cat || '';
+  /** Categories opened or closed by hand; otherwise only the picked one's is open. */
+  const catOpen = {};
+  /** Where it goes, for every component: filled from the last .razor page's cursor until the person changes it. */
+  const place = { file: '', line: '', touched: false };
+  /** What izzy would write there (`cmpPreview`), the one inserted last, and Insert running. */
+  let cmpPrev = null;
+  let cmpDone = null;
+  let inserting = false;
+  /** Per component: Show all options; the options' filter; the folds opened or closed by hand. */
+  const allOpts = new Set();
+  let optFilter = '';
+  const folds = {};
+
+  const categories = () => [...new Set(comps().map((x) => x.category))];
+  const placeKey = () => `${String(item).slice(4)}|${place.file}|${Number(place.line) || 0}`;
+  const askCmp = (id) => { if (id && !cmpInfo[id]) { cmpInfo[id] = 'asking'; host.postMessage({ type: 'component', id }); } };
+  function followCursor() {
+    if (place.touched) { return; }
+    const t = view?.target;
+    place.file = t?.file || '';
+    place.line = t ? String(t.line) : '';
+  }
+  let cmpTimer;
+  /** izzy's change for the place, a moment after it stops changing; the bar says "izzy is working it out…" until then. */
+  function cmpSend() {
+    const c = openCmp();
+    if (!c) { return; }
+    clearTimeout(cmpTimer);
+    cmpTimer = setTimeout(() => host.postMessage({ type: 'cmpPreview', id: c.id, file: place.file, line: Number(place.line) || 0 }), 250);
+    cmpBarLine();
+  }
+
+  // The list: Recent, then izzy's categories folding, with counts; the category menu makes it one flat category;
+  // typing filters across all, with each match's category beside it.
+  const catSelect = (id) => `<vscode-single-select id="${id}" class="tagsel" aria-label="Category"><vscode-option value="" ${cmpCat ? '' : 'selected'}>All categories</vscode-option>${categories().map((t) => `<vscode-option value="${esc(t)}" ${t === cmpCat ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`;
+  const cmpRow = (x, indent, cat) => `<button class="item cmpi ${indent ? 'in' : ''}" role="option" data-item="cmp:${esc(x.id)}" aria-selected="${`cmp:${x.id}` === item}" title="${esc(x.summary)}"><span class="name">${esc(x.name)}</span>${cat ? `<span class="dim cat">${esc(x.category)}</span>` : ''}${tierChip(x.tier)}</button>`;
+  function cmpItemsHtml() {
+    if (!view?.components) { return ''; }
+    const f = listFilter.trim().toLowerCase();
+    if (f) {
+      const hits = comps().filter((x) => (!cmpCat || x.category === cmpCat) && (x.name.toLowerCase().includes(f) || x.tag.toLowerCase().includes(f)));
+      const cats = new Set(hits.map((x) => x.category)).size;
+      return `<p class="lcount dim">${hits.length ? `${plural(hits.length, 'match', 'matches')} in ${plural(cats, 'category', 'categories')}` : 'No component has that in its name.'}</p>${hits.map((x) => cmpRow(x, false, !cmpCat)).join('')}`;
+    }
+    if (cmpCat) { return comps().filter((x) => x.category === cmpCat).map((x) => cmpRow(x)).join(''); }
+    const recent = (view.recent || []).map(cmpBy).filter(Boolean);
+    const cur = openCmp()?.category;
+    const groups = categories().map((g) => {
+      const xs = comps().filter((x) => x.category === g);
+      const open = catOpen[g] ?? g === cur;
+      return `<button class="catrow" data-cat="${esc(g)}" aria-expanded="${open}">${icon(open ? 'chevron-down' : 'chevron-right')}<span class="name">${esc(g)}</span><span class="dim">${xs.length}</span></button>${open ? xs.map((x) => cmpRow(x, true)).join('') : ''}`;
+    }).join('');
+    return `${recent.length ? `<div class="grp">Recent</div>${recent.map((x) => cmpRow(x)).join('')}` : ''}<div class="grp">All</div>${groups}`;
+  }
+  /** At 600: the list as two menus, the component (Recent first, then each category under its heading) and the category. */
+  function cmpPicker() {
+    const recent = (view.recent || []).map(cmpBy).filter(Boolean);
+    const head = (t) => `<vscode-option disabled data-heading>${esc(t)}</vscode-option>`;
+    const opt = (x) => `<vscode-option value="cmp:${esc(x.id)}" ${`cmp:${x.id}` === item ? 'selected' : ''}>${esc(x.name)}</vscode-option>`;
+    const cats = cmpCat ? [cmpCat] : categories();
+    const groups = cats.map((g) => head(g) + comps().filter((x) => x.category === g).map(opt).join('')).join('');
+    return `<div class="picker"><vscode-single-select id="pick" combobox aria-label="Component">${recent.length && !cmpCat ? head('Recent') + recent.map((x) => opt(x).replace(/ selected>/, '>')).join('') : ''}${groups}</vscode-single-select>${catSelect('pickCat')}</div>`;
+  }
+
+  // The page: name, tag, Docs, the picture at its own size, render modes with izzy's note, Where it goes, the API.
+  const MODE_ICON = { full: ['pass', 'works'], partial: ['warning', 'works in part'], none: ['circle-slash', 'doesn’t work'] };
+  function cmpPage() {
+    if (view?.errors?.components) { return card(`<b>izzy couldn’t list the components.</b> ${esc(view.errors.components)}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
+    if (!view?.components) { return `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Getting the components from izzy…</span></div>`; }
+    const c = openCmp();
+    if (!c) { return ''; }
+    const d = cmpInfo[c.id];
+    const info = d && d !== 'asking' ? d : null;
+    const tp = info?.typeParameters || [];
+    let h = `<div class="thd"><h2 class="title">${esc(c.name)}</h2><span class="mono dim">&lt;${esc(c.tag)}${tp.map((t) => ` ${esc(t)}="…"`).join('')}&gt;</span>${tierChip(c.tier)}${info?.docs ? `<button class="link" data-docs="${esc(info.docs)}">Docs ↗</button>` : ''}</div>
+      <p class="sub dim">${esc(c.summary)}</p>`;
+    if (!info) { return `${h}<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy about ${esc(c.name)}…</span></div>`; }
+    if (info.picture) { h += `<div class="cstage">${shotHtml({ id: c.id, name: c.name, picture: info.picture, screens: [] })}</div>`; }
+    const modes = info.modes || {};
+    const chip = (k, t) => { const [ic, how] = MODE_ICON[modes[k]] || MODE_ICON.full; return `<span class="mode ${modes[k] || 'full'}" title="${esc(`This component ${how} on ${t.toLowerCase()} pages.`)}">${icon(ic)}${t}</span>`; };
+    h += `<div class="modes"><span class="lab">Render modes</span>${chip('static', 'Static')}${chip('interactive', 'Interactive')}</div>${modes.notes ? `<p class="help modenote">${md(modes.notes)}</p>` : ''}`;
+    h += cmpPlaceHtml();
+    if (tp.length) {
+      h += `<div class="tparam"><div class="lab">Type parameter</div><p class="help">${tp.map((t) => `<span class="mono">${esc(t)}</span>`).join(', ')} ${tp.length > 1 ? 'are the types' : 'is the type'} of each item. Blazor works it out from the data you give ${esc(c.name)}. If it can’t, add <span class="mono">${esc(tp[0])}="Deal"</span> to the tag, with your own type in place of Deal.</p></div>`;
+    }
+    return `<div class="tpl cmp">${h}${apiHtml(info)}</div>`;
+  }
+
+  /** The pages a component can go in: the app's pages by address, its layouts, and the page the cursor is in. */
+  function placeChoices() {
+    const pages = [...new Map((view?.app?.routes || []).filter((r) => /\.razor$/i.test(r.file)).map((r) => [r.file, r])).values()]
+      .sort((x, y) => plainAddress(x.address).localeCompare(plainAddress(y.address)));
+    const out = [...pages.map((r) => [r.file, `${base(r.file)} · ${plainAddress(r.address)}`]), ...(view?.app?.layoutFiles || []).map((f) => [f, `${base(f)} · layout`])];
+    for (const f of [view?.target?.file, place.file]) { if (f && !out.some(([x]) => x === f)) { out.unshift([f, base(f)]); } }
+    return out;
+  }
+  /** The line under Where it goes: from the cursor, izzy's answer, or what's wrong with the place. */
+  function placeNote() {
+    const p = cmpPrev?.key === placeKey() ? cmpPrev : null;
+    if (!place.file && !view?.target) { return ['help', 'No .razor file is open. Pick a page and a line, or put the cursor in a page to fill them in.']; }
+    if (!place.file) { return ['help', 'Pick a page and a line.']; }
+    if (!place.line) { return ['help', 'Pick a line. The component goes above it.']; }
+    if (!/^\d+$/.test(String(place.line).trim()) || Number(place.line) < 1) { return ['bad', 'Use a line number, like 12.']; }
+    if (p?.missing) { return ['bad', `${base(place.file)} isn’t in the app any more. Pick another page.`]; }
+    if (p?.past) { return ['bad', `${base(place.file)} has ${plural(p.past, 'line', 'lines')}. Pick one of them.`]; }
+    if (p?.inCode) { return ['bad', `Line ${place.line} is inside @code. Pick a line in the markup, or move the cursor.`]; }
+    if (p?.movedOut) { return ['help', `Line ${place.line} is inside the <${p.movedOut}> tag, so the component goes below it, at line ${p.line}.`]; }
+    const t = view?.target;
+    if (!place.touched && t && t.file === place.file) { return ['help', `The page and line come from the cursor in ${base(place.file)}. You can change either.`]; }
+    return ['help', 'The component goes above this line.'];
+  }
+  function cmpPlaceHtml() {
+    const choices = placeChoices();
+    const sel = `<vscode-single-select id="cmpFile" aria-label="Page" combobox>${place.file ? '' : '<vscode-option value="" selected>Pick a page</vscode-option>'}${choices.map(([f, t]) => `<vscode-option value="${esc(f)}" ${f === place.file ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`;
+    const [kind, text] = placeNote();
+    return `<section class="place cplace" aria-label="Where it goes"><h3 class="st">Where it goes</h3>
+      <div class="cpgrid">${sel}<vscode-textfield id="cmpLine" class="num mono" value="${esc(place.line)}" placeholder="Line" aria-label="Line" ${kind === 'bad' ? 'invalid' : ''}></vscode-textfield></div>
+      <p class="fl ${kind}" id="cmpNote">${kind === 'bad' ? icon('error', 'ei') : ''}<span>${esc(text)}</span></p></section>`;
+  }
+
+  // The API, in folds: Options and Events open, Slots and Parts closed, each with its count; past 8 options, Show all,
+  // and past 12 a filter of their own. At 600, 4 options and Events closed.
+  const firstSentence = (t) => { const s = String(t || '').split(/(?<=\.)\s/)[0]; return s.length > 110 ? s.slice(0, 107).trimEnd() + '…' : s; };
+  const nameOf = (x) => (typeof x === 'string' ? x : x?.name || '');
+  function apiHtml(info) {
+    const props = info.parameters?.properties || {}, req = info.parameters?.required || [];
+    const bind = new Set((info.bindable || []).map(nameOf));
+    const rank = ([n, s]) => (req.includes(n) ? 0 : s['x-priority'] === 'important' ? 1 : 2);
+    const all = Object.entries(props).map((e, k) => [e, k]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([e]) => e);
+    const f = optFilter.trim().toLowerCase();
+    const shown = f ? all.filter(([n, s]) => n.toLowerCase().includes(f) || String(s.title || '').toLowerCase().includes(f) || String(s.description || '').toLowerCase().includes(f)) : all;
+    const max = narrow ? 4 : 8;
+    const open = allOpts.has(info.id) || !!f;
+    const rows = (open ? shown : shown.slice(0, max)).map(([n, s]) => {
+      const def = req.includes(n) ? 'Required' : s.default !== undefined && s.default !== null ? String(s.default) : s['x-default'] && s['x-default'] !== 'computed' ? String(s['x-default']) : '';
+      const note = s.enum ? (s['x-enum-titles'] || s.enum).join(', ') : firstSentence(s.description);
+      return `<span class="mono" title="${esc(s.title || n)}">${esc(n)}${bind.has(n) ? ' <span class="chip bind" title="You can bind this option both ways with @bind-' + esc(n) + '.">bind</span>' : ''}</span><span class="mono dim">${esc(s['x-type'] || s.type || '')}</span><span class="mono ${def === 'Required' ? 'req' : ''}">${esc(def)}</span><span class="odesc" title="${esc(s.description || '')}">${md(note)}</span>`;
+    }).join('');
+    const more = !f && shown.length > max ? `<button class="link" id="allOpts">${open ? 'Show Fewer' : `Show All ${shown.length} Options`}</button>${!open ? `<span class="dim"> The first ${max} are the ones you set most.</span>` : ''}` : '';
+    const filter = all.length > 12 ? `<vscode-textfield id="optFilter" placeholder="Filter options" aria-label="Filter options" value="${esc(optFilter)}"></vscode-textfield>` : '';
+    const fold = (key, title, n, inner, dflt) => (n ? `<details class="fold" data-fold="${key}" ${folds[key] ?? dflt ? 'open' : ''}><summary>${title} <span class="dim">${n}</span></summary>${inner}</details>` : '');
+    const table = (head, xs) => `<div class="otbl three"><span class="odesc">${head}</span><span class="odesc">Type</span><span></span>${xs.map((x) => `<span class="mono">${esc(nameOf(x))}</span><span class="mono dim">${esc(x.type || '')}</span><span class="odesc">${md(x.summary || '')}</span>`).join('')}</div>`;
+    const options = `${filter}<div class="otbl"><span class="odesc">Option</span><span class="odesc">Type</span><span class="odesc">Default</span><span></span>${rows || '<span class="odesc wide">No option has that in its name or description.</span>'}</div>${more ? `<p class="omore">${more}</p>` : ''}`;
+    return `<div class="api">${fold('options', 'Options', all.length, options, true)}${fold('events', 'Events', (info.events || []).length, table('Event', info.events || []), !narrow)}${fold('slots', 'Slots', (info.slots || []).length, table('Slot', info.slots || []), false)}${fold('parts', 'Parts', (info.parts || []).length, table('Part', info.parts || []), false)}</div>`;
+  }
+
+  // The bar: what goes where, Insert (no review: one tag, no files; Ctrl+Z in the editor undoes it), the command.
+  function cmpBarHtml() {
+    const done = cmpDone && cmpDone.id === openCmp()?.id;
+    const buttons = done ? `${btn('cmpAgain', 'Insert Again')}${btn('cmpProps', 'Show in Properties', true)}` : btn('cmpInsert', 'Insert', false, cmpReady() ? '' : 'disabled');
+    return `<div class="bar" id="bar"><div class="line">${icon(done ? 'pass' : 'info', done ? 'okc' : 'dim')}<span class="what" id="what"></span></div>
+      <div class="row">${buttons}<span class="cmd" id="cmd">${cmdHtml(cmpPrev?.command || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+  }
+  const cmpReady = () => { const p = cmpPrev; return !inserting && !!p && p.key === placeKey() && !!p.text && !p.error; };
+  function cmpBarLine() {
+    const el = $('what');
+    if (!el) { return; }
+    const c = openCmp(), p = cmpPrev?.key === placeKey() ? cmpPrev : null;
+    let html;
+    if (cmpDone && cmpDone.id === c?.id) { html = `Inserted <span class="mono">&lt;${esc(c.tag)}&gt;</span> in ${esc(base(cmpDone.file))} at line ${cmpDone.line}. Ctrl+Z in the editor undoes it.`; }
+    else if (inserting) { html = 'Inserting…'; }
+    else if (!place.file || !place.line) { html = 'Pick where the component goes.'; }
+    else if (placeNote()[0] === 'bad') { html = 'Fix where the component goes, then insert it.'; }
+    else if (!p) { html = 'izzy is working out the change…'; }
+    else if (p.error) { html = `<span class="errt">${esc(p.error)}</span>`; }
+    else {
+      const t = view?.target;
+      html = `Insert puts <span class="mono">${esc(p.text)}</span> in ${esc(base(place.file))} at line ${p.line}${!place.touched && t?.file === place.file && String(t.line) === String(place.line) ? ', where the cursor is' : ''}.`;
+    }
+    el.innerHTML = html;
+    const b = $('cmpInsert');
+    if (b) { if (cmpReady()) { b.removeAttribute('disabled'); } else { b.setAttribute('disabled', ''); } }
+    const cmd = $('cmd');
+    if (cmd && p) { cmd.innerHTML = cmdHtml(p.command); }
+  }
+  function cmpInsert() {
+    const c = openCmp();
+    if (!c || !cmpReady()) { return; }
+    inserting = true;
+    cmpBarLine();
+    host.postMessage({ type: 'cmpInsert', id: c.id, file: place.file, line: Number(place.line) });
+  }
+  /** After a change to the place: the note and the bar, the fields left as they are (so typing keeps its focus). */
+  function placeChanged() {
+    cmpDone = null;
+    drawPlace();
+    cmpSend();
+  }
+  function drawPlace() {
+    const [kind, text] = placeNote();
+    const n = $('cmpNote');
+    if (n) { n.className = `fl ${kind}`; n.innerHTML = `${kind === 'bad' ? icon('error', 'ei') : ''}<span>${esc(text)}</span>`; }
+    const lf = $('cmpLine');
+    if (lf) { if (kind === 'bad' && /line|@code/i.test(text)) { lf.setAttribute('invalid', ''); } else { lf.removeAttribute('invalid'); } }
+    const bar = $('bar');
+    if (bar && isCmp(item)) { bar.outerHTML = cmpBarHtml(); wireCmpBar(); }
+  }
+  function wireCmpBar() {
+    $('cmpInsert')?.addEventListener('click', cmpInsert);
+    $('cmpAgain')?.addEventListener('click', () => { cmpDone = null; cmpPrev = null; render(); cmpSend(); });
+    $('cmpProps')?.addEventListener('click', () => host.postMessage({ type: 'properties' }));
+    $('copy')?.addEventListener('click', () => { if (cmpPrev?.command) { host.postMessage({ type: 'copyText', text: cmpPrev.command }); } });
+    cmpBarLine();
+  }
+  /** A category's row opens or closes it, the list drawn again in place. */
+  function wireCats() {
+    for (const b of document.querySelectorAll('[data-cat]')) {
+      b.addEventListener('click', () => { const g = b.dataset.cat; catOpen[g] = b.getAttribute('aria-expanded') !== 'true'; const el = $('items'); if (el) { el.innerHTML = listHtml(); wireItems(); } document.querySelector(`[data-cat="${CSS.escape(g)}"]`)?.focus(); });
+    }
+  }
+  function wireComponents() {
+    if (!isCmp(item)) { return; }
+    for (const id of ['listCat', 'pickCat']) { $(id)?.addEventListener('change', () => { cmpCat = $(id).value; keep(); render(); $(id)?.focus(); }); }
+    $('cmpFile')?.addEventListener('change', () => { place.file = $('cmpFile').value; place.touched = true; render(); cmpSend(); });
+    $('cmpLine')?.addEventListener('input', (e) => { place.line = String(e.composedPath()[0].value ?? ''); place.touched = true; placeChanged(); });
+    for (const d of document.querySelectorAll('details.fold')) { d.addEventListener('toggle', () => { folds[d.dataset.fold] = d.open; }); }
+    $('allOpts')?.addEventListener('click', () => { const id = openCmp()?.id; if (allOpts.has(id)) { allOpts.delete(id); } else { allOpts.add(id); } render(); $('allOpts')?.focus(); });
+    $('optFilter')?.addEventListener('input', (e) => {
+      optFilter = String(e.composedPath()[0].value ?? '');
+      const fold = document.querySelector('[data-fold="options"]');
+      const info = cmpInfo[openCmp()?.id];
+      if (fold && info && info !== 'asking') {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = apiHtml(info);
+        const fresh = tmp.querySelector('[data-fold="options"]');
+        for (const el of [...fold.children]) { if (el.tagName !== 'SUMMARY' && el.id !== 'optFilter') { el.remove(); } }
+        for (const el of [...fresh.children]) { if (el.tagName !== 'SUMMARY' && el.id !== 'optFilter') { fold.append(el); } }
+        $('allOpts')?.addEventListener('click', () => { const id = openCmp()?.id; if (allOpts.has(id)) { allOpts.delete(id); } else { allOpts.add(id); } render(); });
+      }
+    });
+    wireCmpBar();
   }
 
   /** "New Blank Page at /get-started…" and "Add the Legal Page…": that item, its address filled in. */
@@ -1369,14 +1620,32 @@
       case 'state': {
         view = m.view; crudLoaded();
         // Catalog › Pages the first time: the first page template, once izzy has listed them.
-        if (item === 'tpl:' && view.templates?.length) { item = `tpl:${view.templates[0].id}`; keep(); host.postMessage({ type: 'item', item }); }
+        // (The host resolves it too and says so; telling it again could land after a later pick.)
+        if (item === 'tpl:' && view.templates?.length) { item = `tpl:${view.templates[0].id}`; keep(); }
+        // Catalog › Components on a component izzy doesn't have (any more): its first.
+        if (isCmp(item) && view.components?.length && !openCmp()) { item = `cmp:${view.components[0].id}`; keep(); host.postMessage({ type: 'item', item }); }
+        followCursor();
+        if (isCmp(item)) { askCmp(item.slice(4)); render(); cmpSend(); break; }
         render(); send(); break;
+      }
+      case 'component': cmpInfo[m.component.id] = m.component; if (openCmp()?.id === m.component.id) { render(); cmpSend(); } break;
+      case 'cmpPreview': cmpPrev = m.preview; if (isCmp(item) && !cmpDone) { drawPlace(); } break;
+      case 'cmpInserted': {
+        inserting = false;
+        if (m.done) { cmpDone = { id: m.id, file: m.file, line: m.line }; if (view) { view.recent = m.recent; } render(); } else { cmpPrev = { ...(cmpPrev || {}), error: m.error }; cmpBarLine(); }
+        break;
+      }
+      case 'target': {
+        if (view) { view.target = m.target; }
+        if (!place.touched) { followCursor(); if (isCmp(item) && !cmpDone) { render(); cmpSend(); } }
+        break;
       }
       case 'crudModel': crudModels[m.model] = m.error ? { error: m.error } : { settings: m.settings }; if (E('crud').Model === m.model) { modelPicked(); } if (isCrud(item)) { render(); send(); } break;
       case 'pickModel': E('crud').Model = m.model; modelPicked(); render(); send(); break;
       case 'app': if (view) { view.app = m.app; refresh(); } break;
       case 'item': {
         item = m.item; keep();
+        if (isCmp(item)) { cmpDone = null; if (view) { askCmp(item.slice(4)); } render(); cmpSend(); break; }
         if (m.initial) { Object.assign(E(item), m.initial); crudLoaded(); }
         if (phase[K(item)] && phase[K(item)].kind !== 'review' && phase[K(item)] !== 'preparing') { delete phase[K(item)]; }
         render(); send(); break;
@@ -1426,9 +1695,11 @@
     // Drawn again on every change: the page and the list keep where they were scrolled to.
     const where = `${item}:${typeof p === 'object' ? p?.kind : p || ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
-    const own = scopeOf(item) === 'own';
-    app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : own ? 'solo' : ''}">${narrow || own ? '' : `<nav class="list" aria-label="What to add"><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="What to add">${listHtml()}</div></nav>`}
-      <div class="pane"><main id="main" class="${(isTpl(item) || isBlk(item)) && settings ? 'wide' : ''}">${narrow && !own && settings ? pick : ''}${body()}</main>${settings && view?.settings?.[item] && (!isCrud(item) || true) ? barHtml() : ''}</div></div>`;
+    const own = scopeOf(item) === 'own', lib = isCmp(item);
+    const lhead = lib && view?.components ? `<div class="lhead">Components <span class="dim">${comps().length}</span></div>` : '';
+    const info = lib && openCmp() ? cmpInfo[openCmp().id] : undefined;
+    app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : own ? 'solo' : ''}">${narrow || own ? '' : `<nav class="list" aria-label="${lib ? 'Components' : 'What to add'}">${lhead}<div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${lib ? (view?.components ? catSelect('listCat') : '') : tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="${lib ? 'Components' : 'What to add'}">${listHtml()}</div></nav>`}
+      <div class="pane"><main id="main" class="${(isTpl(item) || isBlk(item)) && settings ? 'wide' : ''}">${narrow && !own && settings ? (lib ? (view?.components ? cmpPicker() : '') : pick) : ''}${body()}</main>${lib ? (info && info !== 'asking' ? cmpBarHtml() : '') : settings && view?.settings?.[item] ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
     if (pane) { pane.scrollTop = top; }
@@ -1440,7 +1711,7 @@
    * Which items are listed beside the one shown (Israel, Dec 5): your own (New Blank Page, New Component, CRUD) have
    * no list, since Project › Add's row is the list; Catalog › Pages lists the page templates, Catalog › Blocks the blocks.
    */
-  const scopeOf = (i) => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : 'own');
+  const scopeOf = (i) => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : isCmp(i) ? 'components' : 'own');
   const listed = () => (scopeOf(item) === 'own' ? [] : (view?.items || []).filter((x) => scopeOf(x.id) === scopeOf(item)));
   /** izzy's tags on the list's items, in the order they first appear. */
   const allTags = () => [...new Set(listed().flatMap((x) => x.tags || []))];
@@ -1460,6 +1731,7 @@
     return l ? `<span class="lpic"><img class="light" src="${esc(l)}" alt=""><img class="dark" src="${esc(d)}" alt=""></span>` : '';
   }
   function listHtml() {
+    if (isCmp(item)) { return cmpItemsHtml(); }
     const items = shownItems();
     const groups = [...new Set(items.map((x) => x.group))];
     const html = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${listPic(x) || icon(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}${tplIn(x.id) ? icon('check', 'inapp') : ''}</button>`).join('')}`).join('');
@@ -1468,6 +1740,7 @@
   }
 
   function body() {
+    if (isCmp(item)) { return cmpPage(); }
     const it = view?.items?.find((x) => x.id === item);
     if (!it) {
       if (isBlk(item) && view?.errors?.blocks) { return card(`<b>izzy couldn’t get the list of blocks.</b> ${esc(view.errors.blocks)}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
@@ -1507,6 +1780,7 @@
 
   /** The bar's sentence: what's missing, or what izzy will make. */
   function barLine() {
+    if (isCmp(item)) { cmpBarLine(); return; }
     const el = $('what');
     if (!el) { return; }
     const bad = Object.keys(problems());
@@ -1719,6 +1993,7 @@
   }
 
   function review() {
+    if (isCmp(item)) { cmpInsert(); return; }
     if (!ready() || (phase[K(item)] && phase[K(item)].kind !== 'undone')) { return; }
     phase[K(item)] = 'preparing';
     render();
@@ -1728,6 +2003,7 @@
   function choose(id) {
     item = id; keep();
     host.postMessage({ type: 'item', item });
+    if (isCmp(item)) { cmpDone = null; optFilter = ''; askCmp(item.slice(4)); render(); cmpSend(); return; }
     if (phase[K(item)]?.kind === 'undone') { delete phase[K(item)]; }
     if (isCrud(item)) { delete C().Switched; itemPicked(); }
     render(); send();
@@ -1745,6 +2021,7 @@
       });
     }
     $('clearFilter')?.addEventListener('click', () => { listFilter = ''; listTag = ''; keep(); render(); $('listFilter')?.focus(); });
+    wireCats();
   }
   function wireList() {
     wireItems();
@@ -1815,7 +2092,7 @@
       b.addEventListener('click', () => host.postMessage({ type: 'browse', item, field: b.dataset.browse, value: b.dataset.browse === 'FolderPath' ? dir(folderPath()) : String(valueOf(item, b.dataset.browse) || '') }));
     }
     $('review')?.addEventListener('click', review);
-    $('copy')?.addEventListener('click', () => host.postMessage({ type: 'copy', item, values: izzyValues(item) }));
+    if (!isCmp(item)) { $('copy')?.addEventListener('click', () => host.postMessage({ type: 'copy', item, values: izzyValues(item) })); }
     $('apply')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: true }));
     $('back')?.addEventListener('click', () => {
       if (phase[K(item)]?.kind === 'review') { host.postMessage({ type: 'decide', apply: false }); } else { delete phase[K(item)]; render(); send(); }
@@ -1840,6 +2117,7 @@
     wireCrud();
     wireTemplates();
     wireBlocks();
+    wireComponents();
     wireLinks();
     for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
     for (const b of document.querySelectorAll('[data-tagain]')) { b.addEventListener('click', () => { delete phase[K(item)]; render(); send(); }); }

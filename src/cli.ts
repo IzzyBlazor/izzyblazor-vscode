@@ -14,6 +14,9 @@ export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' |
 /** Light and dark versions of a picture, as full izzyblazor.com addresses. */
 export interface Picture { light: string; dark: string; }
 
+/** `add component`'s place: the tag alone (`--tag`), at a line, or at a column of it. */
+export const componentAt = (file: string, line: number, col?: number) => ['--tag', '--at', `${file}:${line}${col ? `:${col}` : ''}`];
+
 export interface ListItem {
   id: string;
   name: string;
@@ -513,9 +516,9 @@ export class Izzy {
     return changeset(await this.json<ChangeSet>(['set', `${file}:${line}:${col}`, ...flags, '--stdin', '--dry-run'], { cwd, input: text }));
   }
 
-  /** A component's tag at a position, as a changeset against `text`. */
-  async addComponent(name: string, file: string, line: number, col: number, text: string, cwd: string) {
-    return changeset(await this.json<ChangeSet>(['add', 'component', name, '--tag', '--at', `${file}:${line}:${col}`, '--stdin', '--dry-run'], { cwd, input: text }));
+  /** A component's tag at a position, as a changeset against `text`; with no column, on its own line above `line`. */
+  async addComponent(name: string, file: string, line: number, col: number | undefined, text: string, cwd: string, token?: vscode.CancellationToken) {
+    return changeset(await this.json<ChangeSet>(['add', 'component', name, ...componentAt(file, line, col), '--stdin', '--dry-run'], { cwd, input: text, token }));
   }
 
   /** A dry run of add / add crud / new / init: the changes as data, nothing written. `input`: a secret izzy reads from stdin. */

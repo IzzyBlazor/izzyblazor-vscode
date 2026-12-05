@@ -229,6 +229,52 @@ suite('Add page', () => {
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'tpl:legal');
   });
 
+  test('Catalog › Components: izzy’s list and a component’s API, Where it goes from the cursor, @code refused, Insert into the editor, Recent', async () => {
+    const REPORTS = 'Components/Pages/Reports.razor';
+    const text = read(REPORTS)!;
+    const lineOf = (re: RegExp) => text.split(/\r?\n/).findIndex((l) => re.test(l)) + 1;
+    const markup = lineOf(/^<Column\b/), code = lineOf(/^@code\s*\{/) + 2, inTag = lineOf(/^\s+ChangeStatus=/);
+    assert.ok(markup > 0 && code > 2 && inTag > 0, 'Reports.razor should have a <Column>, a Stat over several lines and an @code block.');
+    const doc = await vscode.workspace.openTextDocument(file(REPORTS));
+    const editor = await vscode.window.showTextDocument(doc);
+    editor.selection = new vscode.Selection(markup - 1, 0, markup - 1, 0);
+    await vscode.commands.executeCommand('izzy.catalog', { kind: 'components' });
+    const view = await until(() => { const v = lastOf<{ view: AddView }>('state')?.view; return v?.components ? v : undefined; }, 60_000);
+    assert.strictEqual(addPanelTitle(), 'Catalog · Components');
+    assert.strictEqual(lastOf<{ item: string }>('item')?.item, 'cmp:button', 'The first time, Button.');
+    // izzy list's order: its categories as the site has them, Layout first.
+    assert.ok(view.components!.length > 100, `izzy’s components: ${view.components!.length}`);
+    assert.strictEqual(view.components![0].category, 'Layout');
+    assert.deepStrictEqual(view.target, { file: REPORTS, line: markup }, 'Where it goes starts at the cursor.');
+    // A component's API, asked for as it's picked.
+    await fromAddPage({ type: 'component', id: 'button' });
+    const info = (await until(() => lastOf<{ component: { id: string; parameters: { properties: Record<string, unknown> }; events: { name: string }[] } }>('component'))).component;
+    assert.ok('Variant' in info.parameters.properties && info.events.some((e) => e.name === 'OnClick'), 'Button’s options and events.');
+    const preview = async (line: number) => {
+      posted.length = 0;
+      await fromAddPage({ type: 'cmpPreview', id: 'button', file: REPORTS, line });
+      return (await until(() => lastOf<{ preview: { line: number; text?: string; inCode?: boolean; movedOut?: string; command: string } }>('cmpPreview'), 60_000)).preview;
+    };
+    const p = await preview(markup);
+    assert.match(p.text ?? '', /^<Button\b/);
+    assert.match(p.command, new RegExp(`add component button --tag --at ${REPORTS}:${markup}$`));
+    assert.ok((await preview(code)).inCode, 'A line in @code is refused before izzy runs.');
+    const moved = await preview(inTag);
+    assert.strictEqual(moved.movedOut, 'Stat', 'A line inside a tag’s attributes goes below the tag.');
+    assert.ok(moved.line > inTag);
+    // Insert: into the editor's buffer, not the file on disk; Ctrl+Z takes it back.
+    posted.length = 0;
+    await fromAddPage({ type: 'cmpInsert', id: 'button', file: REPORTS, line: markup });
+    const done = await until(() => lastOf<{ done: boolean; recent: string[]; line: number }>('cmpInserted'), 60_000);
+    assert.ok(done.done, shownText());
+    assert.match(doc.lineAt(markup - 1).text, /^<Button\b/);
+    assert.strictEqual(done.recent[0], 'button', 'Button goes first in Recent.');
+    assert.deepStrictEqual(differences(), [], 'Nothing is saved.');
+    await vscode.window.showTextDocument(doc);
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    assert.strictEqual(doc.getText(), text);
+  });
+
   test('a folder right-clicked in the Explorer fills in Folder', async () => {
     const folder = vscode.Uri.file(file('Components/Pages'));
     await vscode.commands.executeCommand('izzy.newPage', folder);

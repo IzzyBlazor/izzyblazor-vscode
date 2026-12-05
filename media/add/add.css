@@ -280,3 +280,49 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark, 
 .narrow .blk .bnotes dd + dt { margin-top: 8px; }
 /* A field given the focus scrolls clear of the bar stuck to the bottom of the page. */
 .pane { scroll-padding-bottom: 120px; }
+
+/* Catalog › Components (the Components board): the list by izzy's categories, the page, Where it goes, the API. */
+.list .lhead { font-size: .8em; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; color: var(--vscode-descriptionForeground); padding: 2px 8px 8px; }
+.list .lhead .dim { font-weight: 400; }
+.addcols .item.cmpi { padding: 2px 8px; }
+.addcols .item.cmpi.in { padding-left: 28px; }
+.addcols .item.cmpi .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.addcols .item.cmpi .cat { font-size: 12px; flex: none; }
+.addcols .item[aria-selected="true"] .cat { color: inherit; opacity: .85; }
+.list .catrow { display: flex; gap: 4px; align-items: center; width: 100%; background: none; border: 0; border-radius: 2px; padding: 3px 4px; text-align: left; cursor: pointer; font-weight: 600; color: inherit; font: inherit; }
+.list .catrow .name { flex: 1; }
+.list .catrow .dim { font-weight: 400; font-size: 12px; }
+.list .catrow:hover { background: var(--vscode-list-hoverBackground); }
+.list .catrow:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.list .lcount { font-size: 12px; padding: 6px 8px 4px; margin: 0; }
+.cmp .cstage { display: flex; justify-content: center; padding: 16px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); }
+.cmp .cstage .tshot { max-width: 440px; }
+.cmp .modes { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.cmp .modes .lab { font-weight: 600; }
+.cmp .mode { display: inline-flex; gap: 4px; align-items: center; }
+.cmp .mode vscode-icon { font-size: 14px; }
+.cmp .mode.full vscode-icon { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
+.cmp .mode.partial vscode-icon { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); }
+.cmp .mode.none vscode-icon { color: var(--vscode-descriptionForeground); }
+.cmp .modenote { margin: -6px 0 0; font-size: 12px; }
+.cmp .cplace { display: flex; flex-direction: column; gap: 6px; }
+.cmp .cplace h3.st { margin: 4px 0 0; }
+.cmp .cpgrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 6px; max-width: 520px; }
+.cmp .cpgrid vscode-single-select, .cmp .cpgrid vscode-textfield { width: 100%; }
+.cmp .cplace .fl { margin: 0; }
+.cmp .api { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); padding-top: 10px; }
+.cmp .fold > summary { cursor: pointer; font-weight: 600; }
+.cmp .fold > summary .dim { font-weight: 400; }
+.cmp .fold > vscode-textfield { display: block; width: 100%; max-width: 280px; margin-top: 6px; }
+.cmp .otbl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.6fr); gap: 4px 12px; padding: 6px 8px; margin-top: 6px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; align-items: baseline; }
+.cmp .otbl.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 2fr); }
+.cmp .otbl > span { overflow-wrap: anywhere; }
+.cmp .otbl .odesc { font-size: 12px; color: var(--vscode-descriptionForeground); }
+.cmp .otbl .wide { grid-column: 1 / -1; }
+.cmp .otbl .req { color: var(--vscode-descriptionForeground); font-family: var(--vscode-font-family); font-size: 12px; }
+.cmp .otbl .bind { font-size: 11px; height: 16px; padding: 0 5px; vertical-align: 1px; font-family: var(--vscode-font-family); }
+.cmp .omore { margin: 6px 0 0; font-size: 12px; }
+.bar .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
+@media (max-width: 600px) { .cmp .cpgrid { max-width: none; } .cmp .otbl { gap: 4px 8px; } }
+.cmp .tparam .lab { font-weight: 600; margin-bottom: 2px; }
+.cmp .tparam .help { margin: 0; }

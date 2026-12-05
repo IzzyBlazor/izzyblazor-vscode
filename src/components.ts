@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, ComponentCatalog, Izzy, ListItem } from './cli';
 import { tagAt } from './markup';
-import { pickProject, ProjectInfo } from './project';
+import { inCodeBlock, pickProject, ProjectInfo } from './project';
 
 /** The last .razor page the person was in, and where the cursor was: the item pages are editor tabs too. */
 let lastRazor: { doc: vscode.TextDocument; selection: vscode.Selection } | undefined;
@@ -16,6 +16,14 @@ export const onDidChangeInsertTarget = targetChanged.event;
 export function insertTarget(): { file: string; line: number } | undefined {
   if (!lastRazor || lastRazor.doc.isClosed) { return undefined; }
   return { file: lastRazor.doc.fileName.split(/[\\/]/).pop()!, line: lastRazor.selection.active.line + 1 };
+}
+
+/** The last .razor page's cursor as the Components page fills Where it goes: the file relative to the app, a 1-based line. */
+export function razorCursor(project: ProjectInfo): { file: string; line: number } | undefined {
+  if (!lastRazor || lastRazor.doc.isClosed) { return undefined; }
+  const rel = path.relative(project.root.fsPath, lastRazor.doc.uri.fsPath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) { return undefined; }
+  return { file: rel.split(path.sep).join('/'), line: lastRazor.selection.active.line + 1 };
 }
 
 export function trackRazorEditors(): vscode.Disposable {
@@ -157,6 +165,38 @@ export async function insertComponentAt(izzy: Izzy, item: Pick<ListItem, 'id' | 
   await vscode.window.showTextDocument(doc, { viewColumn: editor.viewColumn, preserveFocus: false });
   noteMoved(movedOut);
   for (const w of cs.warnings) { void vscode.window.showWarningMessage(w); }
+  return true;
+}
+
+/** Where a component from the Catalog's Components page goes, and izzy's change for it (`--at <file>:<line>`, the tag on
+ *  its own line above that line). `inCode`: the line is inside @code or @functions, where markup can't go; `past`: the page
+ *  has fewer lines. Nothing is asked of izzy then. A line inside a tag's attributes moves below the tag (`movedOut`). */
+export interface ComponentPlace {
+  doc?: vscode.TextDocument; version?: number; cs?: ChangeSet;
+  line: number; inCode?: boolean; past?: number; movedOut?: string; missing?: boolean;
+}
+export async function componentPlace(izzy: Izzy, project: ProjectInfo, id: string, file: string, line: number, token?: vscode.CancellationToken): Promise<ComponentPlace> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(project.root, ...file.split('/'))).then((d) => d, () => undefined);
+  if (!doc) { return { line, missing: true }; }
+  // A line one past the end puts the tag at the end.
+  if (line < 1 || line > doc.lineCount + 1) { return { doc, line, past: doc.lineCount }; }
+  if (inCodeBlock(doc, new vscode.Position(Math.min(line - 1, doc.lineCount - 1), 0))) { return { doc, line, inCode: true }; }
+  const safe = line > doc.lineCount ? { line: line - 1 } : safeLine(doc, line - 1);
+  const at = safe.line + 1;
+  const version = doc.version;
+  const cs = await izzy.addComponent(id, file, at, undefined, doc.getText(), project.root.fsPath, token);
+  return { doc, version, cs, line: at, movedOut: safe.movedOut };
+}
+
+/** Writes a place's change into the page's buffer (Ctrl+Z in the editor takes it back), the page open beside with the
+ *  cursor in the new tag. False when the page changed while izzy worked. */
+export async function insertAtPlace(place: ComponentPlace, project: ProjectInfo): Promise<boolean> {
+  const { doc, version, cs } = place;
+  if (!doc || !cs || version === undefined || !(await applyToBuffer(doc, version, cs, project))) { return false; }
+  const tag = /<[A-Z][A-Za-z0-9_.]*/;
+  const first = cs.inserts.filter((i) => tag.test(i.text)).sort((a, b) => a.offset - b.offset)[0];
+  const pos = first ? doc.positionAt(first.offset + first.text.search(tag) + 1) : new vscode.Position(place.line - 1, 0);
+  await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: false, selection: new vscode.Range(pos, pos) });
   return true;
 }
 

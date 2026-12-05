@@ -166,60 +166,6 @@ export class RecentComponents {
   clear() { void this.memento.update('izzy.recentComponents', []); this.changed.fire(); }
 }
 
-type ComponentNode =
-  | { type: 'heading'; label: string; recent: boolean }
-  | { type: 'item'; item: ListItem; recent: boolean };
-
-/**
- * The Components view: what people reach for constantly, so it's shallow. Recent first, then the
- * categories open (they read as headings), with the components in each. Like Android Studio's palette
- * and Visual Studio's Toolbox: one level of grouping, and the view's filter to search.
- */
-export class ComponentsProvider implements vscode.TreeDataProvider<ComponentNode> {
-  private readonly changed = new vscode.EventEmitter<ComponentNode | undefined>();
-  readonly onDidChangeTreeData = this.changed.event;
-
-  constructor(private readonly catalog: CatalogProvider, private readonly recent: RecentComponents) {
-    recent.onDidChange(() => this.changed.fire(undefined));
-  }
-
-  refresh() { this.changed.fire(undefined); }
-
-  async getChildren(node?: ComponentNode): Promise<ComponentNode[]> {
-    const items = (await this.catalog.all().catch(() => [] as ListItem[])).filter((i) => i.kind === 'component');
-    if (!node) {
-      const out: ComponentNode[] = [];
-      if (this.recentItems(items).length) { out.push({ type: 'heading', label: 'Recent', recent: true }); }
-      const categories = [...new Set(items.map((i) => i.category || 'Other'))].sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b)));
-      if (categories.length <= 1) { return [...out, ...items.sort(byName).map((item) => ({ type: 'item' as const, item, recent: false }))]; }
-      return [...out, ...categories.map((label) => ({ type: 'heading' as const, label, recent: false }))];
-    }
-    if (node.type === 'heading') {
-      if (node.recent) { return this.recentItems(items).map((item) => ({ type: 'item', item, recent: true })); }
-      return items.filter((i) => (i.category || 'Other') === node.label).sort(byName).map((item) => ({ type: 'item', item, recent: false }));
-    }
-    return [];
-  }
-
-  private recentItems(items: ListItem[]): ListItem[] {
-    return this.recent.ids().map((id) => items.find((i) => i.id === id)).filter((i): i is ListItem => !!i);
-  }
-
-  getTreeItem(node: ComponentNode): vscode.TreeItem {
-    if (node.type === 'heading') {
-      // Recent open; categories closed to start, so the view isn't a wall of every component. VS Code keeps
-      // whatever the person opens or closes after that.
-      const t = new vscode.TreeItem(node.label, node.recent ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
-      t.id = `heading2:${node.label}:${node.recent}`;
-      if (node.recent) { t.iconPath = new vscode.ThemeIcon('history', new vscode.ThemeColor('icon.foreground')); t.contextValue = 'recent'; }
-      return t;
-    }
-    // The same component can show under Recent and its category: tree ids must differ.
-    return itemTreeItem(node.item, node.recent ? `recent:${node.item.id}` : node.item.id);
-  }
-}
-
-const byName = (a: ListItem, b: ListItem) => a.name.localeCompare(b.name);
 
 /** Search the catalog from the Command Palette: one Quick Pick over every item, with per-item buttons. */
 /** Search Catalog; `kinds` limits it to some kinds (Project › Add › Block… lists blocks). */

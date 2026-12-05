@@ -231,16 +231,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
           act('CRUD Pages…', 'table', 'izzy.addCrudPages', [arg], tierLabel({ tier: 'pro', kind: 'page' }), 'Makes a list page, a page for each record and a form page. Use it for a model with many fields.'),
         ];
       }
-      case 'Catalog': {
-        // izzy's designs, each kind on its own page with its list (Israel, Dec 5: the Catalog view is gone).
-        const cat = (label: string, icon: string, kind: string, tooltip: string) => act(label, icon, 'izzy.catalog', [{ kind, project }], undefined, tooltip);
-        return [
-          cat('Pages', 'file', 'pages', 'izzy’s page templates. These are pages an app needs only once, such as Users and roles, Access denied or a Legal page.'),
-          cat('Blocks', 'layout', 'blocks', 'Ready-made sections you can put in a page, such as a hero, pricing or a sign-up form.'),
-          cat('Components', 'symbol-class', 'components', 'IzzyBlazor’s components. Insert them into the page you’re editing.'),
-          cat('Apps', 'rocket', 'apps', 'Starters and app kits. Use one to make a new app.'),
-        ];
-      }
       case 'Configure': {
         if (!this.config) { return []; }
         // One row each, with izzy's state; a row izzy couldn't read still opens its form, which says why.
@@ -318,7 +308,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     nodes.push({ type: 'group', label: 'Configure', icon: 'settings', project,
       description: warns.length ? `${warns.length} ${warns.length === 1 ? 'thing' : 'things'} to look at` : undefined,
       tooltip: warns.length ? warns.join('\n\n') : 'What the app is set up with: its email, its database, how people sign in and who may open each page.' });
-    // Your own things to add; izzy's designs are under Catalog, at the end (Israel, Dec 5).
+    // Your own things to add; izzy's designs are in the Catalog view (Israel, Dec 5).
     nodes.push({ type: 'group', label: 'Add', icon: 'add', project, tooltip: 'Add new pages, components and CRUD pages to your app.' });
     // Closed groups say why to open them.
     const audit = await latestAudit(project);
@@ -331,7 +321,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       description: behind ? 'Update available' : status.renames ? `${status.renames} changed IzzyBlazor ${status.renames === 1 ? 'name' : 'names'}` : undefined,
       tooltip: behind ? (status.cli === 'outdated' ? 'izzy is older than this extension needs.' : `The app uses IzzyBlazor ${project.izzyVersion}; izzy is ${status.cliVersion}.`)
         : status.renames ? 'The app uses names IzzyBlazor renamed or removed. They’re in the Problems panel.' : undefined });
-    nodes.push({ type: 'group', label: 'Catalog', icon: 'library', project, tooltip: 'izzy’s designs for page templates, blocks, components and apps.' });
     return nodes;
   }
 
@@ -358,10 +347,10 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         return t;
       }
       case 'group': {
-        // Add and Catalog are the everyday ones; the others start closed and say when they need a look.
-        const open = node.label === 'Add' || node.label === 'Catalog';
+        // Add is the everyday one; the others start closed and say when they need a look.
+        const open = node.label === 'Add';
         const t = new vscode.TreeItem(node.label, open ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
-        t.id = `${node.project.root.fsPath}#${node.label}#4`;
+        t.id = `${node.project.root.fsPath}#${node.label}#5`;
         t.description = node.description;
         t.tooltip = node.tooltip;
         t.iconPath = new vscode.ThemeIcon(node.icon, new vscode.ThemeColor('icon.foreground'));
@@ -528,6 +517,27 @@ export const LINKS = {
 };
 
 interface HelpItem { label: string; icon: string; command: vscode.Command }
+
+/**
+ * The Catalog view: izzy's designs, one row per kind, each opening its page with its list (Pages, Blocks, Components),
+ * or New App's picker (Apps). No descriptions (Israel, Dec 5); the tooltip says what each is.
+ */
+export class CatalogViewProvider implements vscode.TreeDataProvider<{ label: string; icon: string; kind: string; tooltip: string }> {
+  private readonly rows = [
+    { label: 'Pages', icon: 'file', kind: 'pages', tooltip: 'izzy’s page templates. These are pages an app needs only once, such as Users and roles, Access denied or a Legal page.' },
+    { label: 'Blocks', icon: 'layout', kind: 'blocks', tooltip: 'Ready-made sections you can put in a page, such as a hero, pricing or a sign-up form.' },
+    { label: 'Components', icon: 'symbol-class', kind: 'components', tooltip: 'Browse IzzyBlazor’s components and their options, and insert one into a page at a line.' },
+    { label: 'Apps', icon: 'rocket', kind: 'apps', tooltip: 'Starters and app kits. Use one to make a new app.' },
+  ];
+  getChildren() { return this.rows; }
+  getTreeItem(row: { label: string; icon: string; kind: string; tooltip: string }): vscode.TreeItem {
+    const t = new vscode.TreeItem(row.label);
+    t.iconPath = new vscode.ThemeIcon(row.icon);
+    t.tooltip = row.tooltip;
+    t.command = { command: 'izzy.catalog', title: row.label, arguments: [{ kind: row.kind }] };
+    return t;
+  }
+}
 
 export class HelpProvider implements vscode.TreeDataProvider<HelpItem> {
   getChildren(): HelpItem[] {

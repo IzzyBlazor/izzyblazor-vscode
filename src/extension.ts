@@ -3,20 +3,20 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
-import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
+import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
-import { ComponentData, insertComponent, noteMoved, razorEditor, safeLine, trackRazorEditors } from './components';
+import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMoved, onDidChangeInsertTarget, razorCursor, razorEditor, safeLine, trackRazorEditors } from './components';
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
-import { AppProvider, bindGetStarted, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, readItems, reportBug, showGetStartedAgain, status } from './sidebar';
+import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, readItems, reportBug, showGetStartedAgain, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
 import { GeneratedEntry, showGenerated } from './generatedPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
@@ -27,7 +27,6 @@ import { PagesProvider } from './pagesView';
 import { LibraryCheck } from './check';
 import { TokenHelp } from './tokens';
 import { askColorRename, ColorActions, isNewColor, newColorArgs, openUse, refusalUses, removeColorArgs, renameColorArgs } from './colors';
-import { ItemDragController, ItemDropProvider, registerDrop } from './dragDrop';
 import { reportText, runChecks, showSetupCheck } from './doctor';
 import { Preview } from './preview';
 import { ThemeEditor } from './theme';
@@ -39,8 +38,9 @@ import { RefactorActions, Refactors } from './refactor';
 let izzy: Izzy;
 let account: Account;
 let catalog: CatalogProvider;
-let components: ComponentsProvider;
 let recent: RecentComponents;
+/** izzy's description of every component, for the Properties view and Catalog › Components. */
+let componentLib: ComponentData;
 let extContext: vscode.ExtensionContext;
 let libraryCheck: LibraryCheck | undefined;
 let tokenHelp: TokenHelp | undefined;
@@ -55,7 +55,7 @@ export async function activate(context: vscode.ExtensionContext) {
   initConfigurePage(context.extensionUri);
   initAddPage(context.extensionUri);
   setExtensionUri(context.extensionUri);
-  context.subscriptions.push(trackRazorEditors());
+  context.subscriptions.push(trackRazorEditors(), onDidChangeInsertTarget(() => cursorMoved()));
   const log = vscode.window.createOutputChannel('IzzyBlazor', { log: true });
   izzy = new Izzy(log);
   // Commands shown and copied start as izzy runs here: `dotnet izzy` where the app pins its own izzy.
@@ -106,21 +106,9 @@ export async function activate(context: vscode.ExtensionContext) {
   };
   context.subscriptions.push({ dispose: () => clearTimeout(askAgain) });
 
-  // Blocks and components can be dragged from these trees into a .razor page.
-  const drag =new ItemDragController((line) => izzy.log.info(line));
+  // The components inserted last, Recent on Catalog › Components; the Catalog view's four kinds.
   recent = new RecentComponents(context.globalState);
-  components = new ComponentsProvider(catalog, recent);
-  const componentsTree = vscode.window.createTreeView('izzy.components', { treeDataProvider: components, showCollapseAll: true, dragAndDropController: drag });
-  context.subscriptions.push(componentsTree, registerDrop(new ItemDropProvider(
-    (line) => izzy.log.info(line),
-    izzy,
-    (e, item) => void handleCliError(account, e, item as ListItem),
-    (item) => { recent.add(item.id); void markDone('added'); },
-    async (dragged) => {
-      const item = (await catalog.all()).find((i) => i.id === dragged.id && i.kind === dragged.kind);
-      if (item && (await reaches(item))) { await insertBlockAtCursor(item); }
-    },
-  )));
+  context.subscriptions.push(vscode.window.createTreeView('izzy.catalog', { treeDataProvider: new CatalogViewProvider() }));
   context.subscriptions.push(log, account);
 
   const cmd = (id: string, fn: (...args: any[]) => unknown) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
@@ -203,7 +191,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.audit.signOut', () => audit.signOut());
   cmd('izzy.audit.showFinding',(key: string, element?: string) => audit.showFinding(key, element));
 
-  const componentData = new ComponentData(izzy);
+  const componentData = componentLib = new ComponentData(izzy);
   const inspector = new Inspector(izzy, account, componentData, (p) => tokenHelp!.colorGroups(p));
   // Native ways into a component's options: Set Option… in the light bulb menu, and a hover on the tag.
   const razor: vscode.DocumentSelector = [{ language: 'aspnetcorerazor' }, { language: 'razor' }, { pattern: '**/*.razor' }];
@@ -242,9 +230,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }, 1500);
   }
 
-  cmd('izzy.refresh', () => { izzy.forget(); catalog.refresh(); components.refresh(); componentData.clear(); return checkCli(); });
-  cmd('izzy.findComponent', async () => { await vscode.commands.executeCommand('izzy.components.focus'); await vscode.commands.executeCommand('list.find'); });
-  cmd('izzy.clearRecentComponents', () => recent.clear());
+  cmd('izzy.refresh', () => { izzy.forget(); catalog.refresh(); componentData.clear(); return checkCli(); });
   const needsComponents = () => {
     if (cliReady()) { return true; }
     void vscode.window.showInformationMessage(`Components need izzy ${MIN_CLI} or later.`, 'Update izzy').then((c) => c && vscode.commands.executeCommand('izzy.installCli'));
@@ -303,13 +289,12 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons' }) => themeEditor.open(arg?.tab));
   // Project › Add…: the Add page, on the item it was last on; its own list is where to pick (Israel, Dec 5).
   cmd('izzy.add', (arg?: unknown) => addPage(lastAddItem(), arg));
-  // Project › Catalog (Israel, Dec 5): izzy's page templates and blocks on the Add page with their list, each on
-  // the one last used; Components shows the Components view, Apps New App's starters and kits.
+  // The Catalog view (Israel, Dec 5): izzy's page templates, blocks and components on the Add page with their list,
+  // each on the one last used; Apps is New App's starters and kits.
   cmd('izzy.catalog', (arg?: { kind?: 'pages' | 'blocks' | 'components' | 'apps'; project?: ProjectInfo }) => {
     const kind = arg?.kind ?? 'pages';
-    if (kind === 'components') { return vscode.commands.executeCommand('izzy.components.focus'); }
     if (kind === 'apps') { return newApp(); }
-    return addPage(lastAddItemOf(kind === 'blocks' ? 'block' : 'template'), arg?.project ? { project: arg.project } : undefined);
+    return addPage(lastAddItemOf(kind === 'blocks' ? 'block' : kind === 'components' ? 'library' : 'template'), arg?.project ? { project: arg.project } : undefined);
   });
   cmd('izzy.newPage', (arg?: unknown) => addPage('page', arg));
   cmd('izzy.newComponent', (arg?: unknown) => addPage('razor', arg));
@@ -415,7 +400,7 @@ async function checkCli() {
   await vscode.commands.executeCommand('setContext', 'izzy.components', cliReady());
   await vscode.commands.executeCommand('setContext', 'izzy.cli', state);
   status.cli = state; status.cliVersion = version; changed();
-  if (state === 'ok') { catalog.refresh(); components?.refresh(); void libraryCheck?.checkAll(); tokenHelp?.refresh(); void warmUp(); }
+  if (state === 'ok') { catalog.refresh(); void libraryCheck?.checkAll(); tokenHelp?.refresh(); void warmUp(); }
 }
 
 /**
@@ -491,6 +476,9 @@ async function installCli() {
 
 async function openItem(item: ListItem, keep = false) {
   izzy.log.info(`Open item: ${item.kind} ${item.id} (${item.name})`);
+  // Components, blocks and page templates have their Catalog page; starters and kits keep the item page (Apps).
+  const onPage = item.kind === 'component' ? `cmp:${item.id}` as const : addItemOf(item);
+  if (onPage && !['page', 'razor', 'crudGrid'].includes(onPage)) { return addPage(onPage); }
   try {
     // describe doesn't always repeat the list's id (components answer with their name only), and every
     // command after this needs it: keep the catalog's id, kind and tier.
@@ -904,6 +892,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
       requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
     };
   };
+  let insertedDoc: vscode.TextDocument | undefined;
   const host: AddHost = {
     templates: async (p) => {
       const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
@@ -978,6 +967,37 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
       await pagesRef?.revealFile(uri);
     },
     output: () => izzy.log.show(),
+    // In izzy list's order (its categories as the site has them: Layout, Typography, Buttons…); a part's summary from its own entry.
+    components: async (p) => {
+      const [all, list] = await Promise.all([componentLib.get(p), izzy.kept<ListItem[]>(['list'], p.root.fsPath).catch(() => [] as ListItem[])]);
+      const order = new Map(list.filter((x) => x.kind === 'component').map((x, k) => [x.id, k]));
+      const partOf = (x: ItemDescription) => (x as { partOf?: string | null }).partOf;
+      const byName = new Map(all.components.map((x) => [x.name, x]));
+      const entry = (x: unknown) => (typeof x === 'string' ? { name: x, summary: byName.get(x)?.summary } : x as { name: string; type?: string; summary?: string });
+      return all.components.filter((x) => !partOf(x)).sort((a, b) => (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6)).map((x) => {
+        const d = x as ItemDescription & { tag?: string; typeParameters?: string[] };
+        return { id: d.id, name: d.name, tag: d.tag ?? d.name, category: d.category, summary: d.summary, tier: String(d.tier), docs: d.docs, picture: d.picture,
+          modes: d.modes, typeParameters: d.typeParameters ?? [], parameters: d.parameters, bindable: d.bindable ?? [],
+          slots: (d.slots ?? []).map(entry), events: (d.events ?? []).map(entry), parts: (d.parts ?? []).map(entry) } satisfies ComponentInfo;
+      });
+    },
+    recent: () => recent.ids(),
+    place: (p, id, file, line, token) => componentPlace(izzy, p, id, file, line, token),
+    insert: async (p, id, at) => {
+      if (!(await insertAtPlace(at, p))) { return false; }
+      insertedDoc = at.doc;
+      noteMoved(at.movedOut);
+      recent.add(id);
+      void markDone('added');
+      return true;
+    },
+    cursor: (p) => razorCursor(p),
+    // The page with the new tag gets the focus, its cursor in the tag, so the Properties view shows that component.
+    properties: async () => {
+      const shown = insertedDoc && vscode.window.visibleTextEditors.find((e) => e.document === insertedDoc);
+      if (insertedDoc && !insertedDoc.isClosed) { await vscode.window.showTextDocument(insertedDoc, { viewColumn: shown?.viewColumn ?? vscode.ViewColumn.Beside, selection: shown?.selection }); }
+      await vscode.commands.executeCommand('izzy.inspect');
+    },
   };
   // A model's .cs file right-clicked in the Explorer picks that model.
   const modelFile = isCrud(item) && arg instanceof vscode.Uri && /\.cs$/i.test(arg.fsPath) ? path.relative(project.root.fsPath, arg.fsPath).split(path.sep).join('/') : undefined;

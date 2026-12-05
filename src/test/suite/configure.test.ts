@@ -9,7 +9,7 @@ import { itemCommand } from '../../cli';
 import { behindText, policyArgs, pullArgs } from '../../configure';
 import { pageAccess } from '../../pages';
 import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
-import { status } from '../../sidebar';
+import { CatalogViewProvider, status } from '../../sidebar';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -49,18 +49,19 @@ suite('Configure', () => {
   setup(() => { posted.length = 0; return reset(); });
   teardown(() => reset());
 
-  test('Configure comes before Add, with your own things; Catalog last, with izzy’s; Pro labels unless the plan is Pro', async () => {
+  test('Configure comes before Add, with your own things; the Catalog view has izzy’s; Pro labels unless the plan is Pro', async () => {
     const { appProvider } = await extension();
     const top = await Promise.all(((await appProvider.getChildren()) ?? []).map(async (n) => ({ node: n, tree: await appProvider.getTreeItem(n) })));
     const order = top.map((r) => label(r.tree)).filter((l) => ['Configure', 'Add', 'Check', 'Maintain', 'Catalog'].includes(l));
-    assert.deepStrictEqual(order, ['Configure', 'Add', 'Check', 'Maintain', 'Catalog']);
+    assert.deepStrictEqual(order, ['Configure', 'Add', 'Check', 'Maintain']);
     const rowsOf = async (name: string) => Promise.all(((await appProvider.getChildren(top.find((r) => label(r.tree) === name)!.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
     // Add: each row opens its item's page directly.
     const add = await rowsOf('Add');
     assert.deepStrictEqual(add.map((t) => [label(t), t.command?.command]), [['New Blank Page…', 'izzy.newPage'], ['New Component…', 'izzy.newComponent'], ['CRUD Data Grid…', 'izzy.addCrudGrid'], ['CRUD Pages…', 'izzy.addCrudPages']]);
     assert.strictEqual(add[3].description, status.pro ? undefined : 'Pro');
-    // Catalog: izzy's designs by kind.
-    const cat = await rowsOf('Catalog');
+    // The Catalog view: izzy's designs by kind.
+    const catalog = new CatalogViewProvider();
+    const cat = catalog.getChildren().map((r) => catalog.getTreeItem(r));
     assert.deepStrictEqual(cat.map((t) => [label(t), t.command?.command, (t.command?.arguments?.[0] as { kind: string }).kind]),
       [['Pages', 'izzy.catalog', 'pages'], ['Blocks', 'izzy.catalog', 'blocks'], ['Components', 'izzy.catalog', 'components'], ['Apps', 'izzy.catalog', 'apps']]);
     // One rule for every label: "Pro" shows unless the plan is Pro. The preview opens Pro features and keeps the labels.
