@@ -8,7 +8,7 @@ import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
-import { AddApp, AddHost, AddItemId, initAddPage, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, isCrud, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -288,9 +288,10 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.newApp', (arg?: unknown) => newApp(asItem(arg)));
   // CRUD: one izzy item whose Mode makes a data grid (one page, edits in a dialog) or separate pages (Pro).
   // izzy.addCrud is the catalog's CRUD item, with izzy's own mode.
-  cmd('izzy.addCrud', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined));
-  cmd('izzy.addCrudGrid', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined, 'Grid'));
-  cmd('izzy.addCrudPages', (uri?: vscode.Uri) => addCrud(uri instanceof vscode.Uri ? uri : undefined, 'Pages'));
+  // CRUD Data Grid and CRUD Pages: the Add page, whose one form switches between them; the catalog's CRUD opens on Data Grid.
+  cmd('izzy.addCrud', (uri?: unknown) => addPage('crudGrid', uri));
+  cmd('izzy.addCrudGrid', (uri?: unknown) => addPage('crudGrid', uri));
+  cmd('izzy.addCrudPages', (uri?: unknown) => addPage('crudPages', uri));
   const preview = new Preview(context, (line) => izzy.log.info(line));
   previewRef = preview;
   context.subscriptions.push(preview);
@@ -818,128 +819,11 @@ async function writeModel(project: ProjectInfo, taken: string[] = []): Promise<{
 }
 
 /** A starting model class, opened for adding properties, then on to its pages. */
-async function createModel(project: ProjectInfo, mode?: CrudMode) {
-  const made = await writeModel(project);
-  if (!made) { return; }
-  const { name, uri } = made;
-  await vscode.window.showTextDocument(uri);
-  const next = await vscode.window.showInformationMessage(`Made Models/${name}.cs. Add the properties your pages need, then make the pages.`, 'Make the Pages\u2026');
-  if (next) { await addCrud(uri, mode); }
-}
-
 type CrudMode = 'Grid' | 'Pages';
 /** `add crud [<Model>] --help` for the app: the models it takes, or one model's settings. */
 const crudWords = (project: ProjectInfo, model?: string) => [...describeWords({ id: 'crud', kind: 'page' }, model), '--project', project.csproj.fsPath];
 const CRUD_TITLE: Record<CrudMode | 'any', string> = { Grid: 'CRUD Data Grid', Pages: 'CRUD Pages', any: 'CRUD' };
 
-/** CRUD Data Grid, CRUD Pages (Pro), or the catalog's CRUD with izzy's own mode: one form, Mode set from the entry. */
-async function addCrud(uri?: vscode.Uri, mode?: CrudMode) {
-  const title = CRUD_TITLE[mode ?? 'any'];
-  if (mode === 'Pages' && !hasPro(account.state.plan)) { await showGate(account, 'pro', { name: title } as ListItem); return; }
-  const project = await pickProject({ requireIzzy: true, uri });
-  if (!project) { return; }
-  const describeFor = (m?: string) => izzy.kept<ItemDescription>(crudWords(project, m), project.root.fsPath);
-  // izzy lists the models it would take, by the checks `add crud` runs, and why a mode is left out for one.
-  let all: CrudModel[];
-  try { all = (await busy(describeFor())).models ?? []; } catch (e) { await handleCliError(account, e); return; }
-  const models = all.filter((m) => m.modes.length);
-  if (!models.length) {
-    const refused = all.map((m) => `${m.name}: ${m.note ?? ''}`).join('\n');
-    const c = await vscode.window.showInformationMessage(`${title} needs a model class.`, {
-      modal: true,
-      detail: (refused
-        ? `None of this app\u2019s models can have pages:\n${refused}`
-        : 'It makes pages from a C# class or record in your app that has an Id property, such as a Customer with an Id and a Name. This app doesn\u2019t have one yet.')
-        + '\n\nCreate a Model makes one in a Models folder for you to add properties to.',
-    }, 'Create a Model\u2026');
-    if (c) { await createModel(project, mode); }
-    return;
-  }
-  const same = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-  const fromFile = uri ? models.find((m) => same(path.join(project.root.fsPath, m.path), uri.fsPath)) : undefined;
-  // izzy describes add crud's settings for each model in this app (its plural, route, store and more): ask for
-  // all of them, as other forms do, with the model first.
-  const model = fromFile?.name ?? models[0].name;
-  let crud: ItemDescription;
-  try { crud = await busy(describeFor(model)); } catch (e) { await handleCliError(account, e); return; }
-  const modeKey = Object.entries(crud.parameters.properties).find(([, p]) => p['x-option'] === 'mode')?.[0];
-  /** izzy's note on a model, with its options named as the form names them: "use --mode pages" \u2192 "use Mode Pages". */
-  const noteOf = (m: string) => {
-    const note = models.find((x) => x.name === m)?.note;
-    if (!note) { return undefined; }
-    const props = Object.entries(crud.parameters.properties);
-    return note.replace(/--([a-z][a-z0-9-]*)(?: ([A-Za-z]\w*))?/g, (all, flag: string, value?: string) => {
-      const p = props.find(([k, s]) => (s['x-option'] ?? k.toLowerCase()) === flag)?.[1];
-      if (!p) { return all; }
-      const label = p.title ?? flag;
-      const choice = value ? p.enum?.find((e) => e.toLowerCase() === value.toLowerCase()) : undefined;
-      return choice ? `${label} ${choice}` : value ? `${label} ${value}` : label;
-    });
-  };
-  const own: Record<string, SettingSchema> = {
-    Model: { type: 'string', title: 'Model', enum: models.map((m) => m.name), default: model, 'x-priority': 'important',
-      description: 'The C# class or record the pages are for.' } as SettingSchema,
-  };
-  // The model list comes first and is the extension's own, even if izzy's settings name one too.
-  // izzy's examples name a Customer model; beside the chosen model they read as the defaults, which the
-  // fields show as placeholders instead.
-  const rest = Object.fromEntries(Object.entries(crud.parameters.properties).filter(([k]) => k.toLowerCase() !== 'model')
-    .map(([k, p]): [string, SettingSchema] => [k, p.description ? { ...p, description: p.description.replace(/\s*\((?:such as |e\.g\. )?Customers?\)/g, '') } : p])
-    // Names that follow the model show as placeholders, so they change with it and stay izzy's when left empty.
-    .map(([k, p]: [string, SettingSchema]) => [k, typeof p.default === 'string' && !p.enum ? { ...p, default: undefined } : p]));
-  const withModel = { ...crud, parameters: { ...crud.parameters, properties: { ...own, ...rest } } } as ItemDescription;
-  // The form opens on the entry's mode, before izzy's defaults for the model come in.
-  const startMode = models.find((x) => x.name === model)?.modes.includes(mode ?? '') ? mode : undefined;
-  if (modeKey && startMode) { withModel.parameters.properties[modeKey] = { ...withModel.parameters.properties[modeKey], default: startMode }; }
-  // Each model's settings as izzy describes them for it: its defaults differ (a model with no DbSet gets the
-  // Memory store, the others Ef), so the form follows the chosen model and the command leaves out only that
-  // model's defaults.
-  const described = new Map<string, ItemDescription>([[model, crud]]);
-  const asking = new Map<string, Promise<ItemDescription>>([[model, Promise.resolve(crud)]]);
-  const describeModel = (m: string) => {
-    if (!asking.has(m)) { asking.set(m, describeFor(m).then((d) => { described.set(m, d); return d; })); }
-    return asking.get(m)!;
-  };
-  const settingsOnly = (d: ItemDescription) => Object.entries(d.parameters.properties).filter(([k]) => k.toLowerCase() !== 'model');
-  const build = (v: Values) => {
-    const { Model, ...values } = v;
-    const m = String(Model ?? model);
-    // Until izzy has described this model, every value is sent, so none is left to another model's default.
-    const d = described.get(m);
-    const props = Object.fromEntries(settingsOnly(d ?? crud).map(([k, p]) => [k, d ? p : { ...p, default: undefined }]));
-    return ['add', 'crud', m, ...settingFlags({ ...crud, parameters: { ...crud.parameters, properties: props } }, values), '--project', project.csproj.fsPath];
-  };
-  // Choices (store, mode) follow the chosen model; names (Activity: Activities, activity, /activities) show
-  // as placeholders, so the fields show what izzy will use when they're left empty.
-  const defaultsOf = async (m: string, choices: boolean) => {
-    const map: Record<string, string | boolean | number> = Object.fromEntries(settingsOnly(await describeModel(m))
-      // An empty text default is kept, so a placeholder from the last model is cleared.
-      .filter(([, p]) => p.default !== undefined && p.default !== null
-        && (choices ? (!!p.enum || p.type === 'boolean') && p.default !== '' : typeof p.default === 'string' && !p.enum))
-      .map(([k, p]) => [k, choices ? p.default as string | boolean | number : String(p.default)]));
-    // The entry's mode (CRUD Pages), else izzy's; a model that can't use it (UserRow: Pages only) starts on one it can.
-    const modes = models.find((x) => x.name === m)?.modes;
-    if (choices && modeKey) {
-      if (mode) { map[modeKey] = mode; }
-      if (modes?.length && !modes.includes(String(map[modeKey]))) { map[modeKey] = modes[0]; }
-    }
-    return map;
-  };
-  const defaults = (v: Values) => defaultsOf(String(v.Model ?? model), true);
-  const placeholders = (v: Values) => defaultsOf(String(v.Model ?? model), false).then((x) => x as Record<string, string>).catch(() => ({}));
-  const notes = (v: Values): Record<string, string> => { const n = noteOf(String(v.Model ?? model)); return n ? { Model: n } : {}; };
-  const names = all.map((m) => m.name);
-  const actions = { newModel: { field: 'Model', label: 'New model…', run: async () => {
-    const made = await writeModel(project, names);
-    if (made) { names.push(made.name); }
-    return made?.name;
-  } } };
-  const chosen = await collect(withModel, title, build, project.root.fsPath, undefined, 'Review Changes', { placeholders, actions, defaults, notes });
-  if (!chosen) { return; }
-  await describeModel(String(chosen.Model ?? model)).catch(() => undefined);
-  const kind = modeKey && chosen[modeKey] === 'Grid' ? 'data grid' : 'pages';
-  await dryRunAndReview(build(chosen), project, `${chosen.Model ?? model} ${kind}`);
-}
 
 // ---------------------------------------------------------------- New Page, New Component
 
@@ -969,7 +853,39 @@ async function addPage(item: AddItemId, arg?: unknown) {
   if (!project) { return; }
   const folder = await chosenFolder(project, arg);
   const descs = new Map<AddItemId, ItemDescription>();
+  // CRUD: izzy's settings for no model in particular, and each model's own (its defaults), asked for as it's picked.
+  let crudAll: ItemDescription | undefined;
+  const crudDescs = new Map<string, ItemDescription>();
+  const crudArgs = (p: ProjectInfo, v: Record<string, unknown>) => {
+    const { Model, Part, ...rest } = v;
+    const m = String(Model ?? '');
+    const d = crudDescs.get(m);
+    const base = d ?? crudAll;
+    if (!base || !m) { return ['add', 'crud', '--project', p.csproj.fsPath]; }
+    // Until izzy has described the model, every value is sent, so none is left to another model's default.
+    const props = Object.fromEntries(Object.entries(base.parameters.properties)
+      .filter(([k]) => k !== 'Model' && k !== 'Part' && !(Part && k === 'Mode'))
+      .map(([k, x]): [string, SettingSchema] => [k, d ? x : { ...x, default: undefined }]));
+    const flags = settingFlags({ ...base, parameters: { ...base.parameters, properties: props } }, Part ? Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'Mode')) : rest);
+    // One of Pages' pages alone is izzy's `add page list|details|form <Model>`.
+    return Part ? ['add', 'page', String(Part).toLowerCase(), m, ...flags, '--project', p.csproj.fsPath] : ['add', 'crud', m, ...flags, '--project', p.csproj.fsPath];
+  };
   const host: AddHost = {
+    crud: async (p) => {
+      crudAll = await izzy.kept<ItemDescription>(crudWords(p), p.root.fsPath);
+      const x = crudAll as ItemDescription & { considerations?: string[] };
+      return { models: (crudAll.models ?? []) as CrudModelInfo[], settings: crudAll.parameters.properties, considerations: x.considerations ?? [] };
+    },
+    crudModel: async (p, model) => {
+      const d = await izzy.kept<ItemDescription>(crudWords(p, model), p.root.fsPath);
+      crudDescs.set(model, d);
+      return d.parameters.properties;
+    },
+    newModel: async (p, taken) => (await writeModel(p, taken))?.name,
+    database: async (p) => configurePage('database', p),
+    account: () => ({ signedIn: isSignedIn(account.state.plan), pro: hasPro(account.state.plan) }),
+    signIn: async () => { await account.signIn(); },
+    getPro: async () => { await showGate(account, 'pro', { name: 'CRUD Pages' } as ListItem); },
     describe: async (p, id) => {
       const desc = await izzy.describe({ id, kind: 'page' }, p.root.fsPath);
       descs.set(id, desc);
@@ -980,6 +896,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
     },
     app: addApp,
     args: (p, id, v) => {
+      if (isCrud(id)) { return crudArgs(p, v); }
       const desc = descs.get(id);
       return ['add', id, ...(desc ? settingFlags(desc, v) : []), '--project', p.csproj.fsPath];
     },
@@ -1011,7 +928,9 @@ async function addPage(item: AddItemId, arg?: unknown) {
     },
     output: () => izzy.log.show(),
   };
-  await showAdd(project, host, item, folder ? { Folder: folder } : undefined);
+  // A model's .cs file right-clicked in the Explorer picks that model.
+  const modelFile = isCrud(item) && arg instanceof vscode.Uri && /\.cs$/i.test(arg.fsPath) ? path.relative(project.root.fsPath, arg.fsPath).split(path.sep).join('/') : undefined;
+  await showAdd(project, host, item, modelFile ? { ModelPath: modelFile } : folder && !isCrud(item) ? { Folder: folder } : undefined);
 }
 
 /** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */

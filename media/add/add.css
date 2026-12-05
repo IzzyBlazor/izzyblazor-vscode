@@ -45,3 +45,27 @@ details.more summary:focus-visible { outline: 1px solid var(--vscode-focusBorder
 .review .status { margin-bottom: 14px; }
 .review-cmd { margin-top: 18px; }
 .review p.dim { margin: 0 0 14px; }
+
+/* CRUD: the models as a list to pick from, each with what it has and the modes izzy can make for it */
+.models { max-height: 300px; overflow: auto; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; }
+.mrow + .mrow { border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.mrow.on { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.mrow.on .dim { color: inherit; opacity: .85; }
+.mpick { display: flex; width: 100%; gap: 10px; align-items: baseline; background: none; border: 0; text-align: left; padding: 6px 10px; cursor: pointer; color: inherit; }
+.mrow:not(.on) .mpick:hover:not([disabled]) { background: var(--vscode-list-hoverBackground); }
+.mpick[disabled] { cursor: default; }
+.mpick:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.mpick .mn { font-weight: 600; flex: none; }
+.mrow.off .mn { font-weight: 400; color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
+.mpick .mf { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mchips { display: flex; gap: 4px; flex: none; }
+.mchips .chip, .chip.tier { font-size: .85em; }
+.chip.tier { margin-left: 6px; font-weight: 400; }
+.mnote { margin: -2px 10px 6px; font-size: .95em; color: var(--vscode-descriptionForeground); }
+.mrow.on .mnote { color: inherit; }
+.mnote.bad { color: var(--vscode-descriptionForeground); }
+.segf { margin: 2px 0 2px; }
+.seg button[disabled] { opacity: .5; cursor: default; }
+.cchips { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 2px 0; }
+p.help.words { margin: -4px 0 6px 12px; color: var(--vscode-descriptionForeground); font-size: .95em; }
+.form .grid2 { max-width: 572px; }

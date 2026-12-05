@@ -1,8 +1,9 @@
 // The Add page outside VS Code, for a look in a browser:
 //   node harness/add.js <repo> <folder with page.json and razor.json> [port]
-// page.json and razor.json are `izzy add page --help --json` and `izzy add razor --help --json`. Open
+// page.json and razor.json are `izzy add page --help --json` and `izzy add razor --help --json`; crud.json is
+// `izzy add crud --help --json` (the models) and crud-model.json `izzy add crud <Model> --help --json`, answered for any model. Open
 // http://127.0.0.1:5127/?item=page (or razor); &state=review, &state=applied, &state=refused or &state=undone show
-// those states, &light the light theme, &name=<Name> types a name, &click=<selector> clicks once drawn (repeatable).
+// those states (item=crudGrid or crudPages for CRUD; &pro, &signedout for the account), &light the light theme, &name=<Name> types a name, &click=<selector> clicks once drawn (repeatable).
 // Codicons show; VS Code Elements load from media/vendor.
 const path = require('path');
 const fs = require('fs');
@@ -11,6 +12,9 @@ const [repo, dataDir] = process.argv.slice(2);
 const port = Number(process.argv[4] || 5127);
 const read = (f) => { const t = fs.readFileSync(path.join(dataDir, f), 'utf8'); return JSON.parse(t.slice(t.indexOf('{'))); };
 const settings = { page: read('page.json').parameters.properties, razor: read('razor.json').parameters.properties };
+const crudAll = fs.existsSync(path.join(dataDir, 'crud.json')) ? read('crud.json') : null;
+const crudModel = fs.existsSync(path.join(dataDir, 'crud-model.json')) ? read('crud-model.json').parameters.properties : null;
+if (crudAll) { settings.crudGrid = settings.crudPages = crudAll.parameters.properties; }
 settings.razor.Parameters.items['x-app-types'] = ['Contact', 'Company', 'Deal', 'Activity', 'Note', 'UserRow'];
 const app = {
   routes: [{ address: '/', file: 'Components/Pages/Home.razor' }, { address: '/deals', file: 'Components/Pages/Deals/Index.razor' }, { address: '/contacts', file: 'Components/Pages/Contacts/Index.razor' }],
@@ -18,7 +22,9 @@ const app = {
 };
 const items = [
   { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'file-add' },
-  { id: 'razor', title: 'New Component', summary: 'A .razor component, used by its tag. No address.', group: 'Pages and components', icon: 'symbol-class' },
+  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Pages and components', icon: 'symbol-class' },
+  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'One page whose grid edits in a dialog.', group: 'For a model', icon: 'table', tier: 'account' },
+  { id: 'crudPages', title: 'CRUD Pages', summary: 'A list, a page for each record, a form.', group: 'For a model', icon: 'files', tier: 'pro' },
 ];
 const vars = (light) => fs.readFileSync(path.join(repo, 'harness', 'configure.js'), 'utf8').match(light ? /\? `([^`]+)`/ : /: `(--vscode-foreground:#CCCCCC[^`]+)`/)[1];
 
@@ -26,7 +32,7 @@ function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
   const item = q.get('item') || 'page';
-  const view = { name: 'SuperCRM', items, settings, errors: {}, app };
+  const view = { name: 'SuperCRM', items, settings, errors: {}, app, account: { signedIn: !q.has('signedout'), pro: q.has('pro') }, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined };
   const files = item === 'page'
     ? [{ path: 'Components/Pages/Invoices.razor', kind: 'new', added: 10, removed: 0 }, { path: 'Components/Layout/NavMenu.razor', kind: 'changed', added: 6, removed: 0 }]
     : [{ path: 'Components/Shared/ContactCard.razor', kind: 'new', added: 15 }, { path: 'Components/Shared/ContactCard.razor.css', kind: 'new', added: 4 }];
@@ -40,8 +46,9 @@ function page(q) {
   const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'item',item:'${item}'});post({type:'state',view:${JSON.stringify(view)}});${typing}setTimeout(()=>{${after}},${name ? 600 : 50});${clicks}});
+ if(m.type==='crudModel'){const s=${JSON.stringify(crudModel)};setTimeout(()=>post({type:'crudModel',model:m.model,settings:s}),200);return;}
  if(m.type==='values'){const v=m.values;post({type:'command',item:m.item,text:'izzy add '+m.item+Object.entries(v).map(([k,x])=>Array.isArray(x)?x.map(y=>' --'+k.toLowerCase().replace(/s$/,'')+' '+y).join(''):' --'+k.toLowerCase()+(x===true?'':' '+x)).join('')});
-  if(m.preview)setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item==='page'?['Components/Pages/'+v.Name+'.razor']:['Components/'+v.Name+'.razor'].concat(v.Css?['Components/'+v.Name+'.razor.css']:[]),changed:m.item==='page'&&v.Nav?['Components/Layout/NavMenu.razor']:[],packages:[],conflicts:[]}),300);}
+  if(m.preview)setTimeout(()=>post({type:'summary',item:m.item,key:JSON.stringify(v),created:m.item.startsWith('crud')?['Components/Pages/'+v.Model+'s/Index.razor','Components/Pages/'+v.Model+'s/'+v.Model+'Dialog.razor']:m.item==='page'?['Components/Pages/'+v.Name+'.razor']:['Components/'+v.Name+'.razor'].concat(v.Css?['Components/'+v.Name+'.razor.css']:[]),changed:m.item.startsWith('crud')?['Program.cs','Components/Layout/NavMenu.razor']:m.item==='page'&&v.Nav?['Components/Layout/NavMenu.razor']:[],packages:[],conflicts:[]}),300);}
  },getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>

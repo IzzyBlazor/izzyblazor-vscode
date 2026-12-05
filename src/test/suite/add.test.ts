@@ -18,10 +18,10 @@ Shown:
 ${shownText()}`); } await wait(100); }
 }
 /** The page's view once izzy's settings for the item and the app's facts are in. */
-const ready = (item: 'page' | 'razor') => until(() => { const v = lastOf<{ view: AddView }>('state')?.view; return v?.settings[item] && v.app ? v : undefined; }, 60_000);
+const ready = (item: 'page' | 'razor' | 'crudGrid') => until(() => { const v = lastOf<{ view: AddView }>('state')?.view; return v?.settings[item] && v.app ? v : undefined; }, 60_000);
 
 /** Review Changes, then Apply or Discard; resolves with the review shown. */
-async function review(item: 'page' | 'razor', values: Record<string, unknown>, apply: boolean) {
+async function review(item: 'page' | 'razor' | 'crudGrid', values: Record<string, unknown>, apply: boolean) {
   posted.length = 0;
   const done = fromAddPage({ type: 'review', item, values });
   const r = await until(() => lastOf<ReviewMsg>('review'), 60_000);
@@ -113,5 +113,56 @@ suite('Add page', () => {
     await vscode.commands.executeCommand('izzy.newPage', folder);
     const item = await until(() => lastOf<{ initial?: Record<string, unknown> }>('item'));
     assert.deepStrictEqual(item.initial, { Folder: 'Components/Pages' });
+  });
+
+  test('CRUD: izzy’s models with their modes and reasons, each model’s own defaults, one page alone, Apply and Undo', async () => {
+    await vscode.commands.executeCommand('izzy.addCrudGrid');
+    const view = await ready('crudGrid');
+    assert.strictEqual((lastOf<{ item: string }>('item'))?.item, 'crudGrid');
+    const models = view.crud!.models;
+    // izzy's list (add crud --help --json), with the columns the page offers.
+    for (const n of ['Note', 'UserRow', 'CompanyLogo']) { assert.ok(models.some((m) => m.name === n), `izzy’s models: ${models.map((m) => m.name).join(', ')}`); }
+    const userRow = models.find((m) => m.name === 'UserRow')!;
+    assert.deepStrictEqual(userRow.modes, ['Pages'], 'UserRow’s key is typed by people: Pages only.');
+    assert.match(userRow.note ?? '', /typed by people/);
+    assert.ok(models.find((m) => m.name === 'Note')!.columns?.some((c) => c.name === 'Title' && c.searchable), 'The columns come with the model.');
+    assert.ok(view.account.signedIn, 'The tests need izzy signed in.');
+
+    // Each model's own settings: UserRow has no DbSet, so izzy's store for it is Memory; Note's is Ef.
+    const settingsOf = async (model: string) => {
+      posted.length = 0;
+      await fromAddPage({ type: 'crudModel', model });
+      return lastOf<{ settings: Record<string, { default?: unknown }> }>('crudModel')!.settings;
+    };
+    assert.strictEqual((await settingsOf('UserRow')).Store.default, 'Memory');
+    assert.strictEqual((await settingsOf('Note')).Store.default, 'Ef');
+
+    // The command: the model's own defaults aren't sent; a changed choice is; one page alone is izzy's add page list.
+    const command = async (values: Record<string, unknown>) => {
+      await fromAddPage({ type: 'values', item: 'crudGrid', values, preview: false });
+      return lastOf<{ text: string }>('command')!.text;
+    };
+    assert.match(await command({ Model: 'Note', Mode: 'Grid' }), /izzy add crud Note$/);
+    assert.match(await command({ Model: 'Note', Mode: 'Grid', Store: 'Memory' }), /izzy add crud Note --store Memory$/);
+    assert.match(await command({ Model: 'Note', Mode: 'Pages', Part: 'List' }), /izzy add page list Note$/);
+    assert.match(await command({ Model: 'Note', Mode: 'Grid', Columns: ['Title,Body'], Search: ['none'] }), /--fields Title,Body --search none/);
+
+    // Apply: izzy writes with --expect; Undo puts the app back.
+    izzyRuns.length = 0;
+    await review('crudGrid', { Model: 'Note', Mode: 'Grid' }, true);
+    const applied = lastOf<{ created: string[] }>('applied');
+    assert.ok(applied?.created.some((f) => /Note.*\.razor$/.test(f)), JSON.stringify(applied));
+    const changed = differences();
+    assert.ok(changed.some((d) => /^added .*EfNoteStore\.cs$/.test(d)) && changed.includes('changed Program.cs'), changed.join(', '));
+    assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'crud' && a[2] === 'Note' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
+    await fromAddPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo leaves the app as it was.');
+  });
+
+  test('CRUD Pages opens the same page on Pages; a model’s .cs file picks that model', async () => {
+    await vscode.commands.executeCommand('izzy.addCrudPages', vscode.Uri.file(file('Data/Note.cs')));
+    const item = await until(() => lastOf<{ item: string; initial?: Record<string, unknown> }>('item'));
+    assert.deepStrictEqual([item.item, item.initial], ['crudPages', { ModelPath: 'Data/Note.cs' }]);
+    assert.deepStrictEqual(differences(), [], 'Opening writes nothing.');
   });
 });

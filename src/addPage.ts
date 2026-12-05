@@ -8,22 +8,36 @@
 // media/add (plain script and styles, VS Code's theme variables only), and it talks to this file only through the
 // messages below. This side runs izzy, opens files and diffs, and keeps nothing the page can work out.
 import * as vscode from 'vscode';
-import { ChangeSet, CliError, commandLine, SettingSchema } from './cli';
+import { ChangeSet, CliError, commandLine, CrudModel, SettingSchema } from './cli';
 import { copyText } from './copy';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
 import { ProjectInfo } from './project';
 import { PageReview, ReviewPage } from './review';
 
-/** The items the page adds, in the order of its list. Later builds add CRUD, Page Templates and Blocks. */
-export type AddItemId = 'page' | 'razor';
+/** The items the page adds, in the order of its list. Later builds add Page Templates and Blocks. */
+export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages';
+export const isCrud = (id: AddItemId) => id === 'crudGrid' || id === 'crudPages';
 
-export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string }
+/** `tier`: what it needs, labeled in the list while the person hasn't it. */
+export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro' }
 
 export const ADD_ITEMS: AddItem[] = [
   { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'file-add' },
-  { id: 'razor', title: 'New Component', summary: 'A .razor component, used by its tag. No address.', group: 'Pages and components', icon: 'symbol-class' },
+  { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Pages and components', icon: 'symbol-class' },
+  // One form for both: Mode switches between them, and the item follows.
+  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'One page whose grid edits in a dialog.', group: 'For a model', icon: 'table', tier: 'account' },
+  { id: 'crudPages', title: 'CRUD Pages', summary: 'A list, a page for each record, a form.', group: 'For a model', icon: 'files', tier: 'pro' },
 ];
+
+/** CRUD: izzy's models (`add crud --help --json`'s `models`, with their columns) and its settings for no model in particular. */
+export interface AddCrud { models: CrudModelInfo[]; settings: Record<string, SettingSchema>; considerations: string[] }
+/** A model as izzy lists it for CRUD, with the columns it can show, search and filter. */
+export interface CrudModelInfo extends CrudModel {
+  key?: string;
+  contexts?: string[];
+  columns?: { name: string; label: string; kind: string; shown: boolean; required: boolean; neededFor: string[]; searchable: boolean; searchDefault: boolean; filter: string | null; filterDefault: boolean }[];
+}
 
 /** What the page needs to know about the app to check settings before izzy runs, and to offer its choices. */
 export interface AddApp {
@@ -46,6 +60,9 @@ export interface AddView {
   settings: Partial<Record<AddItemId, Record<string, SettingSchema>>>;
   errors: Partial<Record<AddItemId, string>>;
   app?: AddApp;
+  crud?: AddCrud;
+  /** Signed in (CRUD needs a free account) and Pro: what the gates say. */
+  account: { signedIn: boolean; pro: boolean };
 }
 
 /** What the page can ask for. */
@@ -66,12 +83,30 @@ export type AddMessage =
   | { type: 'siteMap'; path: string }
   | { type: 'output' }
   /** A folder field's Browse: the IDE's folder picker, the answer relative to the app. */
-  | { type: 'browse'; item: AddItemId; field: string; value?: string };
+  | { type: 'browse'; item: AddItemId; field: string; value?: string }
+  /** A model's own settings for CRUD (its plural, address and store), answered with `crudModel`. */
+  | { type: 'crudModel'; model: string }
+  | { type: 'openModel'; path: string; line: number }
+  /** A model class written for the person (New Model Class…), then the list again. */
+  | { type: 'newModel' }
+  /** Configure › Database, where Make Models from Tables is. */
+  | { type: 'database' }
+  | { type: 'signIn' }
+  | { type: 'getPro' };
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface AddHost {
   /** izzy's settings for an item (`add <id> --help --json`), kept between opens. */
   describe: (project: ProjectInfo, id: AddItemId) => Promise<Record<string, SettingSchema>>;
+  /** `add crud --help --json`: the models and the settings for none in particular. */
+  crud: (project: ProjectInfo) => Promise<AddCrud>;
+  /** `add crud <Model> --help --json`: that model's settings, its defaults in them. */
+  crudModel: (project: ProjectInfo, model: string) => Promise<Record<string, SettingSchema>>;
+  newModel: (project: ProjectInfo, taken: string[]) => Promise<string | undefined>;
+  database: (project: ProjectInfo) => Promise<void>;
+  account: () => { signedIn: boolean; pro: boolean };
+  signIn: () => Promise<void>;
+  getPro: () => Promise<void>;
   app: (project: ProjectInfo) => Promise<AddApp>;
   /** izzy's arguments for an item's values, `--project` last. */
   args: (project: ProjectInfo, id: AddItemId, values: Record<string, unknown>) => string[];
@@ -117,7 +152,7 @@ export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItem
   }
   const again = current?.project.root.fsPath === project.root.fsPath;
   if (!again) {
-    current = { project, host, item, ready: false, queue: [], view: { name: project.name, items: ADD_ITEMS, settings: {}, errors: {} } };
+    current = { project, host, item, ready: false, queue: [], view: { name: project.name, items: ADD_ITEMS, settings: {}, errors: {}, account: host.account() } };
     panel.title = `Add · ${project.name}`;
     panel.webview.html = html(panel.webview);
   }
@@ -141,19 +176,24 @@ async function load() {
   if (!c) { return; }
   const settings: AddView['settings'] = {};
   const errors: AddView['errors'] = {};
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  let crud: AddCrud | undefined;
   const [app] = await Promise.all([
     c.host.app(c.project).catch(() => undefined),
-    ...c.view.items.map(async (i) => {
-      try { settings[i.id] = await c.host.describe(c.project, i.id); } catch (e) { errors[i.id] = e instanceof Error ? e.message : String(e); }
+    ...c.view.items.filter((i) => !isCrud(i.id)).map(async (i) => {
+      try { settings[i.id] = await c.host.describe(c.project, i.id); } catch (e) { errors[i.id] = why(e); }
     }),
+    c.host.crud(c.project).then((x) => { crud = x; }, (e) => { errors.crudGrid = errors.crudPages = why(e); }),
   ]);
   if (current !== c) { return; }
-  c.view = { ...c.view, settings, errors, app };
+  if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
+  c.view = { ...c.view, settings, errors, app, crud, account: c.host.account() };
   post({ type: 'state', view: c.view });
 }
 
 /** "the page Invoices", "the component ContactCard": what the review and Undo call it. */
-export const addLabel = (id: AddItemId, values: Record<string, unknown>) => `the ${id === 'page' ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`;
+export const addLabel = (id: AddItemId, values: Record<string, unknown>) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
+  : `the ${id === 'page' ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`);
 
 async function onMessage(m: AddMessage) {
   const c = current;
@@ -218,6 +258,23 @@ async function onMessage(m: AddMessage) {
     case 'preview': await c.host.preview(c.project, fileOf(c, m.path), m.address); return;
     case 'siteMap': await c.host.siteMap(fileOf(c, m.path)); return;
     case 'output': c.host.output(); return;
+    case 'crudModel': {
+      try { post({ type: 'crudModel', model: m.model, settings: await c.host.crudModel(c.project, m.model) }); } catch (e) { post({ type: 'crudModel', model: m.model, error: e instanceof Error ? e.message : String(e) }); }
+      return;
+    }
+    case 'openModel': {
+      const line = Math.max(0, m.line - 1);
+      await vscode.window.showTextDocument(fileOf(c, m.path), { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Range(line, 0, line, 0) });
+      return;
+    }
+    case 'newModel': {
+      const made = await c.host.newModel(c.project, c.view.crud?.models.map((x) => x.name) ?? []);
+      if (made) { await load(); post({ type: 'pickModel', model: made }); }
+      return;
+    }
+    case 'database': await c.host.database(c.project); return;
+    case 'signIn': await c.host.signIn(); c.view.account = c.host.account(); await load(); return;
+    case 'getPro': await c.host.getPro(); return;
     case 'browse': {
       const root = c.project.root;
       const start = m.value ? vscode.Uri.joinPath(root, ...m.value.split('/')) : root;
