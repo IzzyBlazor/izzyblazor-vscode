@@ -221,7 +221,8 @@ export class ComponentsProvider implements vscode.TreeDataProvider<ComponentNode
 const byName = (a: ListItem, b: ListItem) => a.name.localeCompare(b.name);
 
 /** Search the catalog from the Command Palette: one Quick Pick over every item, with per-item buttons. */
-export async function searchCatalog(catalog: CatalogProvider): Promise<ListItem | undefined> {
+/** Search Catalog; `kinds` limits it to some kinds (Project › Add › Block… lists blocks). */
+export async function searchCatalog(catalog: CatalogProvider, kinds?: string[]): Promise<ListItem | undefined> {
   const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { item?: ListItem }>();
   qp.title = 'IzzyBlazor catalog';
   qp.placeholder = 'Search starters, app kits, blocks and components';
@@ -231,8 +232,9 @@ export async function searchCatalog(catalog: CatalogProvider): Promise<ListItem 
   qp.show();
   const items = await catalog.all();
   const picks: (vscode.QuickPickItem & { item?: ListItem })[] = [];
+  if (kinds) { qp.title = 'Add a block'; qp.placeholder = 'Search the blocks'; }
   for (const group of KIND_GROUPS) {
-    const inGroup = items.filter((i) => group.kinds.includes(i.kind));
+    const inGroup = items.filter((i) => group.kinds.includes(i.kind) && (!kinds || kinds.includes(i.kind)));
     if (!inGroup.length) { continue; }
     picks.push({ label: group.label, kind: vscode.QuickPickItemKind.Separator });
     for (const item of inGroup) {

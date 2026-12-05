@@ -220,6 +220,15 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       ({ type: 'action', label, icon, description, tooltip, command: { command, title: label, arguments: args } });
     const arg = { project };
     switch (group) {
+      case 'Add': {
+        const kind = (label: string, icon: string, k: string, description: string, tooltip: string) => act(label, icon, 'izzy.addKind', [{ kind: k, project }], description, tooltip);
+        return [
+          kind('Page…', 'file-add', 'page', 'blank, with an address', 'A .razor page with an address, on the Add page.'),
+          kind('Component…', 'symbol-class', 'component', 'used by tag', 'A .razor component used by tag, on the Add page.'),
+          kind('CRUD…', 'table', 'crud', 'list, add, edit, delete a model', 'Pages that list, add, edit and delete a model class’s records: CRUD Data Grid or CRUD Pages, on the Add page.'),
+          kind('Block…', 'layout', 'block', 'a section in a page', 'A ready-made section, such as a hero or pricing, from the catalog.'),
+        ];
+      }
       case 'Configure': {
         if (!this.config) { return []; }
         // One row each, with izzy's state; a row izzy couldn't read still opens its form, which says why.
@@ -297,10 +306,8 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     nodes.push({ type: 'group', label: 'Configure', icon: 'settings', project,
       description: warns.length ? `${warns.length} ${warns.length === 1 ? 'thing' : 'things'} to look at` : undefined,
       tooltip: warns.length ? warns.join('\n\n') : 'What the app is set up with: its email, its database, how people sign in and who may open each page.' });
-    // One row: the Add page has the list of what can be added, which grows (page templates, admin pages, blocks).
-    nodes.push({ type: 'action', label: 'Add…', icon: 'add', description: 'pages, components, CRUD',
-      tooltip: 'Opens the Add page: a new page or component, CRUD for a model, and more.',
-      command: { command: 'izzy.add', title: 'Add…', arguments: [{ project }] } });
+    // Shortcuts by kind, not one per item (Israel, Dec 5): the Add page's list grows, these rows don't.
+    nodes.push({ type: 'group', label: 'Add', icon: 'add', project, tooltip: 'Kinds of thing to add. The Add page lists each one; the Catalog has page designs and blocks to browse.' });
     // Closed groups say why to open them.
     const audit = await latestAudit(project);
     nodes.push({ type: 'group', label: 'Check', icon: 'checklist', project,
@@ -338,8 +345,8 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         return t;
       }
       case 'group': {
-        // Groups start closed and say when they need a look.
-        const t = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.Collapsed);
+        // Add is the everyday one; the others start closed and say when they need a look.
+        const t = new vscode.TreeItem(node.label, node.label === 'Add' ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
         t.id = `${node.project.root.fsPath}#${node.label}#3`;
         t.description = node.description;
         t.tooltip = node.tooltip;

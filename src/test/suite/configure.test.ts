@@ -49,15 +49,16 @@ suite('Configure', () => {
   setup(() => { posted.length = 0; return reset(); });
   teardown(() => reset());
 
-  test('Configure comes before Add…, one row opening the Add page; Pro labels unless the plan is Pro', async () => {
+  test('Configure comes before Add, whose rows are kinds of thing; Pro labels unless the plan is Pro', async () => {
     const { appProvider } = await extension();
     const top = await Promise.all(((await appProvider.getChildren()) ?? []).map(async (n) => ({ node: n, tree: await appProvider.getTreeItem(n) })));
-    const order = top.map((r) => label(r.tree)).filter((l) => ['Configure', 'Add…', 'Check', 'Maintain'].includes(l));
-    assert.deepStrictEqual(order, ['Configure', 'Add…', 'Check', 'Maintain']);
-    // Add… is one row, not a group: the Add page has the list.
-    const add = top.find((r) => label(r.tree) === 'Add…')!.tree;
-    assert.strictEqual(add.collapsibleState, vscode.TreeItemCollapsibleState.None);
-    assert.strictEqual(add.command?.command, 'izzy.add');
+    const order = top.map((r) => label(r.tree)).filter((l) => ['Configure', 'Add', 'Check', 'Maintain'].includes(l));
+    assert.deepStrictEqual(order, ['Configure', 'Add', 'Check', 'Maintain']);
+    // Shortcuts by kind, not one per item: the Add page has the list.
+    const add = top.find((r) => label(r.tree) === 'Add')!;
+    const rows = await Promise.all(((await appProvider.getChildren(add.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
+    assert.deepStrictEqual(rows.map((t) => [label(t), (t.command?.arguments?.[0] as { kind: string }).kind]), [['Page…', 'page'], ['Component…', 'component'], ['CRUD…', 'crud'], ['Block…', 'block']]);
+    assert.ok(rows.every((t) => t.command?.command === 'izzy.addKind'));
     // One rule for every label: "Pro" shows unless the plan is Pro. The preview opens Pro features and keeps the labels.
     assert.deepStrictEqual(['free', 'preview', 'pro', 'ci'].map((p) => [hasPro(p as never), labelsPro(p as never)]), [[false, true], [true, true], [true, false], [true, false]]);
     assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'Pro');

@@ -110,13 +110,21 @@ suite('Add page', () => {
     assert.deepStrictEqual(differences(), [], 'Undo leaves the app as it was.');
   });
 
-  test('Project › Add… opens the Add page on the item it was last on', async () => {
+  test('Add… opens the Add page on the item it was last on; Add › CRUD… on the CRUD item last used', async () => {
+    await vscode.commands.executeCommand('izzy.addCrudPages');
+    await until(() => lastOf<{ item: string }>('item')?.item === 'crudPages' || undefined);
     await vscode.commands.executeCommand('izzy.newComponent');
     await until(() => lastOf<{ item: string }>('item')?.item === 'razor' || undefined);
     closeAdd();
     posted.length = 0;
     await vscode.commands.executeCommand('izzy.add');
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'razor');
+    posted.length = 0;
+    await vscode.commands.executeCommand('izzy.addKind', { kind: 'crud' });
+    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'crudPages');
+    posted.length = 0;
+    await vscode.commands.executeCommand('izzy.addKind', { kind: 'page' });
+    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'page');
   });
 
   test('a folder right-clicked in the Explorer fills in Folder', async () => {
