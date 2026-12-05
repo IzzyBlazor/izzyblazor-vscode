@@ -53,8 +53,8 @@ vscode-button .pro { margin-left: 6px; color: inherit; border-color: currentColo
 details.more { margin-top: 10px; }
 details.more summary { cursor: pointer; padding: 6px 0; display: flex; gap: 8px; align-items: baseline; list-style: none; }
 details.more summary::-webkit-details-marker { display: none; }
-details.more summary::before { content: '\25B8'; color: var(--vscode-foreground); width: 10px; flex: none; }
-details.more[open] summary::before { content: '\25BE'; }
+details.more summary::before { content: '\25B6'; color: var(--vscode-foreground); width: 10px; flex: none; font-size: .75em; }
+details.more[open] summary::before { content: '\25BC'; }
 details.more summary .mt { font-weight: 600; flex: none; }
 details.more summary .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 details.more summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
@@ -189,3 +189,6 @@ body.vscode-high-contrast .addcols .chip, body.vscode-high-contrast-light .addco
    row they take the editor's background, which every selection color stands apart from. */
 .addcols .mrow.on .chip { background: var(--vscode-editor-background); border-color: var(--vscode-editor-background); }
 body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-light .addcols .mrow.on .chip { border-color: var(--vscode-contrastBorder); }
+/* Chips as the canvas has them: 20px high, a smaller font. The folder is a path, in the editor's font. */
+.addcols .chips .chip { height: 20px; box-sizing: border-box; font-size: .9em; padding: 0 6px 0 8px; }
+[data-field="FolderPath"] vscode-textfield::part(input), [data-field="FolderPath"] vscode-textfield { font-family: var(--vscode-editor-font-family); }

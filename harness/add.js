@@ -18,7 +18,7 @@ if (crudAll) { settings.crudGrid = settings.crudPages = crudAll.parameters.prope
 settings.razor.Parameters.items['x-app-types'] = ['Contact', 'Company', 'Deal', 'Activity', 'Note', 'UserRow'];
 const app = {
   routes: [{ address: '/', file: 'Components/Pages/Home.razor' }, { address: '/deals', file: 'Components/Pages/Deals/Index.razor' }],
-  layouts: ['EmptyLayout', 'MainLayout'], defaultLayout: 'MainLayout', nav: true, signIn: true, policies: ['ViewRecords', 'EditRecords', 'ManageUsers', 'ViewAudit'],
+  layouts: ['EmptyLayout', 'MainLayout'], defaultLayout: 'MainLayout', nav: true, db: { provider: 'SQLite', context: 'ApplicationDbContext', connection: 'DefaultConnection' }, signIn: true, policies: ['ViewRecords', 'EditRecords', 'ManageUsers', 'ViewAudit'],
 };
 const items = [
   { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages and components', icon: 'new-file' },

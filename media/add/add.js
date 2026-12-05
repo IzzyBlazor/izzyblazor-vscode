@@ -553,7 +553,11 @@
     const can = isPro();
     const stores = (izzyOf('crudGrid').Store?.enum || []).map((x) => [x, `${STORES[x] || x}${proTier('Store', x) && labelPro() ? ' (Pro)' : ''}`]);
     const ctx = (mm?.contexts || []);
-    const storeNote = store === 'Ef' ? (ctx.length === 1 ? ctx[0] : '') : store === 'Memory' ? 'Kept in memory until the app stops.' : '';
+    // "AppDbContext · DefaultConnection (SQLite)": the context the pages use, and the app's connection from database --json.
+    const db = view.app?.db || {};
+    const ctxNow = String(cval('Context') || ctx[0] || db.context || '');
+    const connNow = String(C().Connection || db.connection || '');
+    const storeNote = store === 'Ef' ? [ctxNow, connNow ? `${connNow}${db.provider ? ` (${db.provider})` : ''}` : ''].filter(Boolean).join(' · ') : store === 'Memory' ? 'Kept in memory until the app stops.' : '';
     const chipList = (n, list) => list.map((x) => `<span class="chip">${esc(x)}${can ? `<vscode-icon name="close" action-icon size="12" data-unpick="${n}" data-v="${esc(x)}" label="Remove ${esc(x)}"></vscode-icon>` : ''}</span>`).join('');
     const adder = (n, list) => {
       if (!can || !tm) { return ''; }
@@ -573,12 +577,16 @@
       ${can ? '' : '<p class="help">Picking them is Pro.</p>'}</div>`;
     const layouts = view.app?.layouts || [];
     const conn = ['Dapper', 'Http'].includes(store);
-    const connHtml = ctx.length > 1 || conn ? `<div class="f" data-field="Context">${lab('Connection and context')}${ctx.length > 1 ? select('Context', 'Context', ctx.map((x) => [x, x]), cval('Context') || ctx[0]) : ''}${conn ? textField('Connection', C().Connection ?? '', 'Connection', 'DefaultConnection') : ''}</div>` : '';
+    // Entity Framework: the connection and the context as one choice ("DefaultConnection · AppDbContext"); Dapper and an
+    // API: the connection's name. In memory needs neither.
+    const pair = (x) => [connNow || db.connection, x].filter(Boolean).join(' · ');
+    const connHtml = store === 'Ef' && (ctx.length || db.context) ? `<div class="f" data-field="Context">${lab('Connection and context')}${select('Context', 'Connection and context', (ctx.length ? ctx : [db.context]).map((x) => [x, pair(x)]), ctxNow)}</div>`
+      : conn ? `<div class="f" data-field="Connection">${lab('Connection')}${textField('Connection', C().Connection ?? '', 'Connection', db.connection || 'DefaultConnection')}</div>` : '';
     const inner = [
       `<div class="f" data-field="Store">${lab('Where the data lives')}${select('Store', 'Where the data lives', stores, store)}${storeNote ? `<p class="help">${esc(storeNote)}</p>` : ''}</div>`,
       several() ? '' : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight">${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</div>
         <p class="help">Plural and singular: “Add a ${esc(one)}”, “3 ${esc(pl)}”.</p></div>`,
-      `<div class="f" data-field="Nav">${lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}${textField('Icon', C().Icon ?? '', 'Icon', 'Rows3', 'class="icon"')}</div></div>`,
+      `<div class="f" data-field="Nav">${lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}${textField('Icon', C().Icon ?? '', 'Icon', String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1]?.replace(/^Lucide\./, '') || ''), 'class="icon"')}</div></div>`,
       searchHtml, filtersHtml,
       `<div class="grid2"><div class="f" data-field="FolderPath">${lab('Folder')}${folderField('FolderPath', folderPath(), '')}</div>
         ${layouts.length > 1 ? `<div class="f" data-field="Layout">${lab('Layout')}${select('Layout', 'Layout', layouts.map((l) => [l, l]), C().Layout || defaultLayout() || layouts[0])}</div>` : '<div></div>'}

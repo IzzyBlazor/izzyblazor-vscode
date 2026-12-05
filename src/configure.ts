@@ -105,7 +105,8 @@ export function isSetUp(state: ConfigState): boolean {
 }
 
 const PROVIDERS: Record<string, string> = { sqlite: 'SQLite', sqlserver: 'SQL Server', postgres: 'PostgreSQL', smtp: 'SMTP' };
-const providerName = (p: string) => PROVIDERS[p] ?? p;
+/** A provider as people name it: sqlite → SQLite. */
+export const providerName = (p: string) => PROVIDERS[p] ?? p;
 const value = (s: Schema, name: string) => { const v = s.properties[name]?.default; return v === undefined || v === null || v === '' ? undefined : String(v); };
 
 /** A row's label, its short state (the description) and what a tooltip says. */

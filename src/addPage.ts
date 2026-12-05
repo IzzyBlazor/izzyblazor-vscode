@@ -54,6 +54,8 @@ export interface AddApp {
   /** Sign-in is set up: who may open a page is a choice, with the app's policies. */
   signIn: boolean;
   policies: string[];
+  /** The app's database as `database --json` has it: for Where the data lives and Connection and context. */
+  db?: { provider?: string; context?: string; connection?: string };
 }
 
 /** What the page shows, sent whole. */

@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
+import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, isCrud, showAdd } from './addPage';
@@ -946,7 +946,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
 
 /** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */
 async function addApp(project: ProjectInfo): Promise<AddApp> {
-  const [routes, layouts, nav, auth, defaultLayout] = await Promise.all([
+  const [routes, layouts, nav, auth, defaultLayout, db] = await Promise.all([
     findRoutes(project).catch(() => [] as Route[]),
     vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50)
       .then((us) => us.map((u) => path.basename(u.fsPath, '.razor')).sort(), () => [] as string[]),
@@ -961,11 +961,13 @@ async function addApp(project: ProjectInfo): Promise<AddApp> {
       }
       return undefined;
     }, () => undefined),
+    readConfig(project, 'database').then((s) => s as DatabaseState, () => undefined),
   ]);
   return {
     defaultLayout,
     routes: routes.map((r) => ({ address: r.template, file: path.relative(project.root.fsPath, r.uri.fsPath).split(path.sep).join('/') })),
     layouts, nav, signIn: !!auth && isSetUp(auth), policies: (auth?.policies ?? []).map((x) => x.name),
+    db: db ? { provider: db.provider ? providerName(db.provider) : undefined, context: db.context?.name, connection: db.connection?.name } : undefined,
   };
 }
 
