@@ -49,17 +49,17 @@ suite('Configure', () => {
   setup(() => { posted.length = 0; return reset(); });
   teardown(() => reset());
 
-  test('Configure comes before Add, and CRUD Pages says Pro unless the plan is Pro', async () => {
+  test('Configure comes before Add…, one row opening the Add page; Pro labels unless the plan is Pro', async () => {
     const { appProvider } = await extension();
     const top = await Promise.all(((await appProvider.getChildren()) ?? []).map(async (n) => ({ node: n, tree: await appProvider.getTreeItem(n) })));
-    const groups = top.map((r) => label(r.tree)).filter((l) => ['Configure', 'Add', 'Check', 'Maintain'].includes(l));
-    assert.deepStrictEqual(groups, ['Configure', 'Add', 'Check', 'Maintain']);
-    const add = top.find((r) => label(r.tree) === 'Add')!;
-    const rows = await Promise.all(((await appProvider.getChildren(add.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
+    const order = top.map((r) => label(r.tree)).filter((l) => ['Configure', 'Add…', 'Check', 'Maintain'].includes(l));
+    assert.deepStrictEqual(order, ['Configure', 'Add…', 'Check', 'Maintain']);
+    // Add… is one row, not a group: the Add page has the list.
+    const add = top.find((r) => label(r.tree) === 'Add…')!.tree;
+    assert.strictEqual(add.collapsibleState, vscode.TreeItemCollapsibleState.None);
+    assert.strictEqual(add.command?.command, 'izzy.add');
     // One rule for every label: "Pro" shows unless the plan is Pro. The preview opens Pro features and keeps the labels.
     assert.deepStrictEqual(['free', 'preview', 'pro', 'ci'].map((p) => [hasPro(p as never), labelsPro(p as never)]), [[false, true], [true, true], [true, false], [true, false]]);
-    assert.strictEqual(rows.find((t) => label(t) === 'CRUD Pages…')?.description, status.pro ? 'list, record, form' : 'Pro · list, record, form');
-    assert.deepStrictEqual(rows.slice(0, 2).map((t) => [label(t), t.description]), [['New Blank Page…', 'with an address'], ['New Component…', 'A .razor component used by tag']]);
     assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'Pro');
   });
 

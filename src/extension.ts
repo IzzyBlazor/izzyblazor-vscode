@@ -8,7 +8,7 @@ import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, isCrud, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, isCrud, lastAddItem, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -314,6 +314,8 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
   cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons' }) => themeEditor.open(arg?.tab));
+  // Project › Add…: the Add page, on the item it was last on; its own list is where to pick (Israel, Dec 5).
+  cmd('izzy.add', (arg?: unknown) => addPage(lastAddItem(), arg));
   cmd('izzy.newPage', (arg?: unknown) => addPage('page', arg));
   cmd('izzy.newComponent', (arg?: unknown) => addPage('razor', arg));
   cmd('izzy.newColor', (arg?: unknown) => newColor(arg));

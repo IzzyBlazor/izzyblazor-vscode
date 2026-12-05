@@ -220,13 +220,6 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       ({ type: 'action', label, icon, description, tooltip, command: { command, title: label, arguments: args } });
     const arg = { project };
     switch (group) {
-      case 'Add': return [
-        act('New Blank Page\u2026', 'file-add', 'izzy.newPage', [arg], 'with an address', 'A .razor page with an address, its render mode and layout, and a link in the navigation.'),
-        act('New Component\u2026', 'symbol-class', 'izzy.newComponent', [arg], 'A .razor component used by tag', 'A .razor component used by tag.'),
-        act('CRUD Data Grid\u2026', 'table', 'izzy.addCrudGrid', [], 'one page, dialogs', 'One page whose grid lists a model class\u2019s records and adds, edits and deletes them in a dialog.'),
-        act('CRUD Pages\u2026', 'files', 'izzy.addCrudPages', [], status.pro ? 'list, record, form' : 'Pro \u00b7 list, record, form',
-           'A list with filters, a page for each record and a form page, for a model class with many fields.'),
-      ];
       case 'Configure': {
         if (!this.config) { return []; }
         // One row each, with izzy's state; a row izzy couldn't read still opens its form, which says why.
@@ -304,7 +297,10 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     nodes.push({ type: 'group', label: 'Configure', icon: 'settings', project,
       description: warns.length ? `${warns.length} ${warns.length === 1 ? 'thing' : 'things'} to look at` : undefined,
       tooltip: warns.length ? warns.join('\n\n') : 'What the app is set up with: its email, its database, how people sign in and who may open each page.' });
-    nodes.push({ type: 'group', label: 'Add', icon: 'add', project });
+    // One row: the Add page has the list of what can be added, which grows (page templates, admin pages, blocks).
+    nodes.push({ type: 'action', label: 'Add…', icon: 'add', description: 'pages, components, CRUD',
+      tooltip: 'Opens the Add page: a new page or component, CRUD for a model, and more.',
+      command: { command: 'izzy.add', title: 'Add…', arguments: [{ project }] } });
     // Closed groups say why to open them.
     const audit = await latestAudit(project);
     nodes.push({ type: 'group', label: 'Check', icon: 'checklist', project,
@@ -342,9 +338,8 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         return t;
       }
       case 'group': {
-        // Add is the everyday one; Check and Maintain start closed and say when they need a look.
-        const open = node.label === 'Add';
-        const t = new vscode.TreeItem(node.label, open ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+        // Groups start closed and say when they need a look.
+        const t = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.Collapsed);
         t.id = `${node.project.root.fsPath}#${node.label}#3`;
         t.description = node.description;
         t.tooltip = node.tooltip;

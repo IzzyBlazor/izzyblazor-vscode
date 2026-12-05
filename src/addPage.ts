@@ -153,6 +153,10 @@ export const closeAdd = () => panel?.dispose();
 
 export function initAddPage(extensionUri: vscode.Uri) { media = vscode.Uri.joinPath(extensionUri, 'media'); }
 
+/** The item the page was last on: Project › Add… opens it there (New Blank Page the first time). */
+let lastItem: AddItemId = 'page';
+export const lastAddItem = () => lastItem;
+
 /** Opens the page on an item; `initial` fills settings in (a folder right-clicked in the Explorer). */
 export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItemId = 'page', initial?: Record<string, unknown>) {
   if (!panel) {
@@ -171,6 +175,7 @@ export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItem
     panel.webview.html = html(panel.webview);
   }
   current!.item = item;
+  lastItem = item;
   // The page opens on the item; what was typed for it stays unless something is filled in.
   post({ type: 'item', item, initial });
   panel.reveal();
@@ -219,7 +224,7 @@ async function onMessage(m: AddMessage) {
       c.queue = [];
       return;
     }
-    case 'item': c.item = m.item; return;
+    case 'item': c.item = m.item; lastItem = m.item; return;
     case 'values': {
       const args = c.host.args(c.project, m.item, m.values);
       post({ type: 'command', item: m.item, text: shown(c, args) });

@@ -110,6 +110,15 @@ suite('Add page', () => {
     assert.deepStrictEqual(differences(), [], 'Undo leaves the app as it was.');
   });
 
+  test('Project › Add… opens the Add page on the item it was last on', async () => {
+    await vscode.commands.executeCommand('izzy.newComponent');
+    await until(() => lastOf<{ item: string }>('item')?.item === 'razor' || undefined);
+    closeAdd();
+    posted.length = 0;
+    await vscode.commands.executeCommand('izzy.add');
+    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'razor');
+  });
+
   test('a folder right-clicked in the Explorer fills in Folder', async () => {
     const folder = vscode.Uri.file(file('Components/Pages'));
     await vscode.commands.executeCommand('izzy.newPage', folder);
