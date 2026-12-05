@@ -110,11 +110,16 @@ suite('Add page', () => {
     assert.deepStrictEqual(differences(), [], 'Undo leaves the app as it was.');
   });
 
-  test('Page Templates: izzy’s templates, what a CRM kit app can take, the commands, Legal applied with --expect and undone', async () => {
+  test('Page templates: each an item under Pages with izzy’s tags, what a CRM kit app can take, the commands, Legal applied with --expect and undone', async () => {
     await vscode.commands.executeCommand('izzy.newPage');
-    await fromAddPage({ type: 'item', item: 'templates' });
-    const view = await ready('templates');
+    await fromAddPage({ type: 'item', item: 'tpl:legal' });
+    const view = await ready('tpl:legal');
     const ids = (view.templates ?? []).map((t) => t.id);
+    // The list: New Blank Page, then each template under Pages with its tags and its own settings, then the rest.
+    const listed = view.items.map((x) => x.id);
+    assert.deepStrictEqual(listed.slice(0, ids.length + 1), ['page', ...ids.map((x) => `tpl:${x}`)], listed.join(', '));
+    assert.ok(view.items.filter((x) => x.id.startsWith('tpl:')).every((x) => x.group === 'Pages' && x.tags?.length), JSON.stringify(view.items));
+    assert.ok(view.settings['tpl:legal']?.Route, 'Legal’s settings are its item’s.');
     assert.ok(['users', 'roles', 'audit-log', 'access-denied', 'legal', 'maintenance'].every((x) => ids.includes(x)), `izzy’s page templates: ${ids.join(', ')}`);
     assert.ok(!ids.includes('page') && !ids.includes('razor') && !ids.includes('crud'), 'Not the blank page, the component or CRUD.');
     const legal = view.templates!.find((t) => t.id === 'legal')!;
@@ -123,33 +128,33 @@ suite('Add page', () => {
     assert.ok(view.app!.crmKit && view.app!.individual, JSON.stringify(view.app));
 
     // The commands as the page sends them: izzy's settings, and the extension's --admin and --overwrite.
-    const command = async (values: Record<string, unknown>) => {
+    const command = async (id: string, values: Record<string, unknown>) => {
       posted.length = 0;
-      await fromAddPage({ type: 'values', item: 'templates', values, preview: false });
+      await fromAddPage({ type: 'values', item: `tpl:${id}`, values, preview: false });
       return lastOf<{ text: string }>('command')?.text ?? '';
     };
-    assert.match(await command({ Template: 'users', Mode: 'Pages', Admins: ['a@example.com', 'b@example.com'] }), /izzy add page users --mode Pages --admin a@example\.com --admin b@example\.com$/);
-    assert.match(await command({ Template: 'access-denied', Overwrite: true }), /izzy add page access-denied --overwrite$/);
-    assert.match(await command({ Template: 'maintenance', StatusPage: 'https://status.example.com' }), /izzy add page maintenance --status-page https:\/\/status\.example\.com$/);
+    assert.match(await command('users', { Mode: 'Pages', Admins: ['a@example.com', 'b@example.com'] }), /izzy add page users --mode Pages --admin a@example\.com --admin b@example\.com$/);
+    assert.match(await command('access-denied', { Overwrite: true }), /izzy add page access-denied --overwrite$/);
+    assert.match(await command('maintenance', { StatusPage: 'https://status.example.com' }), /izzy add page maintenance --status-page https:\/\/status\.example\.com$/);
 
     // Legal: what izzy would make, then the review, Apply with --expect, Undo. The page sends its own values as it
     // draws, which would cancel a preview still waiting: let it.
     await wait(1000);
-    const values = { Template: 'legal', Title: 'Terms of use', Route: 'terms', Name: 'Terms' };
+    const values = { Title: 'Terms of use', Route: 'terms', Name: 'Terms' };
     posted.length = 0;
-    await fromAddPage({ type: 'values', item: 'templates', values, preview: true });
+    await fromAddPage({ type: 'values', item: 'tpl:legal', values, preview: true });
     assert.match(lastOf<{ text: string }>('command')?.text ?? '', /izzy add page legal --title .Terms of use. --route terms --name Terms$/);
     const sum = await until(() => lastOf<{ created?: string[]; error?: string }>('summary'));
     assert.ok(sum.created?.some((f) => /Terms\.razor$/.test(f)), JSON.stringify(sum));
     assert.deepStrictEqual(differences(), [], 'Typing writes nothing.');
     izzyRuns.length = 0;
-    const r = await review('templates', values, true);
+    const r = await review('tpl:legal', values, true);
     assert.ok(r.files.some((f) => /Terms\.razor$/.test(f.path) && f.kind === 'new'), JSON.stringify(r.files));
     const applied = lastOf<{ created: string[] }>('applied');
     assert.ok(applied?.created.some((f) => /Terms\.razor$/.test(f)), JSON.stringify(applied));
     assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'page' && a[2] === 'legal' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
     assert.ok(differences().some((d) => /^added .*Terms\.razor$/.test(d)), differences().join(', '));
-    // The new page's address is taken now, and izzy recorded it: the set says so.
+    // The new page's address is taken now, and izzy recorded it: the list's check says so.
     await until(() => lastOf<{ app: AddView['app'] }>('app')?.app?.made?.some((x) => x.id === 'legal'));
     await fromAddPage({ type: 'undo' });
     assert.deepStrictEqual(lastOf<{ done: boolean }>('undone'), { type: 'undone', done: true });
@@ -159,8 +164,8 @@ suite('Add page', () => {
   test('Add… opens the Add page on the item it was last on; Add › Page… and CRUD… on their kind’s item last used', async () => {
     await vscode.commands.executeCommand('izzy.newPage');
     await until(() => lastOf<{ item: string }>('item')?.item === 'page' || undefined);
-    // Page Templates is a page item: Page… opens on it once it was last.
-    await fromAddPage({ type: 'item', item: 'templates' });
+    // A page template is a page item: Page… opens on it once it was last.
+    await fromAddPage({ type: 'item', item: 'tpl:legal' });
     await vscode.commands.executeCommand('izzy.addCrudPages');
     await until(() => lastOf<{ item: string }>('item')?.item === 'crudPages' || undefined);
     await vscode.commands.executeCommand('izzy.newComponent');
@@ -174,7 +179,7 @@ suite('Add page', () => {
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'crudPages');
     posted.length = 0;
     await vscode.commands.executeCommand('izzy.addKind', { kind: 'page' });
-    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'templates');
+    assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'tpl:legal');
   });
 
   test('a folder right-clicked in the Explorer fills in Folder', async () => {

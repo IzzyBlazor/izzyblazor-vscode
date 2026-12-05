@@ -8,7 +8,7 @@ import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, PageTemplate, isCrud, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, CrudModelInfo, initAddPage, PageTemplate, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -902,10 +902,10 @@ async function addPage(item: AddItemId, arg?: unknown) {
       return Promise.all(ids.map(async (x): Promise<PageTemplate> => {
         const d = await izzy.describe({ id: x.id, kind: 'page' }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] };
         tplDescs.set(x.id, d);
-        const shot = d.screens?.[0];
         return {
           id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? 'account'), docs: d.docs ?? null,
-          picture: d.picture ?? (shot ? { light: shot.thumbnail, dark: shot.thumbnailDark } : null),
+          picture: d.picture ?? null,
+          screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
           requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
         };
       }));
@@ -942,7 +942,7 @@ async function addPage(item: AddItemId, arg?: unknown) {
     app: addApp,
     args: (p, id, v) => {
       if (isCrud(id)) { return crudArgs(p, v); }
-      if (id === 'templates') { return templateArgs(p, v); }
+      if (isTpl(id)) { return templateArgs(p, { ...v, Template: id.slice(4) }); }
       const desc = descs.get(id);
       return ['add', id, ...(desc ? settingFlags(desc, v) : []), '--project', p.csproj.fsPath];
     },

@@ -15,22 +15,32 @@ import { tabIcon } from './icons';
 import { ProjectInfo } from './project';
 import { PageReview, ReviewPage } from './review';
 
-/** The items the page adds, in the order of its list. Later builds add Page Templates and Blocks. */
-export type AddItemId = 'page' | 'templates' | 'razor' | 'crudGrid' | 'crudPages';
+/** The items the page adds, in the order of its list. Each of izzy's page templates is an item of its own,
+ *  `tpl:<id>` (Users and roles, Audit log, Legal page…), listed under Pages after New Blank Page. Blocks come next. */
+export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages' | `tpl:${string}`;
 export const isCrud = (id: AddItemId) => id === 'crudGrid' || id === 'crudPages';
+export const isTpl = (id: string): id is `tpl:${string}` => id.startsWith('tpl:');
 
-/** `tier`: what it needs, labeled in the list while the person hasn't it. */
-export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro' }
+/** `tier`: what it needs, labeled in the list while the person hasn't it. `tags`: izzy's, for the list's tag filter. */
+export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro'; tags?: string[] }
 
 export const ADD_ITEMS: AddItem[] = [
   { id: 'page', title: 'New Blank Page', summary: 'A .razor page with an address.', group: 'Pages', icon: 'new-file' },
-  // The pages izzy's catalog adds once (Users, Roles, Audit log, Access denied, Legal, Maintenance), as one set.
-  { id: 'templates', title: 'Page Templates', summary: 'Pages your app can have once, from izzy’s catalog. Each says what it needs first.', group: 'Pages', icon: 'files', tier: 'account' },
   { id: 'razor', title: 'New Component', summary: 'A .razor component used by tag.', group: 'Components', icon: 'symbol-class' },
   // One form for both: Mode switches between them, and the item follows.
-  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'account' },
-  { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'For a model', icon: 'table', tier: 'pro' },
+  { id: 'crudGrid', title: 'CRUD Data Grid', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'account' },
+  { id: 'crudPages', title: 'CRUD Pages', summary: 'Pages that list, add, edit and delete a model’s records.', group: 'CRUD', icon: 'table', tier: 'pro' },
 ];
+
+/** A codicon for each template izzy has today; another one gets a page's. */
+const TPL_ICONS: Record<string, string> = { users: 'organization', roles: 'shield', 'access-denied': 'lock', 'audit-log': 'history', maintenance: 'tools', legal: 'law' };
+
+/** The list: New Blank Page, then izzy's templates, then the rest. */
+export function addItems(templates: PageTemplate[] = []): AddItem[] {
+  const tpl = templates.map((t): AddItem => ({ id: `tpl:${t.id}`, title: t.name, summary: t.summary, group: 'Pages', icon: TPL_ICONS[t.id] ?? 'file',
+    tier: t.tier === 'pro' ? 'pro' : t.tier === 'account' ? 'account' : undefined, tags: t.tags }));
+  return [ADD_ITEMS[0], ...tpl, ...ADD_ITEMS.slice(1)];
+}
 
 /** CRUD: izzy's models (`add crud --help --json`'s `models`, with their columns) and its settings for no model in particular. */
 export interface AddCrud { models: CrudModelInfo[]; settings: Record<string, SettingSchema>; considerations: string[] }
@@ -46,8 +56,9 @@ export interface CrudModelInfo extends CrudModel {
 /** A page template as izzy describes it (`show page <id> --json`): what it is, needs and asks. */
 export interface PageTemplate {
   id: string; name: string; summary: string; tags: string[]; tier: string; docs?: string | null;
-  /** The card's picture: its own, else its first screen's thumbnail. */
+  /** izzy's picture, light and dark, and its screens (each with a thumbnail) when it has them. */
   picture?: { light: string; dark: string } | null;
+  screens: { light: string; dark: string; thumb: string; thumbDark: string; caption: string }[];
   requires: string[]; considerations: string[];
   settings: Record<string, SettingSchema>;
 }
@@ -82,7 +93,8 @@ export interface AddView {
   items: AddItem[];
   /** izzy's settings for each item, as it gives them (`parameters.properties`), with the app's models as types. */
   settings: Partial<Record<AddItemId, Record<string, SettingSchema>>>;
-  errors: Partial<Record<AddItemId, string>>;
+  /** `templates`: izzy couldn't list its page templates. */
+  errors: Partial<Record<AddItemId | 'templates', string>>;
   app?: AddApp;
   crud?: AddCrud;
   templates?: PageTemplate[];
@@ -186,7 +198,7 @@ let lastItem: AddItemId = 'page';
 export const lastAddItem = () => lastItem;
 /** Each kind's last item: Project › Add › CRUD… opens on the CRUD item last used. */
 const lastOfKind: Record<string, AddItemId> = {};
-export const kindOf = (i: AddItemId) => (i === 'page' || i === 'templates' ? 'page' : i === 'razor' ? 'component' : 'crud');
+export const kindOf = (i: AddItemId) => (i === 'page' || isTpl(i) ? 'page' : i === 'razor' ? 'component' : 'crud');
 export const lastAddItemOf = (kind: 'page' | 'component' | 'crud'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid' } as const)[kind];
 
 /** Opens the page on an item; `initial` fills settings in (a folder right-clicked in the Explorer). */
@@ -233,21 +245,21 @@ async function load() {
   let templates: PageTemplate[] | undefined;
   const [app] = await Promise.all([
     c.host.app(c.project).catch(() => undefined),
-    c.host.templates(c.project).then((x) => { templates = x; settings.templates = {}; }, (e) => { errors.templates = why(e); }),
-    ...c.view.items.filter((i) => !isCrud(i.id) && i.id !== 'templates').map(async (i) => {
+    c.host.templates(c.project).then((x) => { templates = x; for (const t of x) { settings[`tpl:${t.id}`] = t.settings; } }, (e) => { errors.templates = why(e); }),
+    ...ADD_ITEMS.filter((i) => !isCrud(i.id)).map(async (i) => {
       try { settings[i.id] = await c.host.describe(c.project, i.id); } catch (e) { errors[i.id] = why(e); }
     }),
     c.host.crud(c.project).then((x) => { crud = x; }, (e) => { errors.crudGrid = errors.crudPages = why(e); }),
   ]);
   if (current !== c) { return; }
   if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
-  c.view = { ...c.view, settings, errors, app, crud, templates, account: c.host.account(), tables: c.host.tables(c.project) };
+  c.view = { ...c.view, items: addItems(templates), settings, errors, app, crud, templates, account: c.host.account(), tables: c.host.tables(c.project) };
   post({ type: 'state', view: c.view });
 }
 
 /** "the page Invoices", "the component ContactCard": what the review and Undo call it. */
 export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
-  : id === 'templates' ? (templates?.find((t) => t.id === values.Template)?.name ?? String(values.Template ?? 'a page template'))
+  : isTpl(id) ? (templates?.find((t) => `tpl:${t.id}` === id)?.name ?? id.slice(4))
   : `the ${id === 'page' ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`);
 
 async function onMessage(m: AddMessage) {

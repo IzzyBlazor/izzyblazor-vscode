@@ -194,54 +194,46 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 [data-field="FolderPath"] vscode-textfield::part(input), [data-field="FolderPath"] vscode-textfield { font-family: var(--vscode-editor-font-family); }
 .switched { display: flex; gap: 6px; align-items: center; margin: -8px 0 14px; }
 
-/* Page Templates: the admin order, izzy's tags, and one card per template that opens in place (AdminPages and
-   SitePages boards). As drawn: the set is a column 12px apart; cards and the order on the side bar's color, the order's
-   steps on the editor's; a card's summary dim and its need line smaller; group headings in small capitals, no rules. */
-.addcols .item .subname { display: block; font-size: .9em; }
-.addcols .item[aria-selected="true"] .subname { color: inherit; opacity: .85; }
-.tpls, .tpls .tset { display: flex; flex-direction: column; gap: 12px; }
-.tpls .tnote { font-size: 12px; color: var(--vscode-descriptionForeground); }
-.tpls .order, .tcard { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); padding: 10px 12px; }
-.tpls .order { display: flex; flex-direction: column; gap: 8px; }
-.tpls .order ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.tpls .order li { flex: 1 1 120px; min-width: 0; display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); }
-.tpls .order .onum { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, var(--vscode-descriptionForeground))); flex: none; }
-.tpls .order li.ok .onum { border-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
-.tpls .order .otext { display: flex; flex-direction: column; min-width: 0; }
-.tpls .order .otext b { display: block; }
-.tpls .order .otext .link { font-size: 12px; text-align: left; padding: 0; }
-.tpls .tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.tpls .tagb { font: inherit; font-size: 12px; color: inherit; height: 20px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 10px; cursor: pointer;
-  background: var(--vscode-panel-border, var(--vscode-widget-border)); border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
-.tpls .tagb:hover { background: var(--vscode-list-hoverBackground); }
-.tpls .tagb[aria-checked="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); border-color: var(--vscode-list-activeSelectionBackground); }
-body.vscode-high-contrast .tpls .tagb, body.vscode-high-contrast-light .tpls .tagb { background: var(--vscode-editor-background); border-color: var(--vscode-contrastBorder); }
-body.vscode-high-contrast .tpls .tagb[aria-checked="true"], body.vscode-high-contrast-light .tpls .tagb[aria-checked="true"] { outline: 1px dashed var(--vscode-contrastActiveBorder); outline-offset: -1px; }
-.tpls .tagb:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
-.tpls .tgrp { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; color: var(--vscode-descriptionForeground); padding: 6px 0 2px; margin: 0; border: 0; }
-.tpls .card2 { margin: 0; }
-.tcard.open { border-color: var(--vscode-focusBorder); }
-.tcard.off .tsum, .tcard.off .tname b { opacity: .75; }
-.tcard .thead { display: flex; gap: 12px; align-items: flex-start; }
-.tcard .tpic { flex: none; width: 72px; height: 48px; box-sizing: border-box; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; overflow: hidden; background: var(--vscode-editor-background); }
-.tcard .tpic img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
-body.vscode-dark .tcard .tpic img.light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .tcard .tpic img.light { display: none; }
-body.vscode-light .tcard .tpic img.dark, body.vscode-high-contrast-light .tcard .tpic img.dark { display: none; }
-.tcard .ttext { flex: 1; min-width: 0; line-height: 1.45; }
-.tcard .ttext p { margin: 0; }
-.tcard .tsum { color: var(--vscode-descriptionForeground); }
-.tcard .tneed { font-size: 12px; color: var(--vscode-descriptionForeground); display: flex; gap: 6px; align-items: flex-start; margin-top: 2px !important; }
-.tcard .tneed vscode-icon { flex: none; margin-top: 1px; }
-.tcard .tname .mono { font-size: 12px; }
-.tcard .tact { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; text-align: right; }
-.tcard .tst { font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
-.tcard .tst .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
-.tcard .tbody { border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); margin-top: 10px; padding-top: 6px; display: flex; flex-direction: column; gap: 2px; }
-.tcard .tbody .card2 { margin: 6px 0; }
-.tcard .tbody .buttons { display: flex; gap: 12px; align-items: center; margin: 8px 0 2px; }
-.tcard .admins { display: flex; flex-direction: column; gap: 6px; }
-.tcard .arow2 { display: flex; gap: 6px; align-items: center; }
-.tcard .arow2 vscode-textfield { flex: 1; }
-.tcard .another { margin-top: 6px; }
-.addcols.narrow .tcard .thead { flex-wrap: wrap; }
-.addcols.narrow .tcard .tact { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
+/* The list's filters: a name, and izzy's tags (Page templates boards). A check marks what the app has. */
+.list .lfilters { display: flex; flex-direction: column; gap: 6px; padding: 0 0 4px; }
+.list .lfilters vscode-textfield, .list .lfilters vscode-single-select { width: 100%; }
+.addcols .item .inapp { color: var(--vscode-descriptionForeground); font-size: 14px; flex: none; }
+.list .lnone { font-size: 12px; padding: 8px; margin: 0; }
+.picker .tagsel { flex: 0 1 160px; }
+
+/* A page template's page (AdminPages and SitePages boards): the admin order on the side bar's color with its steps on
+   the editor's and this page's step outlined; the name with its chip, Docs and whether the app has it; izzy's picture
+   full width in the IDE's theme, its screens as thumbnails; then the settings. */
+.tpl { display: flex; flex-direction: column; gap: 12px; }
+.tpl > .card2 { margin: 0; }
+.tpl .tnote { font-size: 12px; color: var(--vscode-descriptionForeground); }
+.tpl .order { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.tpl .order ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.tpl .order li { flex: 1 1 120px; min-width: 0; display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); }
+.tpl .order li.cur { border: 2px solid var(--vscode-focusBorder); padding: 7px 9px; }
+.tpl .order .onum { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, var(--vscode-descriptionForeground))); flex: none; }
+.tpl .order li.ok .onum { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
+.tpl .order .otext { display: flex; flex-direction: column; min-width: 0; }
+.tpl .order .otext b { display: block; }
+.tpl .order .otext .link { font-size: 12px; text-align: left; padding: 0; }
+.tpl .thd { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.tpl .thd .title { margin: 0; }
+.tpl .thd .sp { flex: 1; }
+.tpl .thd vscode-button { align-self: center; }
+.tpl .tst { font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
+.tpl .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
+.tpl > .sub, .tpl > .help { margin: -8px 0 0; }
+.tpl .tshot { margin: 0; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; display: flex; justify-content: center; }
+.tpl .tshot img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+.addcols.narrow .tpl .tshot img { max-height: 170px; }
+.tpl .tthumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: -6px; }
+.tpl .tthumb { width: 64px; height: 40px; padding: 0; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; background: var(--vscode-editor-background); overflow: hidden; cursor: pointer; }
+.tpl .tthumb[aria-current="true"] { border: 2px solid var(--vscode-focusBorder); }
+.tpl .tthumb:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.tpl .tthumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+body.vscode-dark .tpl img.light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .tpl img.light { display: none; }
+body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark { display: none; }
+.tpl .admins { display: flex; flex-direction: column; gap: 6px; }
+.tpl .arow2 { display: flex; gap: 6px; align-items: center; }
+.tpl .arow2 vscode-textfield { flex: 1; }
+.tpl .another { margin-top: 6px; }

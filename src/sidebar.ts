@@ -221,12 +221,13 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     const arg = { project };
     switch (group) {
       case 'Add': {
-        const kind = (label: string, icon: string, k: string, description: string, tooltip: string) => act(label, icon, 'izzy.addKind', [{ kind: k, project }], description, tooltip);
+        // No descriptions (Israel, Dec 5: noise); the tooltip says what each opens.
+        const kind = (label: string, icon: string, k: string, tooltip: string) => act(label, icon, 'izzy.addKind', [{ kind: k, project }], undefined, tooltip);
         return [
-          kind('Page…', 'file-add', 'page', 'blank, with an address', 'A .razor page with an address, on the Add page.'),
-          kind('Component…', 'symbol-class', 'component', 'used by tag', 'A .razor component used by tag, on the Add page.'),
-          kind('CRUD…', 'table', 'crud', 'list, add, edit, delete a model', 'Pages that list, add, edit and delete a model class’s records: CRUD Data Grid or CRUD Pages, on the Add page.'),
-          kind('Block…', 'layout', 'block', 'a section in a page', 'A ready-made section, such as a hero or pricing, from the catalog.'),
+          kind('Page…', 'file-add', 'page', 'A new page, blank or from izzy’s page templates, on the Add page.'),
+          kind('Component…', 'symbol-class', 'component', 'A .razor component used by tag, on the Add page.'),
+          kind('CRUD…', 'table', 'crud', 'Pages that list, add, edit and delete a model class’s records: CRUD Data Grid or CRUD Pages, on the Add page.'),
+          kind('Block…', 'layout', 'block', 'A ready-made section, such as a hero or pricing, from the catalog.'),
         ];
       }
       case 'Configure': {
