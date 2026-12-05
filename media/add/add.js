@@ -816,8 +816,24 @@
     return h;
   }
 
-  /** Each picture's size as drawn, by address, once it has loaded. */
+  /** Each picture's own size in image pixels, by address, once it has loaded. */
   const shotSizes = {};
+  /** A picture's size in CSS pixels: one image pixel to one screen pixel at most. A screen is a 2× capture (scale 2);
+   *  VS Code's zoom or Windows' display scaling makes a CSS pixel more than one screen pixel (devicePixelRatio), so a 960
+   *  picture drawn 960 CSS pixels wide was stretched at 120% (Israel: Access denied's picture). */
+  function drawnSize(w, h, sc) {
+    const d = Math.max(sc || 1, window.devicePixelRatio || 1);
+    return [Math.round(w / d), Math.round(h / d)];
+  }
+  /** Sizes a loaded picture of `.tshot` (not the thumbnails) and remembers its own size for drawing it again. */
+  function fitShot(img) {
+    if (!img.naturalWidth) { return; }
+    const sc = Number(img.closest('.tshot')?.dataset.scale || 1);
+    shotSizes[img.getAttribute('src')] = [img.naturalWidth, img.naturalHeight];
+    img.style.width = `${drawnSize(img.naturalWidth, img.naturalHeight, sc)[0]}px`;
+  }
+  // The zoom changes the ratio: size the pictures again.
+  window.addEventListener('resize', () => { for (const img of document.querySelectorAll('.tshot img')) { fitShot(img); } });
   /** izzy's picture in the IDE's theme, its screens under it; one that doesn't load leaves no gap. */
   function shotHtml(t) {
     const screens = t.screens || [];
@@ -826,11 +842,11 @@
     if (!pic) { return ''; }
     // A picture drawn again keeps the size it had: without it, the page was shorter until it loaded, and the scroll
     // position jumped (Israel: clicking At a line moved the page).
-    const sized = (src) => { const z = shotSizes[src]; return z ? `width="${z[0]}" height="${z[1]}" style="width:${z[0]}px"` : ''; };
-    const pair = (l, d, alt = '') => `<img class="light" src="${esc(l)}" alt="${esc(alt)}" ${sized(l)}><img class="dark" src="${esc(d)}" alt="${esc(alt)}" ${sized(d)}>`;
+    const sized = (src, sc) => { const z = shotSizes[src]; if (!z) { return ''; } const [w, h] = drawnSize(z[0], z[1], sc); return `width="${w}" height="${h}" style="width:${w}px"`; };
+    const pair = (l, d, alt = '', sc = 0) => `<img class="light" src="${esc(l)}" alt="${esc(alt)}" ${sc ? sized(l, sc) : ''}><img class="dark" src="${esc(d)}" alt="${esc(alt)}" ${sc ? sized(d, sc) : ''}>`;
     // Screens are 2× captures (2160 for an app 1080 wide), a picture 1× (960): each drawn at its own size at most, never
     // stretched (Israel: blurry). Clicking shows it at 100%, one image pixel to one screen pixel (`zoomShot`).
-    return `<figure class="tshot" data-scale="${screens[k] ? 2 : 1}" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${pair(pic.light, pic.dark, screens[k]?.caption || `${t.name}, as izzy makes it`)}</figure>
+    return `<figure class="tshot" data-scale="${screens[k] ? 2 : 1}" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${pair(pic.light, pic.dark, screens[k]?.caption || `${t.name}, as izzy makes it`, screens[k] ? 2 : 1)}</figure>
       ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${pair(sc.thumb, sc.thumbDark)}</button>`).join('')}</div>` : ''}`;
   }
 
@@ -981,14 +997,7 @@
       setTimeout(() => all[all.length - 1]?.focus(), 0);
     });
     for (const b of document.querySelectorAll('[data-tadmindel]')) { b.addEventListener('click', () => { TV('users').Admins.splice(Number(b.dataset.tadmindel), 1); again(); }); }
-    const fit = (img) => {
-      const sc = Number(img.closest('.tshot')?.dataset.scale || 1);
-      if (!img.naturalWidth) { return; }
-      const w = img.naturalWidth / sc, h = img.naturalHeight / sc;
-      img.style.width = `${w}px`;
-      shotSizes[img.getAttribute('src')] = [w, h];
-    };
-    for (const img of document.querySelectorAll('.tshot img')) { if (img.complete) { fit(img); } img.addEventListener('load', () => fit(img)); }
+    for (const img of document.querySelectorAll('.tshot img')) { if (img.complete) { fitShot(img); } img.addEventListener('load', () => fitShot(img)); }
     const shot = document.querySelector('.tshot');
     shot?.addEventListener('click', () => zoomShot(shot));
     shot?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); zoomShot(shot); } });
