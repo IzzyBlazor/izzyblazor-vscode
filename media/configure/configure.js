@@ -24,6 +24,11 @@
   const pics = {};
   let policy = saved.policy;
   let newPolicy = null;
+  /**
+   * Database › Tables: the tables picked (by key; a new read starts again from the pulled ones), the rows opened,
+   * the store of a first pull, whether the not-pulled list is open, izzy reading, a pull being reviewed.
+   */
+  const pull = { at: 0, picked: new Set(), open: new Set(), store: 'ef', locked: false, reading: false, busy: false, command: '' };
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
@@ -51,13 +56,20 @@
   window.addEventListener('message', (e) => {
     const m = e.data;
     switch (m.type) {
-      case 'state': view = m.view; if (m.tab) { tab = m.tab; } for (const k of Object.keys(checking)) { delete checking[k]; } render(); break;
+      case 'state': view = m.view; if (m.tab) { tab = m.tab; } for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
+      case 'readingTables': pull.reading = true; if (tab === 'database') { render(); } break;
+      case 'pullCommand': pull.command = m.text; { const c = $('pullCmd'); if (c && pullReady()) { c.innerHTML = cmdHtml(m.text); } } break;
       case 'tab': tab = m.tab; render(); break;
       case 'command': commands[m.tab] = m.text; const c = $('cmd'); if (c && tab === m.tab) { c.innerHTML = cmdHtml(m.text); } break;
       case 'preparing': reviewing[m.tab] = 'preparing'; delete applied[m.tab]; render(); break;
       case 'review': reviewing[m.tab] = m; render(); break;
-      case 'reviewEnd': delete reviewing[m.tab]; render(); break;
-      case 'applied': delete reviewing[m.tab]; applied[m.tab] = m.what; edits[ekey(m.tab)] = {}; preset = null; useString = false; newPolicy = null; render(); break;
+      case 'reviewEnd': delete reviewing[m.tab]; pull.busy = false; render(); break;
+      case 'applied': {
+        delete reviewing[m.tab]; applied[m.tab] = m.what;
+        // A pull leaves the database's settings as typed.
+        if (!pull.busy) { edits[ekey(m.tab)] = {}; preset = null; useString = false; newPolicy = null; }
+        pull.busy = false; render(); break;
+      }
       case 'checking': checking[m.tab] = true; render(); break;
       case 'imageDone': imageBusy = false; if (m.what) { for (const f of m.fields) { delete E(m.tab)[f]; } applied[m.tab] = m.what; } render(); break;
       case 'select': policy = m.name; keep(); render(); break;
@@ -384,7 +396,135 @@
       : `${g('File')}<div class="row2 wide">${g('Host')}${g('Port')}</div>${g('Name')}${g('Auth')}${g('User')}${g('Password')}${g('Encrypt')}${g('TrustServerCertificate')}${g('SslMode')}`;
     const swap = `<p style="margin:6px 0 0 12px"><button class="link" id="useString">${useString ? 'Use the Fields Instead' : 'Use a Connection String Instead'}</button></p>`;
     const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up a Database'}</h2>${kinds}${moving}${fields}${swap}${databaseBar()}</section>`;
-    return st + `<div class="cols">${left}${right}</div>`;
+    return st + `<div class="cols">${left}${right}</div>` + (set ? tablesHtml() : '');
+  }
+
+  // ------------------------------------------------------------ Database › Tables
+
+  const tkey = (t) => (t.schema ? `${t.schema}.${t.name}` : t.name);
+  /** A new read of the tables: the picks start again from the ones pulled before. */
+  function tablesRead() {
+    const t = view?.tables;
+    if (!t || t.at === pull.at) { return; }
+    pull.at = t.at; pull.reading = false;
+    pull.picked = new Set((t.result?.tables || []).filter((x) => x.pullable && x.pulled).map(tkey));
+    askPull();
+  }
+  const GENERATED = { 'on-add': 'Made by the database', 'on-add-or-update': 'Set by the database' };
+  /** What deleting the row a foreign key points at does here. */
+  function onDelete(f) {
+    const p = esc(f.principal.table), cols = esc(andList(f.columns));
+    return { cascade: `Deleting a row of ${p} deletes the rows here that use it.`, 'set-null': `Deleting a row of ${p} empties ${cols} here.`,
+      'set-default': `Deleting a row of ${p} sets ${cols} here to its default.` }[f.onDelete] || `A row of ${p} can’t be deleted while rows here use it.`;
+  }
+
+  function tablesHtml() {
+    const tv = view.tables, r = tv?.result;
+    const head = (extra = '') => `<div class="thead"><h2>Tables</h2>${extra}</div>`;
+    if (pull.reading) { return `<section class="tables">${head()}<div class="loading" style="padding:8px 0"><vscode-progress-ring></vscode-progress-ring><span>Reading the tables…</span></div></section>`; }
+    if (!tv) {
+      return `<section class="tables">${head()}<p class="dim">See the tables in your database, and make C# models of the ones your app doesn’t have a model of yet.</p>
+        <div class="buttons">${btn('readTables', 'Show Tables', true)}</div></section>`;
+    }
+    if (!r) { return `<section class="tables">${head()}${status('err', 'error', `<b>izzy couldn’t read the tables.</b> ${esc(tv.error || '')}`, btn('readTables', 'Try Again'))}</section>`; }
+    const again = `<span class="dim">Read ${ago(tv.at)}.</span><button class="link" id="readTables">Read Again</button>`;
+    const all = r.tables || [];
+    const open = all.filter((t) => t.pullable), locked = all.filter((t) => !t.pullable);
+    const pulled = open.filter((t) => t.pulled);
+    const intro = pulled.length
+      ? `Your app has models of ${plural(pulled.length, 'table', 'tables')}, in ${esc(andList([...new Set(pulled.map((t) => t.pulled))]))}. Bring them up to date after the database changes, or pick more.`
+      : open.length ? 'Pick the tables to make C# models of. izzy keeps them in step with the database when you pull again.' : 'No table here can be made into a model yet.';
+    const picks = open.length > 1 ? `<span class="picks"><button class="link" id="pickAll">All</button><button class="link" id="pickNone">None</button></span>` : '';
+    const list = open.length ? `<div class="sel"><h3 class="first">Tables you can make models of <span class="dim">${open.length}</span></h3>${picks}</div><ul class="tlist">${open.map((t) => tableRow(t, true)).join('')}</ul>` : '';
+    // The ones that can't be pulled, under their reason: most are the app's own, which has their models.
+    const why = new Map();
+    for (const t of locked) { const k = t.notPulled || 'It can’t be pulled.'; if (!why.has(k)) { why.set(k, []); } why.get(k).push(t); }
+    const lockedHtml = locked.length ? `<details class="locked" id="locked" ${pull.locked ? 'open' : ''}><summary>${plural(locked.length, 'table or view', 'tables and views')} can’t be made into models</summary>
+      ${[...why].map(([w, ts]) => `<p class="why">${icon('lock')}<span>${esc(w)}</span></p><ul class="tlist">${ts.map((t) => tableRow(t, false)).join('')}</ul>`).join('')}</details>` : '';
+    const store = open.length && !pulled.length ? `<div class="f" data-field="store"><vscode-label id="storeLabel">Models for</vscode-label>
+      <div class="seg" role="radiogroup" aria-labelledby="storeLabel" style="margin-left:0">${[['ef', 'Entity Framework Core'], ['dapper', 'Dapper']].map(([k, l]) => `<button role="radio" data-store="${k}" aria-checked="${pull.store === k}" aria-pressed="${pull.store === k}">${l}</button>`).join('')}</div>
+      <p class="help">${pull.store === 'dapper' ? 'Plain classes for CRUD’s Dapper store, with no context.' : 'With a context for them, registered on your app’s connection.'}</p></div>` : '';
+    return `<section class="tables">${head(again)}<p class="sub dim">${intro}</p>${warnList(r.warnings)}${list}${lockedHtml}${open.length ? store + pullBar(all) : ''}</section>`;
+  }
+
+  function tableRow(t, pickable) {
+    const k = tkey(t), open = pull.open.has(k);
+    const pick = pickable ? `<vscode-checkbox data-pick="${esc(k)}" ${pull.picked.has(k) ? 'checked' : ''} label="" aria-label="Make a model of ${esc(k)}"></vscode-checkbox>` : '';
+    const chips = [
+      t.pulled ? `<span class="chip" title="Its model is in ${esc(t.pulled)}">Pulled</span>` : '',
+      t.joinTable ? '<span class="chip" title="A join table: pulled, it links the two tables, with no model of its own.">Many-to-many</span>' : '',
+      t.kind === 'view' ? '<span class="chip">View</span>' : '',
+      t.notes?.length && !open ? `<vscode-icon name="info" class="dim" title="${esc(t.notes.join(' '))}"></vscode-icon>` : '',
+    ].join('');
+    const model = pickable && t.class && !t.joinTable ? `<span class="dim" title="The model’s name">${esc(t.class)}</span>` : '';
+    return `<li class="t"><div class="trow">${pick}<button class="tname" data-topen="${esc(k)}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} its columns">${icon(open ? 'chevron-down' : 'chevron-right')}<span class="n">${esc(k)}</span></button>${model}${chips}
+      <span class="dim cnt">${plural(t.columns.length, 'column', 'columns')}</span></div>${open ? tableDetail(t) : ''}</li>`;
+  }
+
+  function tableDetail(t) {
+    const fk = new Map();
+    for (const f of t.foreignKeys) { for (const c of f.columns) { fk.set(c, f); } }
+    const rows = t.columns.map((c) => {
+      const f = fk.get(c.name);
+      const what = [GENERATED[c.generated] || c.generated, c.computed ? 'Computed' : '', c.default ? `Default ${c.default}` : '', f ? `Links to ${f.principal.table}` : ''].filter(Boolean).map(esc).join(' · ');
+      return `<tr><td>${c.key ? `<vscode-icon name="key" class="k" title="Key"></vscode-icon>` : ''}${esc(c.name)}</td><td class="mono">${esc(c.type)}</td><td class="mono">${esc(c.clrType)}</td><td class="dim">${what}</td></tr>`;
+    }).join('');
+    const links = t.foreignKeys.map((f) => `<li>${icon('link')}<span><b>${esc(andList(f.columns))}</b> links to ${esc(f.principal.table)}. ${onDelete(f)}</span></li>`).join('');
+    return `<div class="tdetail"><table class="tcols"><thead><tr><th>Column</th><th>In the database</th><th>In C#</th><th><span class="sr">Notes</span></th></tr></thead><tbody>${rows}</tbody></table>
+      ${links ? `<ul class="links">${links}</ul>` : ''}${(t.notes || []).map((n) => `<p class="note">${icon('info')}<span>${esc(n)}</span></p>`).join('')}</div>`;
+  }
+
+  /** What a pull will do: the new tables, the ones taken out, the rest brought up to date. */
+  function pullChoice() {
+    const all = view.tables?.result?.tables || [];
+    const open = all.filter((t) => t.pullable);
+    const pulled = open.filter((t) => t.pulled).map(tkey);
+    const picked = open.map(tkey).filter((k) => pull.picked.has(k));
+    return { pulled, picked, adds: picked.filter((k) => !pulled.includes(k)), removes: pulled.filter((k) => !pull.picked.has(k)), kept: pulled.filter((k) => pull.picked.has(k)) };
+  }
+  /** Something to pull: a table picked, or a pulled one to take out. */
+  const pullReady = () => { const c = pullChoice(); return c.picked.length > 0 || c.removes.length > 0; };
+  const pullMsg = (extra = {}) => { const c = pullChoice(); return { type: 'pull', pull: { tables: c.picked, remove: c.removes, store: pull.store }, ...extra }; };
+
+  function pullBar() {
+    const c = pullChoice();
+    let what, label;
+    if (!c.pulled.length) {
+      label = 'Make Models…';
+      what = c.picked.length ? `${plural(c.picked.length, 'table', 'tables')}: ${esc(andList(c.picked))}.` : 'Pick the tables to make models of.';
+    } else {
+      label = 'Bring Models Up to Date…';
+      const parts = [];
+      if (c.kept.length) { parts.push(`brings ${esc(andList(c.kept))} up to date`); }
+      if (c.adds.length) { parts.push(`adds ${esc(andList(c.adds))}`); }
+      if (c.removes.length) { parts.push(`takes out the ${c.removes.length === 1 ? 'model' : 'models'} of ${esc(andList(c.removes))}`); }
+      what = parts.length ? parts.join(', ').replace(/^./, (x) => x.toUpperCase()) + '.' : 'Pick the tables to keep models of.';
+    }
+    const ready = pullReady();
+    const pro = view.pro ? '' : '<span class="chip" title="Part of IzzyBlazor Pro">Pro</span>';
+    return `<div class="bar" id="pullBar"><div class="line"><span class="what">${what}</span>${pro}${btn('pull', label, false, ready && !pull.busy ? '' : 'disabled')}</div>
+      <div class="cmdline"><span class="cmd" id="pullCmd">${cmdHtml(ready ? pull.command : '')}</span><vscode-icon name="copy" action-icon id="pullCopy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+  }
+
+  let pullTimer;
+  /** The pull's command, from the IDE (it knows the shell). */
+  function askPull() {
+    clearTimeout(pullTimer);
+    pullTimer = setTimeout(() => { if (view?.tables?.result) { host.postMessage(pullMsg({ command: true })); } }, 150);
+  }
+  /** After a pick: the bar again, not the list (the checkbox keeps its focus). */
+  function refreshPull() {
+    const old = $('pullBar');
+    if (!old) { return; }
+    const t = document.createElement('div');
+    t.innerHTML = pullBar();
+    old.replaceWith(t.firstElementChild);
+    wirePull();
+    askPull();
+  }
+  function wirePull() {
+    $('pull')?.addEventListener('click', () => { pull.busy = true; host.postMessage(pullMsg()); });
+    $('pullCopy')?.addEventListener('click', () => host.postMessage(pullMsg({ copy: true })));
   }
 
   /** The overlay for a database field: the port's placeholder by kind, the connection string's the app's own. */
@@ -873,6 +1013,22 @@
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }
     for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }
     for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
+    // Database › Tables
+    $('readTables')?.addEventListener('click', () => { pull.reading = true; render(); host.postMessage({ type: 'tables' }); });
+    for (const b of document.querySelectorAll('[data-pick]')) {
+      b.addEventListener('change', () => { if (b.checked) { pull.picked.add(b.dataset.pick); } else { pull.picked.delete(b.dataset.pick); } refreshPull(); });
+    }
+    const pickAll = (on) => { for (const t of (view.tables?.result?.tables || []).filter((x) => x.pullable)) { if (on) { pull.picked.add(tkey(t)); } else { pull.picked.delete(tkey(t)); } } render(); askPull(); };
+    $('pickAll')?.addEventListener('click', () => pickAll(true));
+    $('pickNone')?.addEventListener('click', () => pickAll(false));
+    for (const b of document.querySelectorAll('[data-topen]')) {
+      b.addEventListener('click', () => { const k = b.dataset.topen; if (pull.open.has(k)) { pull.open.delete(k); } else { pull.open.add(k); } render(); document.querySelector(`[data-topen="${CSS.escape(k)}"]`)?.focus(); });
+    }
+    $('locked')?.addEventListener('toggle', () => { pull.locked = $('locked').open; });
+    for (const b of document.querySelectorAll('[data-store]')) {
+      b.addEventListener('click', () => { pull.store = b.dataset.store; render(); askPull(); document.querySelector(`[data-store="${pull.store}"]`)?.focus(); });
+    }
+    wirePull();
     if (hasForm(tab) && Object.keys(E(tab)).length) { askCommand(); }
   }
 

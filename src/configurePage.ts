@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, jsonIn } from './cli';
 import { copyText } from './copy';
-import { appArgs, AppState, policyArgs } from './configure';
+import { appArgs, AppState, DbTables, policyArgs, PullChoice, pullArgs } from './configure';
 import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SignInWay, signInView } from './configure';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
@@ -35,6 +35,10 @@ export interface ConfigureView {
   signIn?: { ways: SignInWay[]; roles: string[] } | null;
   /** The last check of each, while this window is open: when, and what izzy found. */
   checks: Partial<Record<'email' | 'database', { at: number; check?: ConfigCheck; error?: string }>>;
+  /** The database's tables (`database tables --json`), once asked for or after a check that connected, while this window is open. */
+  tables?: { at: number; result?: DbTables; error?: string };
+  /** The person has Pro: Make Models says "Pro" only without it. */
+  pro?: boolean;
   errors: Partial<Record<ConfigId, string>>;
 }
 
@@ -70,7 +74,11 @@ export type PageMessage =
   /** Copies a command that isn't izzy's (dotnet ef database update). */
   | { type: 'copyText'; text: string }
   /** A warning's fix, by its id (`FIXES`): izzy's command, reviewed in the page. */
-  | { type: 'fix'; id: keyof typeof FIXES };
+  | { type: 'fix'; id: keyof typeof FIXES }
+  /** The database's tables, read (again). */
+  | { type: 'tables' }
+  /** Make Models / Bring Models Up to Date: `database pull`, reviewed in the page. `command`: only the command shown; `copy`: copied. */
+  | { type: 'pull'; pull: PullChoice; command?: boolean; copy?: boolean };
 
 /**
  * The warnings the page offers a fix for, and izzy's command for each. Until izzy's warnings carry their own
@@ -95,6 +103,11 @@ export interface ConfigureHost {
   /** `user set`: what changed ("jamie@… has Viewer"), izzy's refusal, or nothing when the person said no. */
   giveRoles: (project: ProjectInfo, values: { email: string; roles: string[]; confirmEmail: boolean }) => Promise<{ done?: string; error?: string } | undefined>;
   addPolicy: (project: ProjectInfo, values: Record<string, unknown>, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  /** `database tables --json`; izzy's JSON when it exits 1 with it. */
+  tables: (project: ProjectInfo) => Promise<DbTables>;
+  /** `database pull` (Pro, asked before izzy runs), reviewed in the page with what CRUD pages are behind. */
+  pull: (project: ProjectInfo, args: string[], page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  pro: () => boolean;
 }
 
 let panel: vscode.WebviewPanel | undefined;
@@ -104,6 +117,7 @@ let current: {
   review?: { tab: ConfigTab; open: (path: string) => void; decide: (apply: boolean) => void };
 } | undefined;
 const checks = new Map<string, ConfigureView['checks']>();
+const tablesRead = new Map<string, ConfigureView['tables']>();
 
 /** Every message posted to the page, for the tests. */
 export const posted: unknown[] = [];
@@ -128,7 +142,7 @@ export async function showConfigure(project: ProjectInfo, host: ConfigureHost, t
   }
   const again = current?.project.root.fsPath === project.root.fsPath;
   if (!again) {
-    current = { project, host, tab, ready: false, queue: [], view: { name: project.name, checks: checks.get(project.root.fsPath) ?? {}, errors: {} } };
+    current = { project, host, tab, ready: false, queue: [], view: { name: project.name, checks: checks.get(project.root.fsPath) ?? {}, tables: tablesRead.get(project.root.fsPath), errors: {} } };
     panel.title = `Configure · ${project.name}`;
     panel.webview.html = html(panel.webview);
     watch(project);
@@ -172,7 +186,7 @@ async function load() {
   const [email, database, auth, app] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth'), read<AppState>('app')]);
   const images = app ? await appImages(c.project, app) : {};
   if (current !== c) { return; }
-  c.view = { ...c.view, email, database, auth, app, images, policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
+  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });
 }
 
@@ -226,9 +240,27 @@ async function onMessage(m: PageMessage) {
       checks.set(c.project.root.fsPath, all);
       c.view.checks = all;
       post({ type: 'state', view: c.view });
+      // Connected: the tables are there to read.
+      if (m.tab === 'database' && r.check?.ok && !c.view.tables) { await readTables(c); }
       return;
     }
-    case 'undo': await c.host.undo(); await load(); return;
+    case 'tables': await readTables(c); return;
+    case 'pull': {
+      const t = c.view.tables?.result;
+      if (!t) { return; }
+      const args = [...pullArgs(t, m.pull), '--project', c.project.csproj.fsPath];
+      if (m.copy) { await copyText(commandLine(args, c.project.root.fsPath)); return; }
+      if (m.command) { post({ type: 'pullCommand', text: commandLine(args.slice(0, -2), c.project.root.fsPath) }); return; }
+      if (c.review) { return; }
+      post({ type: 'preparing', tab: 'database' });
+      const applied = await c.host.pull(c.project, args, pageReview(c, 'database')).catch(() => false);
+      c.review = undefined;
+      if (!applied) { post({ type: 'reviewEnd', tab: 'database' }); }
+      await load();
+      if (applied) { await readTables(c); }
+      return;
+    }
+    case 'undo': await c.host.undo(); await load(); if (c.view.tables?.result) { await readTables(c); } return;
     case 'build': await c.host.build(c.project); return;
     case 'openFile': {
       const uri = vscode.Uri.joinPath(c.project.root, ...m.path.split('/'));
@@ -290,6 +322,24 @@ async function onMessage(m: PageMessage) {
       return;
     }
   }
+}
+
+/** The database's tables from izzy, kept for the window; the page shows "Reading the tables…" meanwhile. */
+async function readTables(c: NonNullable<typeof current>) {
+  post({ type: 'readingTables' });
+  let tables: ConfigureView['tables'];
+  try {
+    const r = await c.host.tables(c.project);
+    tables = r.ok === false ? { at: Date.now(), error: typeof r.error === 'string' ? r.error : r.error?.message ?? 'izzy couldn’t read the tables.' } : { at: Date.now(), result: r };
+  } catch (e) {
+    const found = e instanceof CliError && e.stdout ? jsonIn(e.stdout)?.value as DbTables | undefined : undefined;
+    const said = found?.error ? (typeof found.error === 'string' ? found.error : found.error.message) : undefined;
+    tables = { at: Date.now(), error: said ?? (e instanceof Error ? e.message : String(e)) };
+  }
+  tablesRead.set(c.project.root.fsPath, tables);
+  if (current !== c) { return; }
+  c.view.tables = tables;
+  post({ type: 'state', view: c.view });
 }
 
 const LABELS: Record<ConfigId, string> = { email: 'the email settings', database: 'the database settings', auth: 'sign-in', app: 'the app’s settings' };

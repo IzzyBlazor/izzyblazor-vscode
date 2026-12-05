@@ -427,6 +427,64 @@ export function policyArgs(v: Record<string, unknown>): string[] {
   ];
 }
 
+/** A column of a table, as `database tables --json` gives it. */
+export interface DbColumn {
+  name: string; type: string; property: string; clrType: string; nullable: boolean; key: boolean;
+  default: string | null; computed: string | null;
+  /** How the database makes its value: `on-add`, `on-add-or-update`. */
+  generated: string | null;
+}
+export interface DbTable {
+  schema: string | null; name: string; kind: 'table' | 'view' | string; class: string | null; comment: string | null;
+  key: string[]; columns: DbColumn[];
+  foreignKeys: { name: string; columns: string[]; principal: { schema: string | null; table: string; columns: string[] }; onDelete: string }[];
+  joinTable: boolean;
+  /** The context whose migrations make it, when the app's do. */
+  migrations: string | null;
+  pullable: boolean;
+  /** Why it can't be pulled. */
+  notPulled: string | null;
+  notes: string[];
+  /** The context it was pulled into, when it was. */
+  pulled: string | null;
+}
+/** `database tables --json`. */
+export interface DbTables {
+  provider: string; connection: string; ok: boolean; database?: string; defaultSchema: string | null;
+  tables: DbTable[]; warnings: string[];
+  error?: { message?: string } | string;
+}
+/** A table as `--table` and `--remove` name it: with its schema when it has one. */
+export const tableKey = (t: { schema: string | null; name: string }) => (t.schema ? `${t.schema}.${t.name}` : t.name);
+
+/** What the Tables section asks izzy for: the tables picked, the pulled ones unpicked, the store of a first pull. */
+export interface PullChoice { tables: string[]; remove: string[]; store?: 'ef' | 'dapper' }
+
+/**
+ * `database pull`'s arguments. A first pull names its tables (and `--store dapper` when asked); after that izzy keeps
+ * the tables pulled before and their store, so only the new ones (`--table`) and the ones taken out (`--remove`) are
+ * named, and none at all brings them up to date.
+ */
+export function pullArgs(tables: DbTables, choice: PullChoice): string[] {
+  const pulled = new Set(tables.tables.filter((t) => t.pulled).map(tableKey));
+  const out = ['database', 'pull'];
+  for (const t of choice.tables) { if (!pulled.has(t)) { out.push('--table', t); } }
+  for (const t of choice.remove) { if (pulled.has(t)) { out.push('--remove', t); } }
+  if (!pulled.size && choice.store === 'dapper') { out.push('--store', 'dapper'); }
+  return out;
+}
+
+/** A pull's `behind`: what a model's CRUD pages are behind, one sentence each. */
+export function behindText(behind: { model: string; added?: string[]; removed?: string[] }[] | undefined): string[] {
+  const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const out: string[] = [];
+  for (const b of behind ?? []) {
+    if (b.added?.length) { out.push(`${b.model}’s CRUD pages don’t show ${and(b.added)}, new in the database.`); }
+    if (b.removed?.length) { out.push(`${b.model}’s CRUD pages use ${and(b.removed)}, which the database no longer has. They won’t build until ${b.removed.length === 1 ? 'it’s' : 'they’re'} taken out of them.`); }
+  }
+  return out;
+}
+
 /** What a check found, as one sentence and whether it passed. */
 export function checkText(id: ConfigId, c: ConfigCheck | undefined, refusal?: string): { ok: boolean; text: string } {
   if (!c) { return { ok: false, text: refusal ?? `izzy couldn’t check the ${id}.` }; }

@@ -5,7 +5,7 @@ import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import { tierLabel } from '../../catalog';
 import { itemCommand } from '../../cli';
-import { policyArgs } from '../../configure';
+import { behindText, policyArgs, pullArgs } from '../../configure';
 import { pageAccess } from '../../pages';
 import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
 import { status } from '../../sidebar';
@@ -460,6 +460,71 @@ suite('Configure', () => {
     }
     assert.ok(asked() > before, 'After the app changed, izzy should be asked again.');
     closeConfigure();
+  });
+
+  test('Database › Tables: izzy’s reading, models of two new tables written with --expect, then undone', async () => {
+    // Two plain tables beside the app's own, in the test copy's database (reset() copies the original back).
+    // node:sqlite is in VS Code's Node, not in @types/node 20.
+    const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (f: string) => { exec(sql: string): void; close(): void } };
+    const db = new DatabaseSync(file('Data/app.db'));
+    db.exec(`CREATE TABLE Suppliers (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL);
+      CREATE TABLE Products (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, SupplierId INTEGER NOT NULL REFERENCES Suppliers(Id) ON DELETE CASCADE, WarehouseId INTEGER);`);
+    db.close();
+    const notDb = () => differences().filter((d) => !/Data\/app\.db/.test(d));
+    await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
+    await until(() => lastState());
+    // Read when asked (another test's check may have read them before).
+    const t0 = Date.now();
+    await fromPage({ type: 'tables' });
+    const read = async () => (await until(() => { const v = lastState()?.view.tables; return v && v.at >= t0 ? v : undefined; }, 60_000));
+    let tables = await read();
+    assert.ok(tables.result, `izzy should read the tables: ${tables.error}`);
+    const by = (n: string) => tables.result!.tables.find((x) => x.name === n)!;
+    assert.ok(by('Suppliers').pullable && by('Products').pullable, 'The new tables can be pulled.');
+    assert.ok(!by('AspNetUsers').pullable && /migrations/.test(by('AspNetUsers').notPulled ?? ''), 'The app’s own tables can’t, and say why.');
+    assert.match(by('Products').notes.join(' '), /WarehouseId/, 'izzy’s note on a column with no foreign key.');
+    assert.strictEqual(by('Products').foreignKeys[0]?.principal.table, 'Suppliers');
+
+    // The command shown, then the pull reviewed in the page.
+    const pick = { tables: ['Products', 'Suppliers'], remove: [], store: 'ef' as const };
+    posted.length = 0;
+    await fromPage({ type: 'pull', pull: pick, command: true });
+    const cmd = posted.find((m) => (m as { type: string }).type === 'pullCommand') as { text: string } | undefined;
+    assert.match(cmd?.text ?? '', /izzy database pull --table Products --table Suppliers$/);
+    posted.length = 0;
+    const done = fromPage({ type: 'pull', pull: pick });
+    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 120_000);
+    assert.ok(r.files.some((f) => f.path === 'Data/Generated/Product.cs' && f.kind === 'new'), JSON.stringify(r.files));
+    assert.ok(r.files.some((f) => f.path === 'Program.cs' && f.kind === 'changed'), 'The context is registered in Program.cs.');
+    const t1 = Date.now();
+    await fromPage({ type: 'decide', apply: true });
+    await done;
+    assert.ok(izzyRuns.some((a) => a[0] === 'database' && a[1] === 'pull' && a.includes('--expect')), 'Written with --expect.');
+    assert.ok(notDb().includes('added Data/Generated/Product.cs'), notDb().join(', '));
+    // Read again after the pull: both pulled; bringing them up to date names neither, taking one out names it.
+    tables = await (async () => until(() => { const v = lastState()?.view.tables; return v && v.at >= t1 ? v : undefined; }, 60_000))();
+    assert.ok(by('Products').pulled && by('Suppliers').pulled, 'Read again, the tables say they were pulled.');
+    posted.length = 0;
+    await fromPage({ type: 'pull', pull: { tables: ['Products'], remove: ['Suppliers'] }, command: true });
+    const again = posted.find((m) => (m as { type: string }).type === 'pullCommand') as { text: string } | undefined;
+    assert.match(again?.text ?? '', /izzy database pull --remove Suppliers$/);
+
+    await fromPage({ type: 'undo' });
+    assert.deepStrictEqual(notDb(), [], 'Undo should leave the app as it was.');
+    closeConfigure();
+  });
+
+  test('a pull names new tables, the ones taken out, and the store only the first time; CRUD pages behind say why', () => {
+    const t = (name: string, pulled: string | null = null) => ({ schema: null, name, pulled, pullable: true }) as never;
+    const none = { tables: [t('A'), t('B')] } as never, some = { tables: [t('A', 'AppDataContext'), t('B')] } as never;
+    assert.deepStrictEqual(pullArgs(none, { tables: ['A', 'B'], remove: [], store: 'dapper' }), ['database', 'pull', '--table', 'A', '--table', 'B', '--store', 'dapper']);
+    assert.deepStrictEqual(pullArgs(some, { tables: ['A', 'B'], remove: [], store: 'dapper' }), ['database', 'pull', '--table', 'B']);
+    assert.deepStrictEqual(pullArgs(some, { tables: [], remove: ['A'] }), ['database', 'pull', '--remove', 'A']);
+    assert.deepStrictEqual(pullArgs(some, { tables: ['A'], remove: [] }), ['database', 'pull']);
+    assert.deepStrictEqual(behindText([{ model: 'Product', added: ['Sku'], removed: ['Code', 'Old'] }]), [
+      'Product’s CRUD pages don’t show Sku, new in the database.',
+      'Product’s CRUD pages use Code and Old, which the database no longer has. They won’t build until they’re taken out of them.',
+    ]);
   });
 
   test('the catalog’s Email recipe shows izzy’s real command', () => {

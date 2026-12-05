@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, ComponentsProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, AuthState, authForm, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
+import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, ConfigTab, ConfigureHost, initConfigurePage, showConfigure } from './configurePage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
@@ -532,7 +532,9 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
  * error of izzy's preview the caller explains itself (true when it did).
  */
 async function dryRunAndReview(args: string[], project: ProjectInfo, label: string,
-  { item, build = true, refused, expected, direct, warnings, input, page }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+  { item, build = true, refused, expected, direct, warnings, input, page, more }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+    /** What the command's own JSON says beyond izzy's warnings (a pull's `behind`), shown with them. */
+    more?: (cs: ChangeSet) => string[];
     /** The page decides (Configure): the review in the page, the diffs beside it (`ReviewOptions.page`). */
     page?: ReviewPage;
     /** A secret izzy reads from stdin (`--password-stdin`), sent with the preview and again with the write. */
@@ -553,6 +555,7 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
     }
     // A warning that only says what the person asked for (a color's colors changed): not worth a stop.
     if (expected) { cs = { ...cs, warnings: cs.warnings.filter((w) => !expected.test(w)) }; }
+    if (more) { cs = { ...cs, warnings: [...cs.warnings, ...more(cs)] }; }
     warnings?.(cs.warnings);
     const result = await reviewChanges(cs, {
       root: project.root,
@@ -1257,6 +1260,16 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     build: (p) => buildApp(p.root),
     giveRoles: (p, v) => giveRoles({ project: p, ...v, page: true }),
     addPolicy: (p, values, page) => addPolicy(p, values, page),
+    tables: (p) => izzy.json<DbTables>(['database', 'tables', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }),
+    pull: async (p, args, page) => {
+      // Pro: asked before izzy runs, as the other Pro items are.
+      if (!hasPro(account.state.plan)) { await showGate(account, 'pro', { name: 'Making models from tables' } as ListItem); return false; }
+      const result = await dryRunAndReview(args, p, 'the models', { page, build: false,
+        more: (cs) => { const x = cs as ChangeSet & { behind?: Parameters<typeof behindText>[0]; notes?: string[] }; return [...behindText(x.behind), ...(x.notes ?? [])]; } });
+      if (result === 'applied') { izzy.forget(); changed(); }
+      return result === 'applied';
+    },
+    pro: () => hasPro(account.state.plan),
   };
   await showConfigure(project, host, tab ?? 'app');
 }
