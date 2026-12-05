@@ -302,26 +302,37 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .cmp .modenote { margin: -6px 0 0; font-size: 12px; }
 .cmp .cplace { display: flex; flex-direction: column; gap: 6px; }
 .cmp .cplace h3.st { margin: 4px 0 0; }
-.cmp .cpgrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 6px; max-width: 520px; }
+.cmp .cpgrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 6px; }
 .cmp .cpgrid vscode-single-select, .cmp .cpgrid vscode-textfield { width: 100%; }
 .cmp .cplace .fl { margin: 0; }
 .cmp .api { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); padding-top: 10px; }
 .cmp .fold > summary { cursor: pointer; font-weight: 600; }
 .cmp .fold > summary .dim { font-weight: 400; }
 .cmp .fold > vscode-textfield { display: block; width: 100%; max-width: 280px; margin-top: 6px; }
-.pane main.lib { max-width: 880px; }
-/* The name, type and default as wide as they are (up to a cap, past which they wrap), the description the rest:
-   izzy's real names and types (Accent.Primary, EventCallback<MouseEventArgs>) broke in fractions of the width. */
-.cmp .otbl { display: grid; grid-template-columns: fit-content(180px) fit-content(200px) fit-content(140px) minmax(240px, 1fr); gap: 4px 12px; padding: 6px 8px; margin-top: 6px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; align-items: baseline; }
-.cmp .otbl.three { grid-template-columns: fit-content(200px) fit-content(260px) minmax(180px, 1fr); }
-.cmp .otbl > span { overflow-wrap: break-word; }
-.cmp .otbl > .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cmp .otbl .odesc { font-size: 12px; color: var(--vscode-descriptionForeground); }
-.cmp .otbl .wide { grid-column: 1 / -1; }
-.cmp .otbl .req { color: var(--vscode-descriptionForeground); font-family: var(--vscode-font-family); font-size: 12px; }
-.cmp .otbl .bind { font-size: 11px; height: 16px; padding: 0 5px; vertical-align: 1px; font-family: var(--vscode-font-family); }
+.pane main.lib { max-width: 760px; }
+/* The API's tables as drawn (Components board): the name and its note under it (42%), the type with an enum's values as
+   chips (the default shaded), the default (16%); headings in small caps; a line between rows. At 600 each row stacks. */
+.cmp .otbl { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 6px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; }
+.cmp .otbl th { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--vscode-descriptionForeground); text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.cmp .otbl td { padding: 7px 10px; vertical-align: top; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); overflow-wrap: anywhere; }
+.cmp .otbl tbody tr:last-child td { border-bottom: 0; }
+.cmp .otbl code { font-family: var(--vscode-editor-font-family); font-size: 12px; line-height: 19px; }
+.cmp .otbl .oname { width: 42%; }
+.cmp .otbl .oname > code { font-weight: 600; color: var(--vscode-textLink-foreground); }
+.cmp .otbl .odef { width: 16%; }
+.cmp .otbl .onote { font-size: 12px; color: var(--vscode-descriptionForeground); margin-top: 2px; }
+.cmp .otbl .pro.req { color: var(--vscode-editorWarning-foreground); border-color: var(--vscode-editorWarning-foreground); }
+.cmp .otbl .ovals { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.cmp .otbl .oval { padding: 0 5px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; }
+.cmp .otbl .oval.on { background: var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+@media (max-width: 600px) {
+  .cmp .otbl thead { display: none; }
+  .cmp .otbl tr { display: block; padding: 7px 10px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+  .cmp .otbl tbody tr:last-child { border-bottom: 0; }
+  .cmp .otbl td { display: block; width: auto !important; padding: 2px 0; border: 0; }
+}
 .cmp .omore { margin: 6px 0 0; font-size: 12px; }
 .bar .okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
-@media (max-width: 600px) { .cmp .cpgrid { max-width: none; } .cmp .otbl { gap: 4px 8px; } }
+
 .cmp .tparam .lab { font-weight: 600; margin-bottom: 2px; }
 .cmp .tparam .help { margin: 0; }

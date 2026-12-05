@@ -1475,6 +1475,9 @@
   // and past 12 a filter of their own. At 600, 4 options and Events closed.
   const firstSentence = (t) => { const s = String(t || '').split(/(?<=\.)\s/)[0]; return s.length > 110 ? s.slice(0, 107).trimEnd() + '…' : s; };
   const nameOf = (x) => (typeof x === 'string' ? x : x?.name || '');
+  /** A row of the API's tables as drawn: the name with its labels and its note under it, then the type, then the default. */
+  const row = (n, labels, note, full, type, def) => `<tr><td class="oname"><code>${esc(n)}</code>${labels}${note ? `<div class="onote" title="${esc(full || '')}">${md(note)}</div>` : ''}</td><td class="otype">${type}</td>${def === undefined ? '' : `<td class="odef">${def}</td>`}</tr>`;
+  const thead = (...hs) => `<thead><tr>${hs.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead>`;
   function apiHtml(info) {
     const props = info.parameters?.properties || {}, req = info.parameters?.required || [];
     const bind = new Set((info.bindable || []).map(nameOf));
@@ -1485,15 +1488,18 @@
     const max = narrow ? 4 : 8;
     const open = allOpts.has(info.id) || !!f;
     const rows = (open ? shown : shown.slice(0, max)).map(([n, s]) => {
-      const def = req.includes(n) ? 'Required' : s.default !== undefined && s.default !== null ? String(s.default) : s['x-default'] && s['x-default'] !== 'computed' ? String(s['x-default']) : '';
-      const note = s.enum ? (s['x-enum-titles'] || s.enum).join(', ') : firstSentence(s.description);
-      return `<span class="mono" title="${esc(s.title || n)}">${esc(n)}${bind.has(n) ? ' <span class="chip bind" title="You can bind this option both ways with @bind-' + esc(n) + '.">bind</span>' : ''}</span><span class="mono dim" title="${esc(s['x-type'] || s.type || '')}">${esc(s['x-type'] || s.type || '')}</span><span class="mono ${def === 'Required' ? 'req' : ''}" title="${esc(def)}">${esc(def)}</span><span class="odesc" title="${esc(s.description || '')}">${md(note)}</span>`;
-    }).join('');
+      const def = s.default !== undefined && s.default !== null ? String(s.default) : s['x-default'] && s['x-default'] !== 'computed' ? String(s['x-default']) : '';
+      const type = s['x-type'] || s.type || '';
+      const values = s.enum ? s.enum.map((v, k) => [String(v), String((s['x-enum-titles'] || [])[k] ?? v)]) : [];
+      const isDef = (v) => def === v || def.endsWith(`.${v}`);
+      const labels = `${req.includes(n) ? ' <span class="pro req">required</span>' : ''}${bind.has(n) ? ` <span class="pro" title="You can bind this option both ways with @bind-${esc(n)}.">bind</span>` : ''}`;
+      const chips = values.length ? `<div class="ovals">${values.map(([v, t]) => `<code class="oval ${isDef(v) ? 'on' : ''}">${esc(t)}</code>`).join('')}</div>` : '';
+      return row(n, labels, firstSentence(s.description), s.description, `<code>${esc(type)}</code>${chips}`, def ? `<code>${esc(def)}</code>` : '<span class="dim">—</span>');    }).join('');
     const more = !f && shown.length > max ? `<button class="link" id="allOpts">${open ? 'Show Fewer' : `Show All ${shown.length} Options`}</button>${!open ? `<span class="dim"> The first ${max} are the ones you set most.</span>` : ''}` : '';
     const filter = all.length > 12 ? `<vscode-textfield id="optFilter" placeholder="Filter options" aria-label="Filter options" value="${esc(optFilter)}"></vscode-textfield>` : '';
     const fold = (key, title, n, inner, dflt) => (n ? `<details class="fold" data-fold="${key}" ${folds[key] ?? dflt ? 'open' : ''}><summary>${title} <span class="dim">${n}</span></summary>${inner}</details>` : '');
-    const table = (head, xs) => `<div class="otbl three"><span class="odesc">${head}</span><span class="odesc">Type</span><span></span>${xs.map((x) => `<span class="mono">${esc(nameOf(x))}</span><span class="mono dim" title="${esc(x.type || '')}">${esc(x.type || '')}</span><span class="odesc">${md(x.summary || '')}</span>`).join('')}</div>`;
-    const options = `${filter}<div class="otbl"><span class="odesc">Option</span><span class="odesc">Type</span><span class="odesc">Default</span><span></span>${rows || '<span class="odesc wide">No option has that in its name or description.</span>'}</div>${more ? `<p class="omore">${more}</p>` : ''}`;
+    const table = (head, xs) => `<table class="otbl two">${thead(head, 'Type')}<tbody>${xs.map((x) => row(nameOf(x), '', x.summary || '', x.summary, x.type ? `<code>${esc(x.type)}</code>` : '<span class="dim">—</span>')).join('')}</tbody></table>`;
+    const options = `${filter}<table class="otbl">${thead('Option', 'Type', 'Default')}<tbody>${rows || '<tr><td colspan="3" class="onote">No option has that in its name or description.</td></tr>'}</tbody></table>${more ? `<p class="omore">${more}</p>` : ''}`;
     return `<div class="api">${fold('options', 'Options', all.length, options, true)}${fold('events', 'Events', (info.events || []).length, table('Event', info.events || []), !narrow)}${fold('slots', 'Slots', (info.slots || []).length, table('Slot', info.slots || []), false)}${fold('parts', 'Parts', (info.parts || []).length, table('Part', info.parts || []), false)}</div>`;
   }
 
