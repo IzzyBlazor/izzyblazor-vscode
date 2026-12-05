@@ -369,7 +369,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         const t = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.None);
         t.description = node.value;
         t.tooltip = node.tooltip;
-        t.iconPath = new vscode.ThemeIcon(node.icon);
+        t.iconPath = new vscode.ThemeIcon(node.icon, new vscode.ThemeColor('icon.foreground'));
         return t;
       }
       case 'generatedList': {
@@ -396,7 +396,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         if (row.settings.length) { md.appendMarkdown('\n'); }
         for (const [k, v] of row.settings) { md.appendMarkdown('\n- ').appendText(`${k}: ${v}`); }
         t.tooltip = md;
-        t.iconPath = new vscode.ThemeIcon(KIND_ICON[node.catalog?.kind ?? ''] ?? 'symbol-misc');
+        t.iconPath = new vscode.ThemeIcon(KIND_ICON[node.catalog?.kind ?? ''] ?? 'symbol-misc', new vscode.ThemeColor('icon.foreground'));
         // Every row opens its page: what it was made with, and what can be done with it.
         t.command = { command: 'izzy.showGenerated', title: 'Show Details', arguments: [node] };
         return t;
@@ -532,7 +532,7 @@ export class CatalogViewProvider implements vscode.TreeDataProvider<{ label: str
   getChildren() { return this.rows; }
   getTreeItem(row: { label: string; icon: string; kind: string; tooltip: string }): vscode.TreeItem {
     const t = new vscode.TreeItem(row.label);
-    t.iconPath = new vscode.ThemeIcon(row.icon);
+    t.iconPath = new vscode.ThemeIcon(row.icon, new vscode.ThemeColor('icon.foreground'));
     t.tooltip = row.tooltip;
     t.command = { command: 'izzy.catalog', title: row.label, arguments: [{ kind: row.kind }] };
     return t;
