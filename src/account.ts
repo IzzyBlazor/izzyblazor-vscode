@@ -127,7 +127,7 @@ export class Account implements vscode.Disposable {
     const signedIn = isSignedIn(this.state.plan) && this.state.plan !== 'ci';
     const picks: (vscode.QuickPickItem & { run: () => unknown })[] = [];
     if (!signedIn && this.state.plan !== 'ci') {
-      picks.push({ label: '$(sign-in) Sign In', detail: 'A free account adds six shell starters, 15 blocks and the Izzy CRM kit.', run: () => this.signIn() });
+      picks.push({ label: '$(sign-in) Sign In', detail: 'A free account adds six shell starters, 12 blocks and the Izzy CRM kit.', run: () => this.signIn() });
     }
     if (this.state.plan === 'free') {
       picks.push({ label: '$(star-empty) Reserve the Founding Price', detail: 'Pro: live previews, quick fixes and upgrade reviews in your IDE.', run: () => vscode.env.openExternal(vscode.Uri.parse(PRICING)) });
@@ -157,7 +157,7 @@ export async function showGate(account: Account, reason: 'account' | 'pro', item
   if (reason === 'account') {
     const choice = await vscode.window.showInformationMessage(
       `${what} needs a free IzzyBlazor account.`,
-      { modal: true, detail: 'Signing in is free. A free account adds six shell starters, 15 blocks and the Izzy CRM kit, and they keep working offline once you’re signed in.' },
+      { modal: true, detail: 'Signing in is free. A free account adds six shell starters, 12 blocks and the Izzy CRM kit, and they keep working offline once you’re signed in.' },
       'Sign In',
     );
     return choice === 'Sign In' && (await account.signIn());

@@ -68,7 +68,7 @@ export class GetStartedProvider implements vscode.TreeDataProvider<Step> {
         done: status.cli === 'ok', command: { command: 'izzy.installCli', title: 'Install izzy' } },
       { id: 'app', label: 'Create an app or set one up', detail: 'Start from a starter, or add IzzyBlazor to your app',
         done: status.hasProject, command: { command: 'izzy.newApp', title: 'New App' } },
-      { id: 'signin', label: 'Sign in (free)', detail: 'Signing in adds six shell starters, 15 blocks and the Izzy CRM kit.',
+      { id: 'signin', label: 'Sign in (free)', detail: 'Signing in adds six shell starters, 12 blocks and the Izzy CRM kit.',
         done: status.signedIn, command: { command: 'izzy.signIn', title: 'Sign In' } },
       { id: 'added', label: 'Add a block or component', detail: 'Pick one from the catalog, or right-click in a .razor page',
         done: done('added'), command: { command: 'izzy.search', title: 'Search Catalog' } },
