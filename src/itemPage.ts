@@ -254,6 +254,11 @@ function render(panel: vscode.WebviewPanel, desc: ItemDescription, plan: Plan) {
   webview.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 ${elementsHead(webview, nonce, { img: 'https:' })}
 <style>
+  /* Pro and Account labels, as on the Add and Settings pages (configure.css). */
+  .pro { display: inline-flex; align-items: center; height: 15px; box-sizing: border-box; padding: 0 5px; margin-left: 4px; border-radius: 3px; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; vertical-align: 4px;
+    color: var(--vscode-textLink-foreground); border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground) 45%, transparent); background: color-mix(in srgb, var(--vscode-textLink-foreground) 13%, transparent); }
+  .pro.acct { color: var(--vscode-foreground); border-color: var(--vscode-input-border, var(--vscode-widget-border, var(--vscode-descriptionForeground))); background: transparent; }
+  body.vscode-high-contrast .pro, body.vscode-high-contrast-light .pro { border-color: var(--vscode-contrastBorder); background: transparent; }
   ${BASE_CSS}
   body { padding: 0 24px 40px; max-width: 880px; line-height: 1.5; }
   header { margin: 24px 0 16px; }
@@ -318,7 +323,7 @@ ${elementsHead(webview, nonce, { img: 'https:' })}
   .cmdnote { display: block; color: var(--vscode-descriptionForeground); font-size: 0.92em; margin-top: 2px; }
 </style></head><body>
 <header>
-  <h1>${esc(desc.name)} ${label ? `<vscode-badge ${labelTip ? `title="${esc(labelTip)}"` : ''}>${esc(label)}</vscode-badge>` : ''}</h1>
+  <h1>${esc(desc.name)} ${label ? `<span class="${label === 'Pro' ? 'pro' : 'pro acct'}" ${labelTip ? `title="${esc(labelTip)}"` : ''}>${esc(label)}</span>` : ''}</h1>
   <p class="meta">${esc(meta)}</p>
   <p class="lead">${esc(desc.summary)}</p>
 </header>

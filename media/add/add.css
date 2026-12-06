@@ -45,7 +45,7 @@ p.sub { margin: 0 0 14px; }
 .cbn .help { margin-left: 26px; }
 .cbn.off .help { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
 .f.grp .lab { margin-bottom: 2px; }
-vscode-button .pro { margin-left: 6px; color: inherit; border-color: currentColor; opacity: .85; }
+vscode-button:not([secondary]) .pro { color: inherit; border-color: currentColor; background: transparent; }
 
 /* Parameters: a name and a type each */
 .prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px; gap: 6px; align-items: center; margin-bottom: 4px; }
@@ -331,7 +331,9 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .cmp .otbl .oname > code { font-weight: 600; color: var(--vscode-textLink-foreground); }
 .cmp .otbl .odef { width: 16%; }
 .cmp .otbl .onote { font-size: 12px; color: var(--vscode-descriptionForeground); margin-top: 2px; }
-.cmp .otbl .pro.req { color: var(--vscode-editorWarning-foreground); border-color: var(--vscode-editorWarning-foreground); }
+/* An API row's "required" and "bind": outlined pills, not the Pro label's look. */
+.cmp .otbl .lbl { font-size: .8em; padding: 0 7px; border: 1px solid var(--vscode-descriptionForeground); border-radius: 999px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+.cmp .otbl .lbl.req { color: var(--vscode-editorWarning-foreground); border-color: var(--vscode-editorWarning-foreground); }
 .cmp .otbl .ovals { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .cmp .otbl .oval { padding: 0 5px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 3px; }
 .cmp .otbl .oval.on { background: var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }

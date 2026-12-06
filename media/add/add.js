@@ -35,7 +35,8 @@
   const base = (p) => String(p).split('/').pop();
   const dir = (p) => String(p).split('/').slice(0, -1).join('/');
   const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
-  const pro = (t = 'Pro') => (labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. Once Pro is on sale, this needs a Pro plan.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
+  const pro = (t = 'Pro') => (t === 'Account' ? `<span class="pro acct" title="Needs a free IzzyBlazor account">Account</span>`
+    : labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. Once Pro is on sale, this needs a Pro plan.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
   const keep = () => host.setState({ item, more: [...moreOpen], tag: listTag, cat: cmpCat });
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   /** izzy's sentences mark code with backticks: shown in the editor's font. */
@@ -564,7 +565,7 @@
     return `<div class="f" data-field="Address">${lab('Address')}<vscode-textfield class="mono" value="${esc(r)}" readonly aria-label="Address"></vscode-textfield>
         <p class="help">CRUD Pages also uses ${esc(r)}/{id} and ${esc(r)}/new.</p></div>
       <div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><vscode-textfield value="${esc(pl)}" readonly aria-label="Plural"></vscode-textfield><vscode-textfield value="${esc(one)}" readonly aria-label="Singular"></vscode-textfield></div>
-        <p class="help">The pages use these words, as in “Add a ${esc(one)}” and “3 ${esc(pl)}”.</p></div>`;
+        <p class="help">The pages use these words. ${esc(wordsNote(one, pl))}</p></div>`;
   }
 
   /** What the item makes, for the picked model: "One page: the grid lists Deals and adds, edits and deletes in a dialog." */
@@ -605,6 +606,9 @@
       .map(([t, n, none]) => `<div class="arow"><span>${t}</span>${select(n, `${t}: who may`, policyOpts(none), C()[n] ?? '')}</div>`).join('');
     return `<div class="f" data-field="Access">${lab('Who may open them')}${seg}<div class="arows">${rows}</div></div>`;
   }
+
+  /** How the words read, with "a" or "an" as the singular needs: "Reads as “Add an Activity” and “3 Activities”." */
+  const wordsNote = (one, pl) => `Reads as “Add ${/^[aeiou]/i.test(String(one).trim()) ? 'an' : 'a'} ${String(one).trim()}” and “3 ${String(pl).trim()}”.`;
 
   /** Details' line: only what differs from izzy's defaults (D4), read from what the page sends izzy. */
   function detailsSum() {
@@ -660,7 +664,7 @@
     const inner = [
       several() ? '' : grp('Words and navigation'),
       several() ? grp('Navigation') : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Plural${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}</label><label class="sublab">Singular${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</label></div>
-        <p class="help">Reads as “Add a ${esc(one)}” and “3 ${esc(pl)}”.</p></div>`,
+        <p class="help" id="wordsNote">${esc(wordsNote(one, pl))}</p></div>`,
       `<div class="f" data-field="Nav">${several() ? '' : lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}<span class="dim">Icon</span>${textField('Icon', C().Icon ?? '', 'Icon', String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1]?.replace(/^Lucide\./, '') || ''), 'class="icon"')}</div></div>`,
       grp('Search and filters', ` ${pro()}`),
       `<div class="f" data-field="Search">${lab('Search in', forTab)}<div class="chips">${search.length ? chipList('Search', search) : '<span class="dim">No search.</span>'}${adder('Search', search)}
@@ -1558,7 +1562,7 @@
       const type = s['x-type'] || s.type || '';
       const values = s.enum ? s.enum.map((v, k) => [String(v), String((s['x-enum-titles'] || [])[k] ?? v)]) : [];
       const isDef = (v) => def === v || def.endsWith(`.${v}`);
-      const labels = `${req.includes(n) ? ' <span class="pro req">required</span>' : ''}${bind.has(n) ? ` <span class="pro" title="You can bind this option both ways with @bind-${esc(n)}.">bind</span>` : ''}`;
+      const labels = `${req.includes(n) ? ' <span class="lbl req">required</span>' : ''}${bind.has(n) ? ` <span class="lbl" title="You can bind this option both ways with @bind-${esc(n)}.">bind</span>` : ''}`;
       const chips = values.length ? `<div class="ovals">${values.map(([v, t]) => `<code class="oval ${isDef(v) ? 'on' : ''}">${esc(t)}</code>`).join('')}</div>` : '';
       return row(n, labels, firstSentence(s.description), s.description, `<code>${esc(type)}</code>${chips}`, def ? `<code>${esc(def)}</code>` : '<span class="dim">—</span>');    }).join('');
     const more = !f && shown.length > max ? `<button class="link" id="allOpts">${open ? 'Show Fewer' : `Show All ${shown.length} Options`}</button>${!open ? `<span class="dim"> The first ${max} are the ones you set most.</span>` : ''}` : '';
@@ -2031,7 +2035,12 @@
   /** After typing: the lines under the fields, the placeholders that follow the name, the bar; the fields stay as they are. */
   function refresh() {
     if (!view?.settings?.[item] || phase[K(item)]?.kind && phase[K(item)].kind !== 'undone') { return; }
-    if (isCrud(item)) { send(); crudRouteLine(); const ds = $('moreSum'); if (ds) { ds.textContent = detailsSum(); } return; }
+    if (isCrud(item)) {
+      send(); crudRouteLine();
+      const ds = $('moreSum'); if (ds) { ds.textContent = detailsSum(); }
+      const wn = $('wordsNote'); if (wn) { wn.textContent = wordsNote(String(C().Singular ?? cdef('Singular') ?? ''), String(C().Plural ?? cdef('Plural') ?? '')); }
+      return;
+    }
     if (isBlk(item)) { blkRefresh(); return; }
     const p = problems();
     const notes = {

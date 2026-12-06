@@ -136,8 +136,13 @@ dl.facts dd vscode-icon { vertical-align: middle; }
 .item[aria-selected="true"] .rule { color: inherit; opacity: .85; }
 .item.new { color: var(--vscode-textLink-foreground); display: flex; gap: 6px; align-items: center; }
 .who { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.pro { font-size: .8em; padding: 0 7px; border: 1px solid var(--vscode-descriptionForeground); border-radius: 999px; color: var(--vscode-descriptionForeground); font-weight: 400; white-space: nowrap; }
-body.vscode-high-contrast .pro, body.vscode-high-contrast-light .pro { border-color: var(--vscode-contrastBorder); }
+/* Pro and Account labels (side bar doc, Dec 6): a word, not an icon, in capitals. Pro is tinted in the link colour,
+   so it follows every theme without competing with the main button; Account is outlined. On a selected row, the row's colour. */
+.pro { display: inline-flex; align-items: center; height: 15px; box-sizing: border-box; padding: 0 5px; margin-left: 4px; border-radius: 3px; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; vertical-align: 1px;
+  color: var(--vscode-textLink-foreground); border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground) 45%, transparent); background: color-mix(in srgb, var(--vscode-textLink-foreground) 13%, transparent); }
+.pro.acct { color: var(--vscode-foreground); border-color: var(--vscode-input-border, var(--vscode-widget-border, var(--vscode-descriptionForeground))); background: transparent; }
+[aria-selected="true"] .pro, .mrow.on .pro, .stab[aria-selected="true"] .pro { color: inherit; border-color: currentColor; background: transparent; }
+body.vscode-high-contrast .pro, body.vscode-high-contrast-light .pro { border-color: var(--vscode-contrastBorder); background: transparent; }
 .chip { border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-descriptionForeground))); border-radius: 10px; padding: 0 8px; white-space: nowrap; }
 .note { display: flex; gap: 6px; align-items: flex-start; color: var(--vscode-descriptionForeground); margin: 12px 0 0; }
 .uses { list-style: none; margin: 0; padding: 0; }
