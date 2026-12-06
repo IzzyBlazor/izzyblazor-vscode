@@ -50,22 +50,32 @@
   // ------------------------------------------------------------ izzy's settings, placed as the board has them
 
   /** The sections, by izzy's setting names; anything else izzy adds goes under Details. */
-  const HOW = ['Interactivity', 'AllInteractive', 'Auth', 'Registration', 'Passwords', 'ConfirmEmail', 'TwoFactor', 'Database', 'UseLocalDB', 'SampleRecords'];
+  const HOW = ['Interactivity', 'Auth', 'Registration', 'Passwords', 'ConfirmEmail', 'TwoFactor', 'Database', 'UseLocalDB', 'SampleRecords'];
   const LOOK = ['Preset', 'Brand', 'Nav', 'Shell', 'ContentWidth'];
   const ACCOUNT = ['Registration', 'Passwords', 'ConfirmEmail', 'TwoFactor'];
   /** Labels the board uses where izzy's differ ("Login" is Sign-in everywhere in the extension). */
-  const LABELS = { Auth: 'Sign-in', ConfirmEmail: 'Confirm email before sign-in', AllInteractive: 'Every page interactive', SampleRecords: 'Sample records' };
+  const LABELS = { Interactivity: 'Interactive mode', Auth: 'Sign-in', ConfirmEmail: 'Confirm email before sign-in', AllInteractive: 'Every page interactive', SampleRecords: 'Sample records' };
   const CHOICE = {
-    Interactivity: { None: 'Static' },
+    Interactivity: { None: 'Static only' },
     Auth: { Entra: 'Entra ID', Oidc: 'OpenID Connect' },
     Database: { Sqlite: 'SQLite', SqlServer: 'SQL Server', Postgres: 'PostgreSQL' },
   };
   const HINTS = {
     Interactivity: {
-      None: 'Static: every page is rendered on the server as HTML. IzzyBlazor’s components still work, and your own pages take input through links and form posts rather than C# handlers such as @onclick.',
-      Server: 'Server: the interactive parts run on the server over a live connection.',
-      WebAssembly: 'WebAssembly: the interactive parts run in the browser.',
-      Auto: 'Auto: the interactive parts run on the server first, then move to the browser once their code has downloaded.',
+      None: 'Every page stays static, and IzzyBlazor’s components are still interactive on them. Your own pages take input through links and form posts.',
+      Server: 'Pages are static, and IzzyBlazor’s components are interactive on them. A page that needs more runs on the server over a live connection.',
+      WebAssembly: 'Pages are static, and IzzyBlazor’s components are interactive on them. A page that needs more runs in the browser.',
+      Auto: 'Pages are static, and IzzyBlazor’s components are interactive on them. A page that needs more runs on the server first, then in the browser once its code has downloaded.',
+    },
+    /** With Every page interactive on (Details): where every page runs. */
+    Everywhere: {
+      Server: 'Every page runs on the server over a live connection.',
+      WebAssembly: 'Every page runs in the browser.',
+      Auto: 'Every page runs on the server first, then in the browser once its code has downloaded.',
+    },
+    AllInteractive: {
+      off: 'Pages are static, and each page that needs more asks for it.',
+      on: 'Every page runs interactively, in the mode chosen above.',
     },
     Auth: {
       None: 'No sign-in. You can add it later in Settings › Sign-in.',
@@ -226,8 +236,8 @@
     const kitFixed = !s.Auth && ACCOUNT.some((n) => s[n]);
     let h = sec(2, 'How it works', kitFixed ? 'Sign-in is fixed: Individual accounts, in an SQLite database.' : 'Hard to change later: choose now.');
     if (s.Interactivity) {
-      h += field('Interactivity', HINTS.Interactivity[val('Interactivity')] || '');
-      if (shows('AllInteractive') && s.AllInteractive) { h += `<div class="aopt">${checkNote('AllInteractive', val('AllInteractive') ? 'Every page is interactive.' : 'Off: pages are static unless they ask for a render mode.')}</div>`; }
+      const mode = val('Interactivity');
+      h += field('Interactivity', (shows('AllInteractive') && val('AllInteractive') === true && HINTS.Everywhere[mode]) || HINTS.Interactivity[mode] || '');
     }
     const acct = ACCOUNT.filter((n) => s[n] && shows(n));
     if (s.Auth) {
@@ -273,7 +283,7 @@
     if (!ns.length) { return ''; }
     const n = LOOK.some((x) => S()[x]) ? 4 : 3;
     return section('Details', `${sec(n, 'Details', 'Each has a good default.')}<details class="more amore" id="more" ${detailsOpen ? 'open' : ''}><summary><span class="mt">More settings</span><span class="dim" id="moreSum">${esc(detailsSum())}</span></summary>
-      <div class="dbody">${ns.map((x) => field(x)).join('')}</div></details>`);
+      <div class="dbody">${ns.map((x) => field(x, x === 'AllInteractive' ? HINTS.AllInteractive[val(x) ? 'on' : 'off'] : '')).join('')}</div></details>`);
   }
   /** A numbered section's heading, as the board draws it: the number in a ring, the title and a line under it. */
   const sec = (n, title, sub) => `<div class="ahead"><span class="anum">${n}</span><div><h3 class="at">${esc(title)}</h3><p class="note">${esc(sub)}</p></div></div>`;
