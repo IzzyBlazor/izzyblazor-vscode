@@ -4,6 +4,8 @@ import * as assert from 'node:assert';
 import type { SettingSchema } from '../../cli';
 import { themeVarsArgs } from '../../theme';
 import { findThemeTag, resetAllEdit } from '../../themeTag';
+import { contrastChecks } from '../../contrast';
+import { rowBadges } from '../../sidebar';
 import * as vscode from 'vscode';
 import { APP, CSPROJ, extension, file, reset, wait } from './helpers';
 
@@ -73,6 +75,54 @@ suite('Theme page against the real izzy', () => {
       await wait(500);
       if (doc.isDirty) { await doc.save(); }
       await reset();
+    }
+  });
+
+  test('a failing contrast check badges Project’s Appearance row and is a row in Accessibility, until the theme changes', async function () {
+    this.timeout(120_000);
+    const { theme, appProvider, audit } = await extension();
+    const csproj = vscode.Uri.file(CSPROJ).fsPath;
+    const label = (t: vscode.TreeItem) => (typeof t.label === 'string' ? t.label : t.label?.label ?? '');
+    const appearance = async () => {
+      for (const n of (await appProvider.getChildren()) ?? []) { const t = await appProvider.getTreeItem(n); if (label(t) === 'Appearance') { return t; } }
+      throw new Error('No Appearance row');
+    };
+    const themeRows = async () => (await Promise.all(((await audit.getChildren()) ?? []).map((n) => audit.getTreeItem(n)))).filter((t) => label(t).startsWith('Theme:'));
+    const until = async <T>(fn: () => T | undefined | Promise<T | undefined>, what: string, ms = 45_000) => {
+      const end = Date.now() + ms;
+      for (;;) { const v = await fn(); if (v) { return v; } if (Date.now() > end) { throw new Error(`Timed out: ${what}`); } await wait(200); }
+    };
+    const doc = await vscode.workspace.openTextDocument(file('Components/App.razor'));
+    const fail = { id: 'onPrimary', label: 'Text on brand buttons', scheme: 'dark' as const, ratio: 3.1, min: 4.5, cause: 'Brand' };
+    try {
+      await vscode.commands.executeCommand('izzy.editTheme', { tab: 'theme' });
+      // The page measures izzy's sample in light and dark and reports it; the host keeps it with the tag.
+      const measured = await until(() => contrastChecks.of(csproj), 'the page’s contrast report');
+      assert.ok(measured.checks >= 5, `The page should report its checks: ${JSON.stringify(measured)}`);
+      // Closed, the page reports nothing more: a failing result stands in for a theme that fails.
+      for (const t of vscode.window.tabGroups.all.flatMap((g) => g.tabs)) {
+        if (t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith('izzy.theme')) { await vscode.window.tabGroups.close(t); }
+      }
+      await theme.onMessage({ type: 'contrast', checks: 7, fails: [fail] });
+      const row = await until(async () => { const t = await appearance(); return rowBadges.get(t.resourceUri)?.badge === '1' ? t : undefined; }, 'the Appearance badge');
+      assert.ok(String(row.tooltip).includes('Text on brand buttons is 3.1:1 in dark; it needs 4.5:1.'), `The tooltip says which: ${String(row.tooltip)}`);
+      assert.strictEqual((row.command?.arguments?.[0] as { tab?: string }).tab, 'theme', 'The row opens the Theme tab.');
+      const rows = await themeRows();
+      assert.deepStrictEqual(rows.map(label), ['Theme: Text on brand buttons has too little contrast']);
+      assert.strictEqual(rows[0].command?.command, 'izzy.editTheme');
+      // The theme changed by hand: the result no longer holds.
+      const tag = findThemeTag(doc.getText())!;
+      const edit = new vscode.WorkspaceEdit();
+      edit.insert(doc.uri, doc.positionAt(tag.start + '<IzzyTheme'.length), ' Radius="ThemeRadius.Full"');
+      await vscode.workspace.applyEdit(edit);
+      await until(async () => (!rowBadges.get((await appearance()).resourceUri) ? true : undefined), 'the badge to go', 10_000);
+      assert.deepStrictEqual(await themeRows(), [], 'The Accessibility row goes too.');
+    } finally {
+      if (doc.isDirty) { await vscode.commands.executeCommand('workbench.action.files.revert', doc.uri); }
+      await reset();
+      // Leave a passing result, so later tests and runs see no badge.
+      await wait(500);
+      await theme.onMessage({ type: 'contrast', checks: 7, fails: [] });
     }
   });
 

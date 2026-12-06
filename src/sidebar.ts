@@ -2,6 +2,7 @@
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
 import { release } from 'node:os';
 import * as vscode from 'vscode';
+import { contrastChecks, failingChecks, failText } from './contrast';
 import { CONFIG_IDS, ConfigId, ConfigState, settingsAreas, settingsNote } from './configure';
 import { tierLabel } from './catalog';
 import { isOlder } from './cli';
@@ -172,6 +173,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     /** izzy's state of each area (the area rows). */
     private readonly config?: (project: ProjectInfo, id: ConfigId) => Promise<ConfigState>) {
     sidebarChanged(() => this.refresh());
+    contrastChecks.onDidChange(() => this.appearanceChanged());
     const watcher = vscode.workspace.createFileSystemWatcher('**/*.csproj');
     watcher.onDidChange(() => this.refresh());
     watcher.onDidCreate(() => this.refresh());
@@ -294,10 +296,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     };
     const nodes: AppNode[] = [];
     // Appearance is its own page, not a Settings tab: its Theme, Colors and Icons tabs would be tabs in tabs (Israel, Dec 5).
-    nodes.push(this.settingsRow(project), {
-      type: 'action', label: 'Appearance', icon: 'symbol-color',
-      tooltip: 'How your app looks: the theme, your own colors and the icons.',
-      command: { command: 'izzy.editTheme', title: 'Appearance', arguments: [{ project }] } }, tools);
+    nodes.push(this.settingsRow(project), this.appearanceRow(project), tools);
     if (status.undo) {
       nodes.push({ type: 'action', label: 'Undo Last Change', icon: 'discard',
         tooltip: `Takes back ${status.undo}: removes the files it made and puts back the files it changed. Files you edited since are kept unless you say otherwise.`,
@@ -326,6 +325,34 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     return { type: 'action', label: 'Settings', icon: 'settings-gear', tooltip: tip, project,
       badge: looks ? { text: count(looks), warn: true, tip: settingsNote(areas) } : undefined,
       command: { command: 'izzy.settings', title: 'Settings', arguments: [{ project }] } };
+  }
+
+  /**
+   * Appearance: its own page. Its badge counts the theme's failing contrast checks, as the page last measured them
+   * on the theme as written (`contrastChecks`); none before the page has measured, or after the theme changed.
+   */
+  private readonly appearanceNodes = new Map<string, AppNode>();
+  private appearanceRow(project: ProjectInfo): AppNode {
+    const row = this.appearanceFields(project);
+    this.appearanceNodes.set(project.csproj.fsPath, row);
+    return row;
+  }
+  private appearanceFields(project: ProjectInfo): AppNode {
+    const r = contrastChecks.of(project.csproj.fsPath);
+    const n = r ? failingChecks(r) : 0;
+    const what = n === 1 ? 'A contrast check fails' : `${n} contrast checks fail`;
+    return {
+      type: 'action', label: 'Appearance', icon: 'symbol-color', project,
+      tooltip: ['How your app looks: the theme, your own colors and the icons.',
+        r && n ? `${what} in the theme. ${failText(r.fails[0])} The Theme tab lists them under Gray.` : ''].filter(Boolean).join('\n\n'),
+      badge: n ? { text: count(n), warn: true, tip: `${what} in the theme` } : undefined,
+      command: { command: 'izzy.editTheme', title: 'Appearance', arguments: [{ project, tab: n ? 'theme' : undefined }] },
+    };
+  }
+  private appearanceChanged() {
+    for (const row of this.appearanceNodes.values()) {
+      if (row.type === 'action' && row.project) { Object.assign(row, this.appearanceFields(row.project)); this.emitter.fire(row); }
+    }
   }
 
   getTreeItem(node: AppNode): vscode.TreeItem {

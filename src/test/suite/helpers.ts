@@ -86,7 +86,7 @@ export const shownText = () => shown.map((s) => `  [${s.kind}] ${s.message}${s.b
 
 // ---- The extension and izzy
 
-type Api = { izzy: Izzy; appProvider: vscode.TreeDataProvider<unknown>; preview: Preview; pages: PagesProvider; theme: ThemeEditor };
+type Api = { izzy: Izzy; appProvider: vscode.TreeDataProvider<unknown>; preview: Preview; pages: PagesProvider; theme: ThemeEditor; audit: vscode.TreeDataProvider<unknown> };
 let api: Api | undefined;
 /** izzy's arguments for every run since the test began. */
 export const izzyRuns: string[][] = [];

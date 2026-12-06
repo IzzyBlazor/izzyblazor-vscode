@@ -7,6 +7,7 @@
 // (exactly what IzzyTheme will write); in the app, data-ib-* attributes the preview relay's page script puts
 // on <html>.
 import { readAppColors } from './appColorFiles';
+import { ContrastFail, contrastChecks } from './contrast';
 import { lastChangeLabel, undoLastChange } from './review';
 import { COLOR_GROUPS, COLORS_CSS, COLORS_HTML, COLORS_JS } from './colorsTab';
 import { ICONS_CSS, ICONS_HTML, ICONS_JS } from './iconsTab';
@@ -518,6 +519,21 @@ export class ThemeEditor implements vscode.Disposable {
     this.preview.applyTheme(live);
   }
 
+  /**
+   * The page measured the contrast checks: kept for the Project row and the Accessibility view, but only when it
+   * measured izzy's sample with the tag as written (not Your app, which may run an older build, nor a value being
+   * picked, nor a sample whose <head> izzy is still making).
+   */
+  private async recordContrast(checks: number, fails: ContrastFail[]) {
+    if (!this.project || !this.uri || this.view !== 'sample' || !this.sample?.key || this.picking || this.headBusy || this.headNext) { return; }
+    const read = await this.values();
+    if (!read || themeVarsArgs(read.values, this.schemas, this.known).join('\0') !== this.headKey) { return; }
+    await contrastChecks.record({
+      csproj: this.project.csproj.fsPath, name: this.project.name, file: this.uri.fsPath,
+      tag: read.tag ? read.text.slice(read.tag.start, read.tag.end) : '', checks, fails, at: Date.now(),
+    });
+  }
+
   /** The saved line, while the tag is still as the change left it. */
   private savedNow(read: { tag: ThemeTag | undefined; text: string }): { name: string; text: string } | undefined {
     const s = this.saved;
@@ -692,7 +708,7 @@ export class ThemeEditor implements vscode.Disposable {
 
 
   /** A message from the frame (the Settings page passes it on). */
-  async onMessage(m: { type: string; elements?: boolean; icons?: boolean; theme?: boolean; name?: string; to?: string; value?: string; probes?: Record<string, number[]>; line?: number; light?: string; dark?: string; isNew?: boolean }) {
+  async onMessage(m: { type: string; checks?: number; fails?: ContrastFail[]; elements?: boolean; icons?: boolean; theme?: boolean; name?: string; to?: string; value?: string; probes?: Record<string, number[]>; line?: number; light?: string; dark?: string; isNew?: boolean }) {
     if (m.type === 'loaded') {
       const missing = [m.elements ? '' : 'its controls', m.icons ? '' : 'the icon font', m.theme ? '' : 'VS Code’s theme'].filter(Boolean);
       if (missing.length) { this.izzy.log.info(`Appearance: the frame loaded without ${missing.join(', ')}.`); }
@@ -730,6 +746,7 @@ export class ThemeEditor implements vscode.Disposable {
       this.post({ type: 'iconDone', ...done });
       return;
     }
+    if (m.type === 'contrast' && typeof m.checks === 'number' && Array.isArray(m.fails)) { await this.recordContrast(m.checks, m.fails); return; }
     if (m.type === 'probes' && m.probes) {
       // The built-in colors as the app draws them, kept so the swatches show them at once next time.
       void this.context.globalState.update('izzy.theme.swatches', { ...this.context.globalState.get('izzy.theme.swatches', {}), ...m.probes });
@@ -1315,8 +1332,28 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       if (Object.keys(found).length && JSON.stringify(found) !== lastProbes) { lastProbes = JSON.stringify(found); vscode.postMessage({ type: 'probes', probes: found }); }
       paintProbes();
       renderContrast();
+      reportContrast();
     }
   });
+  // Once both schemes are measured, what fails goes to the host, which keeps it for the Project row and the
+  // Accessibility view (it keeps it only while the sample shows the tag as written).
+  const reportContrast = () => {
+    if (!results.light || !results.dark) return;
+    const fails = [];
+    let checks = 0;
+    for (const p of PAIRS) {
+      let any = false;
+      for (const s of ['light', 'dark']) {
+        const m = results[s].find((x) => x.id === p.id);
+        if (!m) continue;
+        any = true;
+        const r = ratio(m.fg, m.bg);
+        if (r < p.min - 0.005) fails.push({ id: p.id, label: p.label, scheme: s, ratio: Math.round(r * 100) / 100, min: p.min, cause: p.cause });
+      }
+      if (any) checks++;
+    }
+    if (checks) vscode.postMessage({ type: 'contrast', checks, fails });
+  };
   // Blazor pages re-render after load (and hot reload reloads them): measure again now and then.
   setInterval(() => { send('light'); send('dark'); }, 4000);
 

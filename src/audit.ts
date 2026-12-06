@@ -7,6 +7,7 @@
 // its @page line, found by matching the page's address against the app's routes.
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { ContrastResult, contrastChecks, failingChecks, failText } from './contrast';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CliError, Izzy, jsonIn } from './cli';
@@ -282,6 +283,7 @@ function fixedList(result: AuditResult): Fixed[] | number | undefined {
 
 type Node =
   | { type: 'running'; label: string }
+  | { type: 'theme'; result: ContrastResult; several: boolean }
   | { type: 'page'; page: PageGroup }
   | { type: 'finding'; finding: Finding; page: PageGroup }
   | { type: 'element'; element: Element; finding: Finding; page: PageGroup }
@@ -335,6 +337,9 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
     if (!node) {
       const out: Node[] = [];
       if (a.running) { out.push({ type: 'running', label: a.running }); }
+      // The theme's own contrast, as the Appearance page last measured it: one row for each app whose theme fails a check.
+      const themes = contrastChecks.failing();
+      out.push(...themes.map((result) => ({ type: 'theme' as const, result, several: themes.length > 1 })));
       out.push(...a.pages.map((page) => ({ type: 'page' as const, page })));
       if (Array.isArray(a.fixed) && a.fixed.length) { out.push({ type: 'fixedGroup', fixed: a.fixed }); }
       return out;
@@ -363,6 +368,20 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
       case 'running': {
         const item = new vscode.TreeItem(node.label, C.None);
         item.iconPath = new vscode.ThemeIcon('loading~spin');
+        return item;
+      }
+      case 'theme': {
+        const r = node.result, n = failingChecks(r), f = r.fails[0];
+        const item = new vscode.TreeItem(`Theme: ${f.label} has too little contrast`, C.None);
+        item.id = `audit#theme#${r.csproj}`;
+        item.description = [node.several ? r.name : undefined, `${f.ratio.toFixed(1)}:1 in ${f.scheme}`, n > 1 ? `${n - 1} more ${n === 2 ? 'fails' : 'fail'}` : undefined].filter(Boolean).join(' · ');
+        item.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground'));
+        const tip = new vscode.MarkdownString();
+        tip.appendMarkdown(`**The theme’s contrast**${node.several ? ` · ${r.name}` : ''}\n\n`);
+        for (const x of r.fails) { tip.appendText(`${failText(x)}\n`); }
+        tip.appendMarkdown(`\nThese were measured on izzy’s sample with your theme, ${new Date(r.at).toLocaleString()}. Every page uses these colors. To fix ${r.fails.length > 1 ? 'them' : 'it'}, choose another ${f.cause} on the Appearance page’s Theme tab.`);
+        item.tooltip = tip;
+        item.command = { command: 'izzy.editTheme', title: 'Open Appearance', arguments: [{ tab: 'theme', csproj: r.csproj }] };
         return item;
       }
       case 'page': {
@@ -512,7 +531,7 @@ export class Audit implements vscode.Disposable {
 
   constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: Izzy, private readonly account: Account) {
     this.view = vscode.window.createTreeView('izzy.accessibility', { treeDataProvider: this.tree, showCollapseAll: true });
-    this.disposables.push(this.view, this.diagnostics);
+    this.disposables.push(this.view, this.diagnostics, contrastChecks.onDidChange(() => this.tree.refresh()));
     const watcher = vscode.workspace.createFileSystemWatcher('**/*.razor');
     let timer: NodeJS.Timeout | undefined;
     const later = () => { clearTimeout(timer); timer = setTimeout(() => void this.refreshRoutes(), 800); };
@@ -523,6 +542,8 @@ export class Audit implements vscode.Disposable {
   }
 
   dispose() { this.disposables.forEach((d) => d.dispose()); this.panel?.dispose(); }
+  /** The view's rows (the tests read them). */
+  get treeData(): vscode.TreeDataProvider<unknown> { return this.tree as vscode.TreeDataProvider<unknown>; }
 
   // ---- Routes and the Check Page Accessibility context key
 

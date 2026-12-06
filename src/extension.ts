@@ -18,6 +18,7 @@ import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
 import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, readItems, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
+import { contrastChecks } from './contrast';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
 import { buildApp, lastChangeLabel, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
 import { Upgrades } from './upgrade';
@@ -114,6 +115,9 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Sidebar sections: Get started (until done), Your app, Help and Feedback.
   initSidebarState(context);
+  // The theme's contrast as the Appearance page last measured it: Project's Appearance badge and an Accessibility row.
+  contrastChecks.init(context.workspaceState);
+  context.subscriptions.push(contrastChecks);
   const getStarted = new GetStartedProvider();
   const getStartedView = vscode.window.createTreeView('izzy.getStartedView', { treeDataProvider: getStarted });
   const appProvider = new AppProvider((project, id) => readConfig(project, id));
@@ -294,7 +298,11 @@ export async function activate(context: vscode.ExtensionContext) {
   const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, tokenHelp);
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
-  cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons'; project?: ProjectInfo }) => themeEditor.open(arg?.tab, false, arg?.project));
+  // `csproj` names the app by its project file (the Accessibility view's theme row, which keeps no ProjectInfo).
+  cmd('izzy.editTheme', async (arg?: { tab?: 'theme' | 'colors' | 'icons'; project?: ProjectInfo; csproj?: string }) => {
+    const project = arg?.project ?? (arg?.csproj ? (await findProjects()).find((p) => p.csproj.fsPath === arg.csproj) : undefined);
+    return themeEditor.open(arg?.tab, false, project);
+  });
   // Project › Add…: the Add page, on the item it was last on; its own list is where to pick (Israel, Dec 5).
   cmd('izzy.add', (arg?: unknown) => addPage(lastAddItem(), arg));
   // The Catalog view (Israel, Dec 5): izzy's page templates, blocks and components on the Add page with their list,
@@ -380,7 +388,7 @@ export async function activate(context: vscode.ExtensionContext) {
   await checkCli();
   await account.refresh();
   // The automated tests (src/test) reach the izzy this window runs; nothing else gets an API.
-  return process.env.IZZY_TEST ? { izzy, appProvider, preview, pages, theme: themeEditor } : undefined;
+  return process.env.IZZY_TEST ? { izzy, appProvider, preview, pages, theme: themeEditor, audit: audit.treeData } : undefined;
 }
 
 export function deactivate() {}
