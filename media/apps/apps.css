@@ -12,7 +12,9 @@
 .apps .tpl > .sub { margin: -6px 0 0; }
 .apps .note { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 0; }
 .apps .tshot.ashot { cursor: default; }
-.apps .tshot.ashot img { width: 640px; max-width: 100%; height: auto; }
+/* Every screen in one 640 x 400 frame (the desktop shots' shape): a phone's shows whole at the frame's height, centred. */
+.apps .tshot.ashot { width: 640px; max-width: 100%; aspect-ratio: 16 / 10; display: flex; align-items: center; justify-content: center; }
+.apps .tshot.ashot img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
 .apps .anotes { margin: 0; }
 .apps .anotes .help { max-width: 90ch; margin: 0 0 4px; }
 
