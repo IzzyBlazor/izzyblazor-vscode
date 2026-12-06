@@ -23,3 +23,7 @@ Replaced by `npm test` (`src/test`), which runs the same Apply and Undo checks i
 `form.js` serves Project › Configure's form (`formFor` in `configure.ts`) the same way, at http://127.0.0.1:5124/: `node harness/form.js "$(pwd)" database.json`, where `database.json` is `izzy database --json` (or `izzy email --json`, with `email` in the file's name) for an app. The repo path must be absolute. Headless Chrome's `--dump-dom --virtual-time-budget=4000` shows which fields the page hides.
 
 From the old sandbox, without VS Code: `page.js` serves the Theme page's webview HTML with a stubbed `vscode`, `app.js` is a stand-in app, and `sample.js` serves the theme sample from a fake NuGet cache. Their paths point at the sandbox (`/home/claude/izzy-vscode`, `/tmp/...`), so adjust them before use. In VS Code, the Extension Development Host (F5) is the better way to try the Theme page.
+
+## Preview
+
+`preview.js` serves the Preview's toolbar (Preview as) with a stub, at http://127.0.0.1:5131/: `node harness/preview.js "$(pwd)" preview.json [port]`, where `preview.json` is `izzy preview --json` for an app (a person of your own is added). Query: `?case=me|as|policy|refused|unknown|needs|nologin`, `&menu` (the person menu open), `&light`. Codicons don't show there.

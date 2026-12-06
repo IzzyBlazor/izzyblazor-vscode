@@ -2,18 +2,37 @@
 // panel beside the editor, at phone, tablet or desktop width. Edits (typed, or made in Properties) reload
 // the page as dotnet watch applies them. Like Flutter's edit-and-see loop, for Blazor.
 import { ChildProcess, execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { resolveEnv } from './cli';
+import { Persona, PreviewInfo, resolveEnv } from './cli';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { fillRoute, findRoutes, matchRoute, Route, routesIn } from './audit';
 import { pageFile } from './pages';
-import { Relay, startRelay } from './framing';
+import { PageAnswer, Relay, startRelay } from './framing';
 import { pickProject, ProjectInfo } from './project';
 import { setRunning } from './sidebar';
 
 /** Theme values shown on a page before they're saved: data-ib-* attributes and --ib-* variables for <html>. */
 export interface LiveTheme { attrs: Record<string, string>; vars: Record<string, string> }
+
+/** What Preview as needs from izzy (filled in by the extension). */
+export interface PreviewHost {
+  /** `izzy preview --json` for the app. */
+  info(project: ProjectInfo): Promise<PreviewInfo>;
+  /** izzy's preview piece in Program.cs (`izzy preview add`), through the usual review: true once applied. */
+  install(project: ProjectInfo): Promise<boolean>;
+  /** The app has no sign-in: Settings › Sign-in. */
+  addSignIn(project: ProjectInfo): void;
+}
+
+/** The token a run the extension starts gets (the app reads IZZY_PREVIEW_TOKEN; an app started elsewhere writes its own file). */
+const RUN_TOKEN = randomBytes(24).toString('hex');
+
+/** A persona's short name: a policy's own name (its izzy name is its description), else izzy's name. */
+export const personaShort = (p: Persona) => p.source === 'policy' ? p.as.replace(/^policy:/, '') : p.name;
 
 /** Device sizes in CSS pixels, portrait (width × height). Desktop fills the panel. */
 const SIZES: Record<string, [number, number] | undefined> = { phone: [390, 844], tablet: [768, 1024], desktop: undefined };
@@ -57,7 +76,8 @@ class AppRun implements vscode.Disposable {
   private async spawn() {
     // IZZYBLAZOR_PREVIEW lets IzzyBlazor (in Development) drop X-Frame-Options, which antiforgery adds and
     // which would keep pages with forms out of the preview panel.
-    const env = { ...(await resolveEnv()), DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER: '1', DOTNET_WATCH_RESTART_ON_RUDE_EDIT: 'true', IZZYBLAZOR_PREVIEW: '1' };
+    // IZZY_PREVIEW_TOKEN: Preview as's token (izzy preview), so the extension knows it without waiting for the app's file.
+    const env = { ...(await resolveEnv()), DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER: '1', DOTNET_WATCH_RESTART_ON_RUDE_EDIT: 'true', IZZYBLAZOR_PREVIEW: '1', IZZY_PREVIEW_TOKEN: RUN_TOKEN };
     this.write.fire(`\x1b[2mdotnet watch --project ${this.project.csproj.fsPath}\x1b[0m\r\n`);
     const child = spawn('dotnet', ['watch', '--project', this.project.csproj.fsPath, '--non-interactive'],
       { cwd: this.project.root.fsPath, env, detached: process.platform !== 'win32' });
@@ -148,6 +168,15 @@ export class Preview implements vscode.Disposable {
 
   /** Theme edits not yet saved, shown on the page (from the Theme page). */
   private theme: LiveTheme | undefined;
+
+  /** Set by the extension: izzy's side of Preview as. */
+  host: PreviewHost | undefined;
+  /** Preview as: who was asked for (none: Me), what the app said it showed the last page as, or its refusal. */
+  private who: { want?: Persona; said?: 'ok' | 'unknown'; refused?: string } = {};
+  /** Someone picked in an app without izzy's preview piece: a card in place of the page. */
+  private needs: Persona | undefined;
+  /** izzy's answer for the app shown: its headers, token file and who it can be. */
+  private info: { root: string; info: PreviewInfo } | undefined;
   /** The app started or stopped, or the page changed: the Theme page shows the same page. */
   private readonly changedState = new vscode.EventEmitter<void>();
   readonly onDidChangeState = this.changedState.event;
@@ -174,7 +203,8 @@ export class Preview implements vscode.Disposable {
     if (this.relay?.target !== target) {
       this.relay?.relay.close();
       try {
-        this.relay = { target, relay: await startRelay(target, this.log) };
+        this.relay = { target, relay: await startRelay(target, this.log, (a) => this.answered(a)) };
+        this.relay.relay.setPersona(this.headers());
         this.log(`Preview: showing ${target} (served at ${this.relay.relay.url}).`);
       } catch (e) {
         this.log(`Preview: couldn’t start its local server (${String(e)}). Loading the app directly, so some pages may stay blank.`);
@@ -265,15 +295,134 @@ export class Preview implements vscode.Disposable {
     if (this.attached?.project.root.fsPath === project.root.fsPath && !this.run?.running) { this.update(); return true; }
     this.attached = undefined;
     if (this.run && this.run.project.root.fsPath !== project.root.fsPath) { this.run.dispose(); this.run = undefined; }
-    if (!this.run?.running) {
-      this.run?.dispose();
-      this.run = new AppRun(project, () => this.update());
-      this.run.onUrl(() => this.update());
-      this.run.onChanged((why) => this.reload(why));
-      this.run.start();
-    }
+    if (!this.run?.running) { this.launch(project); }
     this.update();
     return true;
+  }
+
+  private launch(project: ProjectInfo) {
+    this.run?.dispose();
+    if (this.info && this.info.root !== project.root.fsPath) { this.info = undefined; this.who = {}; this.needs = undefined; }
+    this.run = new AppRun(project, () => this.update());
+    this.run.onUrl(() => this.update());
+    this.run.onChanged((why) => this.reload(why));
+    this.run.start();
+  }
+
+  // ── Preview as (izzy preview) ──
+
+  /** The headers the relay sends the app: none as Me, or after the app refused the persona (the page is shown as Me). */
+  private headers() {
+    const p = this.who.want, info = this.info?.info;
+    if (!p || this.who.refused || !info) { return undefined; }
+    return { header: info.header, tokenHeader: info.tokenHeader, as: p.as, token: this.token(info) };
+  }
+
+  /** The token: the run's own when the extension started the app, else the one the app wrote (read again each time). */
+  private token(info: PreviewInfo): string {
+    if (this.run?.running) { return RUN_TOKEN; }
+    const server = info.project.server;
+    const folder = server ? path.resolve(info.project.folder, /\.csproj$/i.test(server) ? path.dirname(server) : server) : info.project.folder;
+    try { return fs.readFileSync(path.join(folder, info.tokenFile), 'utf8').trim(); } catch { return ''; }
+  }
+
+  /** What the toolbar's person button and the band under it say. */
+  private whoView() {
+    const p = this.who.want;
+    if (!p) { return { kind: 'me', label: 'Me' }; }
+    const short = personaShort(p);
+    if (this.who.refused) { return { kind: 'refused', label: 'Me', text: [`${this.who.refused.replace(/\.?$/, '.')} The page is shown as Me.`] }; }
+    if (this.who.said === 'unknown') {
+      return { kind: 'unknown', label: 'Unknown', text: [this.external
+        ? 'The Preview can’t tell who this page is shown as. The app didn’t say. If izzy just added its preview piece, restart the app. Otherwise, the app may not be running in Development, or its IzzyBlazor is older than alpha.34.'
+        : 'The Preview can’t tell who this page is shown as. The app didn’t say. It may not be running in Development, or its IzzyBlazor is older than alpha.34.'] };
+    }
+    if (p.as === 'signed-out') { return { kind: 'as', label: short, text: ['Previewing as ', 'a visitor who isn’t signed in', '. Your own account isn’t used.'] }; }
+    return { kind: 'as', label: short, text: [`Previewing as ${p.source === 'policy' ? 'someone with ' : ''}`, short,
+      `${p.user ? ` (acts as ${p.user})` : ' (a made-up person)'}. Your own account isn’t used.`] };
+  }
+
+  /** The relay's word on a page: who the app showed it as, or its refusal. Answers to an older ask are left out. */
+  private answered(a: PageAnswer) {
+    const want = this.who.want;
+    if (!want || this.who.refused || a.asked !== want.as) { return; }
+    if (a.refused) {
+      this.who.refused = a.refused;
+      this.log(`Preview: the app refused ${want.as}: ${a.refused}`);
+      this.applyWho(true);
+      return;
+    }
+    const said = a.as === want.as ? 'ok' : 'unknown';
+    if (said === this.who.said) { return; }
+    this.who.said = said;
+    if (said === 'unknown') { this.log(`Preview: asked for ${want.as}, but the app didn’t say who it showed the page as (no X-Izzy-Preview).`); }
+    void this.update();
+  }
+
+  /** The relay's headers follow `who`, and the toolbar shows it; `reload` loads the page again with them. */
+  private applyWho(reload: boolean) {
+    this.relay?.relay.setPersona(this.headers());
+    void this.update();
+    if (reload) { void this.panel?.webview.postMessage({ type: 'reload' }); }
+  }
+
+  /** izzy's list of who the app can be, for the person menu: what's known at once, then izzy's fresh answer. */
+  private async loadPersonas() {
+    const project = this.project;
+    if (!project || !this.host) { return; }
+    if (this.info?.root === project.root.fsPath) { this.postPersonas(); }
+    try {
+      this.info = { root: project.root.fsPath, info: await this.host.info(project) };
+      this.relay?.relay.setPersona(this.headers());
+      this.postPersonas();
+    } catch (e) {
+      this.log(`Preview: izzy couldn’t say who the app can be shown as: ${e instanceof Error ? e.message : String(e)}`);
+      void this.panel?.webview.postMessage({ type: 'personas', error: 'izzy couldn’t read who the app can be shown as. The IzzyBlazor log has the details.' });
+    }
+  }
+
+  private postPersonas() {
+    const info = this.info?.info;
+    if (!info) { return; }
+    void this.panel?.webview.postMessage({ type: 'personas', app: this.project?.name ?? info.project.name, current: this.who.refused ? 'me' : this.who.want?.as ?? 'me',
+      noLogin: !!info.warningsDetail?.some((w) => w.id === 'preview-no-login'),
+      list: info.personas.map((p) => ({ as: p.as, short: personaShort(p), name: p.name, user: p.user, roles: p.roles, claims: p.claims, source: p.source })) });
+  }
+
+  /** Show the app as `as` (izzy's header value). In an app without izzy's preview piece, the card asking to add it. */
+  async previewAs(as: string) {
+    if (as === 'me') { this.backToMe(); return; }
+    const p = this.info?.info.personas.find((x) => x.as === as);
+    if (!p) { return; }
+    if (!this.info!.info.installed) { this.needs = p; void this.update(); return; }
+    this.needs = undefined;
+    this.who = { want: p };
+    this.log(`Preview: showing the app as ${personaShort(p)} (${p.as}).`);
+    this.applyWho(true);
+  }
+
+  private backToMe() {
+    const was = !!this.who.want || !!this.needs;
+    this.who = {};
+    this.needs = undefined;
+    if (was) { this.log('Preview: back to showing the app as you.'); }
+    this.applyWho(was);
+  }
+
+  /** The first-use card's Review the Change: izzy's piece reviewed, then the app restarted and shown as the person picked. */
+  private async installPiece() {
+    const p = this.needs, project = this.project;
+    if (!p || !project || !this.host) { return; }
+    if (!(await this.host.install(project))) { return; }
+    this.needs = undefined;
+    try { this.info = { root: project.root.fsPath, info: await this.host.info(project) }; } catch { /* the headers' names stay izzy's */ }
+    this.who = { want: p };
+    if (this.run?.running) {
+      // Program.cs runs once: hot reload can't add the middleware to an app that's already up.
+      this.log(`Preview: restarting ${project.name} so izzy’s preview piece runs.`);
+      this.launch(project);
+    }
+    this.applyWho(true);
   }
 
   /** The running app's project, if any. */
@@ -416,6 +565,13 @@ export class Preview implements vscode.Disposable {
       if (m.type === 'stop') { this.stop(); }
       if (m.type === 'place') { void this.choosePlace(); }
       if (m.type === 'openFile') { void this.openPageFile(); }
+      if (m.type === 'personas') { void this.loadPersonas(); }
+      if (m.type === 'persona' && typeof m.value === 'string') { void this.previewAs(m.value); }
+      if (m.type === 'retry') { this.who = { want: this.who.want }; this.applyWho(true); }
+      if (m.type === 'backToMe') { this.backToMe(); }
+      if (m.type === 'install') { void this.installPiece(); }
+      if (m.type === 'notNow') { this.needs = undefined; void this.update(); }
+      if (m.type === 'addSignIn' && this.project) { this.host?.addSignIn(this.project); }
     });
     this.panel.webview.html = this.html(this.panel.webview);
     if (this.theme) { void this.panel.webview.postMessage({ type: 'theme', theme: this.theme }); }
@@ -450,6 +606,7 @@ export class Preview implements vscode.Disposable {
     void this.panel.webview.postMessage({
       type: 'state', running, starting: running && !base, src: base ? base + this.path : undefined,
       path: this.path, width: this.width, follow: this.follow, landscape: this.landscape,
+      who: this.whoView(), needs: this.needs ? personaShort(this.needs) : undefined, external: this.external, current: this.who.refused ? 'me' : this.who.want?.as ?? 'me',
       liveTip: own ? `Your app is running with hot reload${this.run!.url ? ` at ${this.run!.url}` : ''}. Changes show when you save.`
         : this.attached ? `Your app was started outside VS Code and is running at ${this.attached.url}. Changes show when the app reloads them.` : undefined,
       size: (() => { const d = SIZES[this.width]; return d ? (this.landscape ? [d[1], d[0]] : d) : null; })(),
@@ -523,9 +680,44 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     .wide, .chip, .dims { display: none !important; }
     .more { display: inline-flex; }
     .live .t { display: none; }
+    .asbtn .codicon-chevron-down { display: none; }
+    .asbtn .t { max-width: 90px; }
     .live .state { padding: 0 7px; }
   }
-  .stage { flex: 1; overflow: hidden; display: flex; justify-content: center; align-items: flex-start; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
+  /* Preview as: quiet as Me; as anyone else loud on purpose, like a private window (one theme colour, the same in
+     every theme): the button, a band under the toolbar, and a frame round the page. */
+  .asbtn { padding: 0 6px; gap: 4px; color: var(--vscode-descriptionForeground); }
+  .asbtn .t { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asbtn .wi { color: var(--vscode-editorWarning-foreground); }
+  .asbtn.on { background: var(--vscode-statusBarItem-warningBackground); color: var(--vscode-statusBarItem-warningForeground); font-weight: 600; border-color: var(--vscode-contrastBorder, transparent); }
+  .asbtn.on:hover { background: var(--vscode-statusBarItem-warningHoverBackground, var(--vscode-statusBarItem-warningBackground)); }
+  .asbtn.on .wi { color: inherit; }
+  .band { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; line-height: 1.4;
+    background: var(--vscode-statusBarItem-warningBackground); color: var(--vscode-statusBarItem-warningForeground); border-top: 1px solid var(--vscode-contrastBorder, transparent); }
+  .band .bt { flex: 1; min-width: 0; }
+  .band button { flex: none; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+  .band button:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
+  .stage.as::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--vscode-statusBarItem-warningBackground); pointer-events: none; }
+  .pmenu { width: 340px; max-height: calc(100vh - 60px); overflow-y: auto; padding: 0 0 4px; }
+  .pmenu .grp { padding: 8px 12px 2px; font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground); }
+  .pmenu button { height: auto; min-height: 26px; align-items: flex-start; padding: 4px 8px 4px 8px; }
+  .pmenu button .ck { width: 16px; flex: none; padding-top: 1px; }
+  .pmenu button .lines { flex: 1; min-width: 0; }
+  .pmenu button .n, .pmenu button .d { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pmenu button .d { font-size: 12px; opacity: .8; }
+  .pmenu button .d.split { display: flex; }
+  .pmenu button .dl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pmenu button .dr { flex: none; white-space: nowrap; }
+  .pmenu .note { padding: 8px 12px; color: var(--vscode-descriptionForeground); line-height: 1.4; }
+  .pmenu .note.none { color: var(--vscode-foreground); display: flex; gap: 8px; }
+  .card { margin: auto; max-width: 480px; padding: 20px 24px; line-height: 1.5; text-align: left;
+    background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); border-radius: 6px; }
+  .card h2 { margin: 0 0 8px; font-size: 1.1em; font-weight: 600; }
+  .card p { margin: 0; color: var(--vscode-descriptionForeground); }
+  .card { color: var(--vscode-foreground); }
+  .card p + p, .card .btns + p { margin-top: 10px; }
+  .card .btns { display: flex; gap: 8px; margin: 14px 0 0; }
+  .stage { position: relative; flex: 1; overflow: hidden; display: flex; justify-content: center; align-items: flex-start; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
   iframe { border: 0; background: white; height: 100%; width: 100%; display: block; }
   .fit { overflow: hidden; flex: none; }
   .device { transform-origin: top left; }
@@ -533,6 +725,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   .framed .device { box-shadow: 0 0 0 1px var(--vscode-widget-border, #8884), 0 4px 16px #0004; border-radius: 6px; overflow: hidden; }
   .msg { margin: auto; text-align: center; color: var(--vscode-descriptionForeground); max-width: 420px; line-height: 1.5; padding: 24px; }
   .msg vscode-button { margin-top: 10px; }
+  .msg.wide { max-width: 528px; }
+  .card vscode-button { margin-top: 0; }
   [hidden] { display: none !important; }
 </style></head><body>
 <div class="bar"><div class="row">
@@ -543,6 +737,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     <button type="button" class="chip" data-msg="openFile" hidden><i class="codicon codicon-file-code" aria-hidden="true"></i><span class="t"></span></button>
     <button type="button" class="ib sm follow on" role="switch" aria-checked="true" aria-label="Follow Editor"><i class="codicon codicon-link" aria-hidden="true"></i></button>
   </div>
+  <button type="button" class="ib asbtn" aria-haspopup="menu" aria-expanded="false" aria-label="Preview as: Me" title="Preview as someone else" hidden><i class="codicon codicon-person pi" aria-hidden="true"></i><i class="codicon codicon-warning wi" aria-hidden="true" hidden></i><span class="t">Me</span><i class="codicon codicon-chevron-down" aria-hidden="true"></i></button>
   <span class="sep" aria-hidden="true"></span>
   <div class="seg" role="group" aria-label="Size">
     <button type="button" data-width="phone" aria-pressed="false" aria-label="Phone" title="Phone · 390 × 844">${PHONE}</button>
@@ -563,8 +758,11 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     <span class="state"><span class="dot" aria-hidden="true"></span><span class="t">Live</span></span>
     <button type="button" class="stopbtn stop" data-msg="stop" aria-label="Stop the App" title="Stop the app"><span class="sq" aria-hidden="true"></span></button>
   </div>
-</div></div>
-<div class="menu" role="menu" aria-label="More actions" hidden>
+</div>
+<div class="band" role="status" hidden><i class="codicon codicon-person bi" aria-hidden="true"></i><span class="bt"></span><button type="button" data-msg="retry" class="retry">Retry</button><button type="button" data-msg="backToMe">Back to Me</button></div>
+</div>
+<div class="menu pmenu" role="menu" aria-label="Preview as" hidden></div>
+<div class="menu mmenu" role="menu" aria-label="More actions" hidden>
   <button type="button" role="menuitem" class="mfile" data-msg="openFile"><i class="codicon codicon-file-code" aria-hidden="true"></i><span>Open This Page’s File</span></button>
   <button type="button" role="menuitem" data-msg="browser"><i class="codicon codicon-link-external" aria-hidden="true"></i><span>Open in Browser</span></button>
   <div class="msep" role="separator"></div>
@@ -577,7 +775,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   const $ = (s) => document.querySelector(s);
   const frame = $('iframe'), msg = $('.msg'), stage = $('.stage'), fit = $('.fit'), device = $('.device'), dims = $('.dims');
   const path = $('.path'), follow = $('.follow'), rotate = $('.rotate'), chip = $('.chip'), live = $('.live'), liveSep = $('.live-sep');
-  const more = $('.more'), menu = $('.menu'), mfile = $('.mfile');
+  const more = $('.more'), menu = $('.mmenu'), mfile = $('.mfile');
+  const asbtn = $('.asbtn'), pmenu = $('.pmenu'), band = $('.band');
   let size = null;
   // The page renders at the device's real size (so its breakpoints apply), scaled down to fit the panel.
   const layout = () => {
@@ -604,24 +803,89 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     menu.style.left = Math.max(4, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 4)) + 'px';
     const first = menu.querySelector('button:not([disabled])'); if (first) first.focus();
   };
+  // Preview as: the person menu, izzy's people in its groups. Drawn from what's known, then izzy's fresh answer.
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let personas = null;
+  const personaLine = (p) => {
+    if (p.as === 'me') return 'As you’re signed in now';
+    if (p.as === 'signed-out') return 'A visitor';
+    if (p.source === 'derived') return p.user ? 'Acts as ' + p.user : 'A made-up person';
+    if (p.source === 'policy') return [p.name !== p.short ? p.name : '', p.roles.join(', ')].filter(Boolean).join(' · ');
+    const claims = Object.entries(p.claims || {}).map(([k, v]) => 'claim ' + k + '=' + v);
+    return [p.roles.join(', '), ...claims].filter(Boolean).join(' + ') + (p.user ? ' · ' + p.user : '') || 'A made-up person';
+  };
+  // A policy's description is cut, its roles never are.
+  const lineHtml = (p, line) => p.source === 'policy' && p.name !== p.short && p.roles.length
+    ? '<span class="d split"><span class="dl">' + esc(p.name) + '</span><span class="dr">&nbsp;· ' + esc(p.roles.join(', ')) + '</span></span>'
+    : '<span class="d">' + esc(line) + '</span>';
+  const GROUPS = [['builtin', 'Built-in'], ['derived', 'Roles'], ['policy', 'Policies · someone who has it'], ['custom', 'Your own']];
+  const drawPersonas = () => {
+    const had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.as : undefined;
+    if (!personas) { pmenu.innerHTML = '<div class="note">Reading who you can preview as…</div>'; return; }
+    if (personas.error) { pmenu.innerHTML = '<div class="note">' + esc(personas.error) + '</div>'; return; }
+    if (personas.noLogin) {
+      pmenu.innerHTML = '<div class="note none"><i class="codicon codicon-info" aria-hidden="true"></i><span>' + esc(personas.app)
+        + ' has no sign-in, so there’s no one else to preview as: every visitor sees the same pages.</span></div>'
+        + '<button type="button" role="menuitem" data-msg="addSignIn"><span class="ck"></span><span class="lines"><span class="n">Add Individual Accounts…</span></span></button>';
+    } else {
+      let h = '';
+      for (const [source, title] of GROUPS) {
+        const list = personas.list.filter((p) => p.source === source);
+        if (!list.length) continue;
+        h += '<div class="grp" role="presentation">' + esc(title) + '</div>';
+        for (const p of list) {
+          const on = p.as === personas.current, line = personaLine(p);
+          h += '<button type="button" role="menuitemradio" aria-checked="' + on + '" data-as="' + esc(p.as) + '" title="' + esc(p.short + ': ' + line) + '">'
+            + '<span class="ck">' + (on ? '<i class="codicon codicon-check" aria-hidden="true"></i>' : '') + '</span>'
+            + '<span class="lines"><span class="n">' + esc(p.short) + '</span>' + lineHtml(p, line) + '</span></button>';
+        }
+      }
+      pmenu.innerHTML = h;
+    }
+    // Drawn again under the person's focus: keep it on the same row.
+    if (!pmenu.hidden && (had !== undefined || document.activeElement === document.body || pmenu.contains(document.activeElement))) {
+      const again = had && [...pmenu.querySelectorAll('[data-as]')].find((b) => b.dataset.as === had);
+      (again || pmenu.querySelector('[aria-checked="true"]') || pmenu.querySelector('button') || pmenu).focus();
+    }
+  };
+  const closePersonas = (refocus) => { if (pmenu.hidden) return; pmenu.hidden = true; asbtn.setAttribute('aria-expanded', 'false'); if (refocus) asbtn.focus(); };
+  const openPersonas = () => {
+    vscode.postMessage({ type: 'personas' });
+    pmenu.hidden = false; asbtn.setAttribute('aria-expanded', 'true');
+    drawPersonas();
+    const r = asbtn.getBoundingClientRect();
+    pmenu.style.top = (r.bottom + 4) + 'px';
+    pmenu.style.left = Math.max(4, Math.min(r.left, window.innerWidth - pmenu.offsetWidth - 4)) + 'px';
+    (pmenu.querySelector('[aria-checked="true"]') || pmenu.querySelector('button') || pmenu).focus();
+  };
+  pmenu.tabIndex = -1;
   document.addEventListener('click', (e) => {
+    if (e.target.closest('.asbtn')) { closeMenu(false); if (pmenu.hidden) openPersonas(); else closePersonas(false); return; }
+    if (!e.target.closest('.pmenu')) closePersonas(false);
+    const pa = e.target.closest('[data-as]');
+    if (pa) { closePersonas(true); vscode.postMessage({ type: 'persona', value: pa.dataset.as }); return; }
     if (e.target.closest('.more')) { if (menu.hidden) openMenu(); else closeMenu(false); return; }
     if (!e.target.closest('.menu')) closeMenu(false);
     if (e.target.closest('.follow')) { const on = !follow.classList.contains('on'); setFollow(on); vscode.postMessage({ type: 'follow', value: on }); return; }
     if (e.target.closest('[data-local="reload"]')) { reloadFrame(); return; }
     const b = e.target.closest('[data-width], [data-msg]'); if (!b || b.disabled) return;
-    if (b.closest('.menu')) closeMenu(false);
+    if (b.closest('.menu')) { closeMenu(false); closePersonas(false); }
     if (b.dataset.width) vscode.postMessage({ type: 'width', value: b.dataset.width });
     if (b.dataset.msg) vscode.postMessage({ type: b.dataset.msg });
   });
-  menu.addEventListener('keydown', (e) => {
-    const items = [...menu.querySelectorAll('button:not([disabled])')], at = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.preventDefault(); closeMenu(true); }
+  const menuKeys = (m, close) => m.addEventListener('keydown', (e) => {
+    const items = [...m.querySelectorAll('button:not([disabled])')], at = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); close(true); }
+    else if (!items.length) return;
     else if (e.key === 'ArrowDown') { e.preventDefault(); items[(at + 1) % items.length].focus(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
-    else if (e.key === 'Tab') { closeMenu(false); }
+    else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+    else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+    else if (e.key === 'Tab') { close(false); }
   });
-  window.addEventListener('blur', () => closeMenu(false));
+  menuKeys(menu, closeMenu);
+  menuKeys(pmenu, closePersonas);
+  window.addEventListener('blur', () => { closeMenu(false); closePersonas(false); });
   path.addEventListener('keydown', (e) => { if (e.key === 'Enter') vscode.postMessage({ type: 'path', value: String(path.value || '').trim() || '/' }); });
   // The frame's own page reports where it is and answers reload requests (the relay adds that script).
   let frameAt = '', answered = false, theme = null;
@@ -660,7 +924,25 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
       chip.setAttribute('aria-label', data.full ? 'Open ' + data.full : 'Open This Page’s File');
       return;
     }
+    if (data.type === 'personas') { personas = data; if (!pmenu.hidden) drawPersonas(); return; }
     if (data.type !== 'state') return;
+    // Who the page is shown as: the button, the band under the toolbar and the frame round the page.
+    const who = data.who || { kind: 'me', label: 'Me' }, away = who.kind === 'as' || who.kind === 'unknown', warned = who.kind === 'unknown' || who.kind === 'refused';
+    asbtn.hidden = !data.running;
+    asbtn.classList.toggle('on', away);
+    asbtn.querySelector('.t').textContent = who.label;
+    asbtn.querySelector('.pi').hidden = warned; asbtn.querySelector('.wi').hidden = !warned;
+    asbtn.setAttribute('aria-label', 'Preview as: ' + who.label);
+    asbtn.title = who.kind === 'me' ? 'Preview as someone else' : who.kind === 'refused' ? 'The app refused the person you chose: the page is shown as you.' : who.kind === 'unknown' ? 'The app didn’t say who it showed this page as.' : 'Previewing as ' + who.label + '. Choose someone else, or Me.';
+    band.hidden = who.kind === 'me' || !data.running;
+    if (!band.hidden) {
+      const t = who.text || [];
+      band.querySelector('.bt').innerHTML = esc(t[0]) + (t[1] ? '<b>' + esc(t[1]) + '</b>' + esc(t[2]) : '');
+      band.querySelector('.retry').hidden = !warned;
+      band.querySelector('.bi').className = 'codicon bi codicon-' + (warned ? 'warning' : 'person');
+    }
+    stage.classList.toggle('as', away && !!data.running);
+    if (personas && !personas.error) personas.current = data.current;
     if (document.activeElement !== path) path.value = data.path;
     setFollow(!!data.follow);
     live.hidden = liveSep.hidden = !data.running;
@@ -673,7 +955,16 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     document.querySelectorAll('[data-width]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.width === data.width)));
     stage.classList.toggle('framed', !!data.size);
     size = data.size;
-    if (data.src) {
+    msg.classList.toggle('wide', !!(data.needs && data.src));
+    if (data.needs && data.src) {
+      // Someone picked in an app without izzy's preview piece: the card in place of the page (the page stays loaded).
+      fit.hidden = true; msg.hidden = false;
+      const n = esc(data.needs);
+      msg.innerHTML = '<div class="card"><h2>Preview as ' + n + ' needs izzy’s preview piece in Program.cs</h2>'
+        + '<p>izzy adds two lines, AddIzzyPreview and UseIzzyPreview. They do nothing outside Development and only answer requests from this computer. Apps made with alpha.34 or later have them.</p>'
+        + '<div class="btns"><vscode-button data-msg="install">Review the Change</vscode-button><vscode-button secondary data-msg="notNow">Not Now</vscode-button></div>'
+        + '<p>' + (data.external ? 'After you apply it, restart your app. The Preview then opens as ' + n + '.' : 'After you apply it, the app restarts and the Preview opens as ' + n + '.') + '</p></div>';
+    } else if (data.src) {
       msg.hidden = true; fit.hidden = false;
       if (frame.getAttribute('src') !== data.src && frameAt !== data.src) { frameAt = ''; frame.setAttribute('src', data.src); }
     } else {

@@ -891,7 +891,9 @@
   function policiesHtml() {
     const a = view.auth, pv = view.policies;
     if (!a) { return unreadable('auth') || ''; }
-    if (!a.providers.length) { return status('none', 'shield', '<b>Policies need sign-in.</b> A policy lets people in by their roles or claims, so your app needs sign-in first.', btn('toAuth', 'Set Up Sign-in…')); }
+    // The status sentence is the heading, the rest a line under it (the roles board's P1, as Sign-in's S0).
+    const head = (h, line, acts = '') => `<div class="shead-row"><h1 class="shead">${h}</h1><p class="dim sline">${line}</p>${acts ? `<div class="buttons sacts">${acts}</div>` : ''}</div>`;
+    if (!a.providers.length) { return head('Policies need sign-in.', 'A policy lets people in by their roles or claims, so your app needs sign-in first.', btn('toAuth', 'Set Up Sign-in…')); }
     const all = pv?.policies || [];
     if (!all.length && newPolicy === null) { newPolicy = {}; }
     if (newPolicy === null && !all.some((p) => p.name === policy)) { policy = all[0]?.name; }
@@ -899,11 +901,11 @@
     const who = (p) => (p.roles.length && !p.claims.length && !p.authenticated ? p.roles.join(', ') : p.rule);
     const list = all.map((p) => `<button class="item" data-policy="${esc(p.name)}" aria-selected="${newPolicy === null && p.name === policy}"><span class="name">${esc(p.name)}</span><span class="rule">${esc(who(p))} · ${plural(count(p), 'use', 'uses')}</span></button>`).join('')
       + `<div class="newp">${btn('newPolicy', 'New Policy…', true, 'icon="add"')}</div>`;
-    const where = pv?.file ? ` They’re in <button class="link" data-open="${esc(pv.file)}" data-line="1">${esc(pv.file)}</button>, and izzy lists where each one is used below.` : '';
+    const where = pv?.file ? `They’re in <button class="link" data-open="${esc(pv.file)}" data-line="1">${esc(pv.file)}</button>, and izzy lists where each one is used.` : 'izzy lists where each one is used.';
     const places = all.reduce((n, p) => n + count(p), 0);
     const intro = all.length
-      ? status('ok', 'shield', `<b>${plural(all.length, 'policy guards', 'policies guard')} ${plural(places, 'place', 'places')} in ${esc(pv.app)}.</b>${where}`)
-      : status('none', 'shield', '<b>Your app has no policies yet.</b> A policy lets people in by their roles or claims, and pages name it.');
+      ? head(`${plural(all.length, 'policy guards', 'policies guard')} ${plural(places, 'place', 'places')} in ${esc(pv.app)}.`, where)
+      : head('Your app has no policies yet.', 'A policy lets people in by their roles or claims, and pages name it.');
     return intro + `<div class="split"><nav class="list" aria-label="Policies">${list}</nav><section>${newPolicy !== null ? policyForm(pv) : policyDetail(all.find((p) => p.name === policy))}</section></div>`;
   }
 

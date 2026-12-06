@@ -235,6 +235,19 @@ export function applyArgs(previewArgs: string[], cs: ChangeSet): string[] {
   return args;
 }
 
+/** Someone the Preview can show the app as (`izzy preview --json`'s `personas`). `as` is the header's value. */
+export interface Persona {
+  name: string; as: string; roles: string[]; claims: Record<string, string>; user: string | null;
+  source: 'builtin' | 'derived' | 'policy' | 'custom';
+}
+
+/** `izzy preview --json`: whether the app has izzy's preview piece, its headers and token file, and who it can be. */
+export interface PreviewInfo {
+  project: { name: string; folder: string; server: string };
+  installed: boolean; header: string; tokenHeader: string; tokenEnv: string; tokenFile: string;
+  personas: Persona[]; warnings: string[]; warningsDetail?: { id: string | null; message: string }[];
+}
+
 export const EXIT_STALE = 6;
 
 /** The command a person would type for an item, for Copy Command. */

@@ -8,7 +8,22 @@ import * as https from 'node:https';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
 
-export interface Relay { url: string; close(): void; }
+export interface Relay {
+  url: string;
+  close(): void;
+  /** Preview as (izzy preview): the headers sent with every request to the app, the WebSocket's included; undefined sends none (Me). */
+  setPersona(p: PersonaHeaders | undefined): void;
+}
+
+/** Who the app shows its pages as: izzy's header names (`izzy preview --json`), the persona's `as`, and the app's token. */
+export interface PersonaHeaders { header: string; as: string; tokenHeader: string; token: string }
+
+/**
+ * What the app said about a page it answered: `as`, its X-Izzy-Preview (who it showed the page as; null when it
+ * didn't say), or `refused`, the app's "Preview refused: …" sentence.
+ */
+export interface PageAnswer { as: string | null; refused?: string; asked: string | undefined }
+
 
 /** Served by the relay itself (same origin as the page, so an app's own CSP still allows it) and added to each
  *  HTML page. It lets the preview reload the page in place when dotnet watch applies a change (keeping the
@@ -181,8 +196,14 @@ export const PAGE_SCRIPT = `(() => {
   report();
 })();`;
 
-export function startRelay(target: string, log: (line: string) => void = () => undefined): Promise<Relay> {
+export function startRelay(target: string, log: (line: string) => void = () => undefined, onPage: (a: PageAnswer) => void = () => undefined): Promise<Relay> {
   const to = new URL(target);
+  let persona: PersonaHeaders | undefined;
+  // A page, not a part of one: the frame's own load (or Blazor's enhanced navigation, a fetch for HTML).
+  const isPage = (req: http.IncomingMessage) => {
+    const dest = req.headers['sec-fetch-dest'];
+    return dest === 'iframe' || dest === 'document' || (req.method === 'GET' && (!dest || dest === 'empty') && /text\/html/.test(String(req.headers.accept ?? '')));
+  };
   const secure = to.protocol === 'https:';
   const port = Number(to.port) || (secure ? 443 : 80);
   let self = '';
@@ -194,7 +215,10 @@ export function startRelay(target: string, log: (line: string) => void = () => u
       res.end(PAGE_SCRIPT);
       return;
     }
-    const headers = { ...req.headers, host: to.host };
+    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: to.host };
+    // Only the app's origin gets them: the relay talks to nothing else.
+    if (persona) { headers[persona.header.toLowerCase()] = persona.as; headers[persona.tokenHeader.toLowerCase()] = persona.token; }
+    const asked = persona?.as;
     // Uncompressed responses, so the page script can be added to HTML. Local traffic: no cost worth noting.
     delete headers['accept-encoding'];
     for (const h of ['origin', 'referer'] as const) {
@@ -204,6 +228,24 @@ export function startRelay(target: string, log: (line: string) => void = () => u
       { host: to.hostname, port, method: req.method, path: req.url, headers, rejectUnauthorized: false },
       (up) => {
         const out: http.OutgoingHttpHeaders = { ...up.headers };
+        const status = up.statusCode ?? 502;
+        // The app's refusal of the persona: one plain-text line, "Preview refused: …".
+        if (asked && status === 400 && /^text\/plain/i.test(String(out['content-type'] ?? ''))) {
+          const chunks: Buffer[] = [];
+          up.on('data', (c: Buffer) => chunks.push(c));
+          up.on('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8');
+            const line = /^\s*(Preview refused:.*)/.exec(text)?.[1];
+            if (line) { onPage({ as: null, refused: line.trim(), asked }); }
+            res.writeHead(status, up.statusMessage, out);
+            res.end(text);
+          });
+          return;
+        }
+        if (isPage(req) && (status < 300 || status >= 400)) {
+          const said = out['x-izzy-preview'];
+          onPage({ as: typeof said === 'string' ? said : null, asked });
+        }
         if (out['x-frame-options']) {
           delete out['x-frame-options'];
           if (!told) { told = true; log('Preview: removed X-Frame-Options (added by antiforgery) so pages show in the Preview.'); }
@@ -264,6 +306,7 @@ export function startRelay(target: string, log: (line: string) => void = () => u
         if (/^origin$/i.test(name)) { value = value.replace(self, to.origin); }
         lines.push(`${name}: ${value}`);
       }
+      if (persona) { lines.push(`${persona.header}: ${persona.as}`, `${persona.tokenHeader}: ${persona.token}`); }
       up.write(lines.join('\r\n') + '\r\n\r\n');
       if (head?.length) { up.write(head); }
       up.pipe(socket);
@@ -279,7 +322,7 @@ export function startRelay(target: string, log: (line: string) => void = () => u
     server.listen(0, '127.0.0.1', () => {
       const a = server.address() as net.AddressInfo;
       self = `http://127.0.0.1:${a.port}`;
-      resolve({ url: self, close: () => server.close() });
+      resolve({ url: self, close: () => server.close(), setPersona: (p) => { persona = p; } });
     });
   });
 }

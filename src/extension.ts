@@ -9,7 +9,7 @@ import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsA
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
-import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
+import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMoved, onDidChangeInsertTarget, razorCursor, razorEditor, safeLine, trackRazorEditors } from './components';
@@ -282,6 +282,12 @@ export async function activate(context: vscode.ExtensionContext) {
   const preview = new Preview(context, (line) => izzy.log.info(line));
   previewRef = preview;
   context.subscriptions.push(preview);
+  // Preview as (izzy preview): who the app can be shown as, and izzy's piece in Program.cs, reviewed as any change.
+  preview.host = {
+    info: (project) => izzy.json<PreviewInfo>(['preview', '--project', project.csproj.fsPath], { cwd: project.root.fsPath }),
+    install: async (project) => (await dryRunAndReview(['preview', 'add', '--project', project.csproj.fsPath], project, 'izzy’s preview piece', { build: false })) === 'applied',
+    addSignIn: (project) => { void configurePage('auth', project); },
+  };
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   // The Project view's ▶: the same, with the view's own icon (the editor's title bar keeps the preview icon).
   cmd('izzy.app.preview', () => preview.show());

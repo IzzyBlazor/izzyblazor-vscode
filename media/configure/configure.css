@@ -251,6 +251,11 @@ details.locked summary:focus-visible { outline: 1px solid var(--vscode-focusBord
 .tables .f[data-field="store"] { margin-top: 16px; }
 
 /* Sign-in (the roles board's S0, U1 to U6): the status as the heading, warnings as banners, the list 232px, the way 680px. */
+/* A tab's status as its heading, with a line under it (the roles board: Sign-in's S0, Policies' P1). */
+.shead-row { padding: 0 0 8px 12px; margin-bottom: 16px; }
+.shead-row h1.shead { font-size: 18px; font-weight: 600; margin: 0; }
+.shead-row .sline { margin: 2px 0 0; }
+.shead-row .sacts { margin-top: 12px; }
 .signin { max-width: 988px; display: flex; flex-direction: column; gap: 14px; }
 .signin h1.shead { font-size: 18px; font-weight: 600; margin: 0; padding: 0 0 4px 12px; }
 .signin .sline { margin: -8px 0 0 12px; }
