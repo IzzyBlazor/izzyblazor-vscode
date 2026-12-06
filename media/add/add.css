@@ -167,7 +167,8 @@ vscode-textfield.icon { width: 140px; flex: none; }
 .narrow .pane .bar { padding: 10px 16px 12px; }
 .bar .line { flex-wrap: nowrap; align-items: flex-start; gap: 8px; }
 .bar .line vscode-icon { flex: none; margin-top: 1px; }
-.bar .what .errt { color: var(--vscode-errorForeground); }
+.bar .errc { color: var(--vscode-errorForeground); }
+.bar .warnc { color: var(--vscode-editorWarning-foreground, var(--vscode-problemsWarningIcon-foreground)); }
 .bar .row { display: flex; gap: 8px; align-items: flex-start; }
 .bar .row vscode-button { flex: none; }
 .bar .row .cmd { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 2px; white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.4;

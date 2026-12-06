@@ -1565,7 +1565,7 @@
   function cmpBarHtml() {
     const done = cmpDone && cmpDone.id === openCmp()?.id;
     const buttons = done ? `${btn('cmpAgain', 'Insert Again')}${btn('cmpProps', 'Show in Properties', true)}` : btn('cmpInsert', 'Insert', false, cmpReady() ? '' : 'disabled');
-    return `<div class="bar" id="bar"><div class="line">${icon(done ? 'pass' : 'info', done ? 'okc' : 'dim')}<span class="what" id="what"></span></div>
+    return `<div class="bar" id="bar"><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
       <div class="row">${buttons}<span class="cmd" id="cmd">${cmdHtml(cmpPrev?.command || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
   const cmpReady = () => { const p = cmpPrev; return !inserting && !!p && p.key === placeKey() && !!p.text && !p.error; };
@@ -1573,18 +1573,19 @@
     const el = $('what');
     if (!el) { return; }
     const c = openCmp(), p = cmpPrev?.key === placeKey() ? cmpPrev : null;
-    let html;
-    if (cmpDone && cmpDone.id === c?.id) { html = `Inserted <span class="mono">&lt;${esc(c.tag)}&gt;</span> in ${esc(base(cmpDone.file))} at line ${cmpDone.line}. Ctrl+Z in the editor undoes it.`; }
-    else if (inserting) { html = 'Inserting…'; }
+    let html, kind = 'info';
+    if (cmpDone && cmpDone.id === c?.id) { html = `Inserted <span class="mono">&lt;${esc(c.tag)}&gt;</span> in ${esc(base(cmpDone.file))} at line ${cmpDone.line}. Ctrl+Z in the editor undoes it.`; kind = 'ok'; }
+    else if (inserting) { html = 'Inserting…'; kind = 'busy'; }
     else if (!place.file || !place.line) { html = 'Pick where the component goes.'; }
-    else if (placeNote()[0] === 'bad') { html = 'Fix where the component goes, then insert it.'; }
-    else if (!p) { html = 'izzy is working out the change…'; }
-    else if (p.error) { html = `<span class="errt">${esc(p.error)}</span>`; }
+    else if (placeNote()[0] === 'bad') { html = 'Fix where the component goes, then insert it.'; kind = 'error'; }
+    else if (!p) { html = 'izzy is working out the change…'; kind = 'busy'; }
+    else if (p.error) { html = esc(p.error); kind = 'error'; }
     else {
       const t = view?.target;
       html = `Insert puts <span class="mono">${esc(p.text)}</span> in ${esc(base(place.file))} at line ${p.line}${!place.touched && t?.file === place.file && String(t.line) === String(place.line) ? ', where the cursor is' : ''}.`;
     }
     el.innerHTML = html;
+    barKind(kind);
     const b = $('cmpInsert');
     if (b) { if (cmpReady()) { b.removeAttribute('disabled'); } else { b.setAttribute('disabled', ''); } }
     const cmd = $('cmd');
@@ -1818,7 +1819,7 @@
   // ------------------------------------------------------------ the bar: what izzy will make, Review Changes, the command
 
   function barHtml() {
-    return `<div class="bar" id="bar"><div class="line">${icon('info', 'dim')}<span class="what" id="what"></span></div>
+    return `<div class="bar" id="bar"><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
       <div class="row">${btn('review', addButton(), false, ready() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
@@ -1833,25 +1834,37 @@
   }
 
   /** The bar's sentence: what's missing, or what izzy will make. */
+  /** The bar's icon says what kind of line it is (Israel, Dec 6): only the icon is colored, the words stay as they are. */
+  const BAR_KINDS = { info: ['info', 'dim'], error: ['error', 'errc'], warn: ['warning', 'warnc'], busy: ['loading', 'dim'], gate: ['lock', 'dim'], blocked: ['circle-slash', 'dim'], ok: ['pass', 'okc'] };
+  function barKind(kind) {
+    const ic = $('whatIc');
+    if (!ic) { return; }
+    const [name, cls] = BAR_KINDS[kind] || BAR_KINDS.info;
+    if (ic.getAttribute('name') !== name) { ic.setAttribute('name', name); }
+    ic.setAttribute('class', cls);
+    if (kind === 'busy') { ic.setAttribute('spin', ''); } else { ic.removeAttribute('spin'); }
+  }
+
   function barLine() {
     if (isCmp(item)) { cmpBarLine(); return; }
     const el = $('what');
     if (!el) { return; }
     const bad = Object.keys(problems());
     const s = summary[K(item)];
-    let html;
+    let html, kind = 'info';
     if (isCrud(item) && !models().length) { html = 'The app has no models to list yet.'; }
-    else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); }
-    else if (isTpl(item) && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add this page.'; }
-    else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); }
-    else if (isBlk(item) && blkGate(openBlk())) { const g = blkGate(openBlk()); html = g === 'account' ? 'Sign in to add this block.' : g === 'pro' ? `${esc(openBlk().name)} needs Pro.` : `Your ${esc(String(blkProPick(openBlk())[1].title || 'setting').toLowerCase())} choice needs Pro.`; }
-    else if (isBlk(item) && blkBlocked()) { html = esc(blkBlocked()); }
-    else if (bad.length) { html = bad.length === 1 && LABELS[bad[0]] ? `Fix the ${isCrud(item) && bad[0] === 'Route' ? 'address' : LABELS[bad[0]]} to see what will be created.` : `Fix the ${bad.length} settings marked to see what will be created.`; }
+    else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); kind = 'gate'; }
+    else if (isTpl(item) && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add this page.'; kind = 'gate'; }
+    else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); kind = 'blocked'; }
+    else if (isBlk(item) && blkGate(openBlk())) { const g = blkGate(openBlk()); html = g === 'account' ? 'Sign in to add this block.' : g === 'pro' ? `${esc(openBlk().name)} needs Pro.` : `Your ${esc(String(blkProPick(openBlk())[1].title || 'setting').toLowerCase())} choice needs Pro.`; kind = 'gate'; }
+    else if (isBlk(item) && blkBlocked()) { html = esc(blkBlocked()); kind = 'blocked'; }
+    else if (bad.length) { html = bad.length === 1 && LABELS[bad[0]] ? `Fix the ${isCrud(item) && bad[0] === 'Route' ? 'address' : LABELS[bad[0]]} to see what will be created.` : `Fix the ${bad.length} settings marked to see what will be created.`; kind = 'error'; }
     else if (!name() && !(isCrud(item) && picked().length)) { html = isCrud(item) ? 'Pick a model to see what will be created.' : `Give the ${item === 'page' ? 'page' : 'component'} a name to see what will be created.`; }
-    else if (!s || s === 'asking' || s.key !== JSON.stringify(izzyValues(item))) { html = 'izzy is working it out…'; }
-    else if (s.error) { html = `<span class="errt">${esc(s.error)}</span>`; }
-    else { html = esc(makes(s)); }
+    else if (!s || s === 'asking' || s.key !== JSON.stringify(izzyValues(item))) { html = 'izzy is working it out…'; kind = 'busy'; }
+    else if (s.error) { html = esc(s.error); kind = 'error'; }
+    else { html = esc(makes(s)); kind = s.conflicts?.length ? 'warn' : 'info'; }
     el.innerHTML = html;
+    barKind(kind);
     const r = $('review');
     if (r) { if (ready()) { r.removeAttribute('disabled'); } else { r.setAttribute('disabled', ''); } }
   }
