@@ -793,7 +793,8 @@
       : give.length ? `Give ${who} ${andList(give)}` : confirm ? `Confirm ${who}’s Email` : 'Give Roles';
     return `<div class="rolechecks">${boxes}</div>
       ${x.confirmed ? '' : `<vscode-checkbox id="acctConf" label="Confirm their email, so they can sign in" ${accts.confirm ? 'checked' : ''}></vscode-checkbox>`}
-      <div class="rowbar"><span class="note">Changes go straight to the database, and there’s no Undo.${had.length ? ' izzy can’t take a role away yet.' : ''}</span>${btn('acctSet', accts.busy ? 'Changing…' : esc(label), false, accts.busy || (!give.length && !confirm) ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
+      <p class="note rownote">Changes go straight to the database, and there’s no Undo.${had.length ? ' izzy can’t take a role away yet.' : ''}</p>
+      <div class="rowbar">${btn('acctSet', accts.busy ? 'Changing…' : esc(label), false, accts.busy || (!give.length && !confirm) ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
   }
 
   function addPersonHtml(u) {
@@ -805,7 +806,8 @@
       <p class="dim">izzy makes an account in your app’s database, with its email confirmed. Use this when nobody can sign in yet.</p>
       <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="addEmail" placeholder="morgan@example.com" value="${esc(a.email)}"></vscode-textfield><p class="help">Their email is their user name, and izzy marks it confirmed.</p></div>
       ${roleNames(u).length ? `<div class="f"><vscode-label>Roles</vscode-label><div class="rolechecks">${roleNames(u).map((r) => `<vscode-checkbox data-addrole="${esc(r)}" label="${esc(r)}" ${picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>` : ''}
-      <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : esc(label), false, accts.busy || !who ? 'disabled' : '')}${btn('addCancel', 'Cancel', true)}<span class="note">Changes go straight to the database, and there’s no Undo.</span></div></div>`;
+      <p class="note rownote">Changes go straight to the database, and there’s no Undo.</p>
+      <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : esc(label), false, accts.busy || !who ? 'disabled' : '')}${btn('addCancel', 'Cancel', true)}</div></div>`;
   }
 
   /** izzy's link to choose a password, after Add a Person. */
