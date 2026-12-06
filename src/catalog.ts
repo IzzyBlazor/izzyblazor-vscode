@@ -171,7 +171,7 @@ export class RecentComponents {
 export async function searchCatalog(catalog: CatalogProvider, kinds?: string[]): Promise<ListItem | undefined> {
   const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { item?: ListItem }>();
   qp.title = 'IzzyBlazor catalog';
-  qp.placeholder = 'Search starters, app kits, blocks and components';
+  qp.placeholder = 'Search pages, blocks, components, starters and app kits';
   qp.matchOnDescription = true;
   qp.matchOnDetail = true;
   qp.busy = true;

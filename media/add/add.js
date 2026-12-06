@@ -1274,7 +1274,7 @@
     const line = placeMode(b) === 'line' ? String(BV(b)[LINE] ?? '').trim() : '';
     const others = changed.filter((f) => f !== into);
     const parts = [changed.includes(into) ? `adds ${b.name} to ${base(into)}${line ? ` above line ${line}` : ''}` : '', created.length ? `creates ${filesText(created)}` : '', others.length ? `changes ${andList(others.map(base))}` : ''].filter(Boolean);
-    return `${cap(andList(parts))}.${forLayout(b) && changed.includes(into) ? ' Every page that uses the layout shows it.' : ''}`;
+    return `izzy ${andList(parts)}.${forLayout(b) && changed.includes(into) ? ' Every page that uses the layout shows it.' : ''}`;
   }
 
   /** izzy's note on what the app adds itself: "add that where its `Send` method says", "… is yours to add". */
@@ -1292,7 +1292,7 @@
   function blkDid(p) {
     const others = p.changed.filter((f) => f !== p.file);
     const parts = [p.created.length ? `created ${filesText(p.created)}` : '', others.length ? `changed ${andList(others.map(base))}` : ''].filter(Boolean);
-    return parts.length ? `${cap(andList(parts))}.` : '';
+    return parts.length ? `izzy ${andList(parts)}.` : '';
   }
 
   /** The result's next steps: Preview, Open, the method the app finishes, and pages its links need. */
@@ -1811,7 +1811,7 @@
     return andList(files.map((f, i) => (i && dir(f) === d ? base(f) : f)));
   }
 
-  /** "Creates Components/Pages/Invoices.razor at /invoices and adds a link to NavMenu.razor." */
+  /** "izzy creates Components/Pages/Invoices.razor at /invoices and adds a link to NavMenu.razor." (no cap(): "izzy" stays lowercase) */
   function makes(s) {
     const created = s.created || [], changed = s.changed || [];
     if (isBlk(item)) { return blkMakes(s); }
@@ -1824,12 +1824,12 @@
       const pages = created.filter((f) => /\.razor$/i.test(f)).length;
       return `${plural(v.Models.length, 'model', 'models')}: ${plural(pages, 'page', 'pages')}${navFiles.length ? ` and ${plural(v.Models.length, 'link', 'links')} in ${base(navFiles[0])}` : ''}, ${plural(created.length + changed.length, 'file', 'files')}.`;
     }
-    let t = created.length ? `Creates ${filesText(created)}` : '';
+    let t = created.length ? `creates ${filesText(created)}` : '';
     const at = item === 'page' ? plainAddress(routeOf()) : isCrud(item) ? crudRoute() : openTpl() ? tplRoute(openTpl()) : '';
     if (at && created.length) { t += isCrud(item) && created.length > 1 ? `, at ${at},` : ` at ${at}`; }
     const tail = [navFiles.length ? `adds a link to ${base(navFiles[0])}` : '', others.length ? `changes ${andList(others.map(base))}` : '', s.packages?.length ? `adds ${andList(s.packages)}` : ''].filter(Boolean);
     if (tail.length) { t += `${t ? ' and ' : ''}${andList(tail)}`; }
-    t = cap(t) + '.';
+    t = `izzy ${t}.`;
     if (isCrud(item) && v.Part) {
       const one = String(v.Singular || cdef('Singular') || v.Model);
       const missing = { List: [`A ${one}’s page`, 'the form'], Details: ['The list', 'the form'], Form: ['The list', `a ${one}’s page`] }[v.Part];
@@ -1878,12 +1878,12 @@
       <details class="izcmd" open><summary>izzy command</summary><div class="cmdline"><span class="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></details></section>`;
   }
 
-  /** "Created Components/Pages/Invoices.razor and added its link to NavMenu.razor." */
+  /** "izzy created Components/Pages/Invoices.razor and added its link to NavMenu.razor." */
   function didText(p) {
     const navFiles = p.changed.filter((f) => /nav|layout/i.test(base(f)) && (p.izzy?.Nav === true || (isCrud(item) && p.izzy?.Nav !== false))).slice(0, 1);
     const others = p.changed.filter((f) => !navFiles.includes(f));
-    const parts = [p.created.length ? `Created ${filesText(p.created)}` : '', navFiles.length ? `added its link to ${base(navFiles[0])}` : '', others.length ? `changed ${andList(others.map(base))}` : ''].filter(Boolean);
-    return parts.length ? `${andList(parts)}.` : `${p.what}.`;
+    const parts = [p.created.length ? `created ${filesText(p.created)}` : '', navFiles.length ? `added its link to ${base(navFiles[0])}` : '', others.length ? `changed ${andList(others.map(base))}` : ''].filter(Boolean);
+    return parts.length ? `izzy ${andList(parts)}.` : `${p.what}.`;
   }
 
   function appliedHtml(p) {

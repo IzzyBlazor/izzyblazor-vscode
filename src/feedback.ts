@@ -88,17 +88,17 @@ ${elementsHead(panel.webview, nonce)}
 </style></head><body>
 <div id="form">
   <h1>Send feedback</h1>
-  <p class="lead">Tell us what worked, what didn't, and what you expected. It goes straight to the people building IzzyBlazor's Pro tools.</p>
-  <p class="notice">Your post is public: it goes to the Pro preview feedback discussions on GitHub, without your name, email or account. Don't include passwords, keys or email addresses. For something private, email <button type="button" class="link" data-msg="email">${SUPPORT}</button>.</p>
+  <p class="lead">Tell us what worked, what didn’t, and what you expected. Your feedback goes straight to the people building IzzyBlazor’s Pro tools.</p>
+  <p class="notice">Your post is public: it goes to the Pro preview feedback discussions on GitHub, without your name, email or account. Don’t include passwords, keys or email addresses. For something private, email <button type="button" class="link" data-msg="email">${SUPPORT}</button>.</p>
   <vscode-label for="about">What were you doing?</vscode-label>
-  <p class="help">The command or panel you were using, such as "Adding the hero block" or "Properties view".</p>
+  <p class="help">Name the command or panel you were using, such as "Adding the hero block" or "Properties view".</p>
   <vscode-textfield id="about" maxlength="200" value="${esc(doing)}"></vscode-textfield>
   <vscode-label for="what">What happened?</vscode-label>
-  <p class="help">What you did, what you saw, and what you expected instead.</p>
+  <p class="help">Say what you did, what you saw, and what you expected instead.</p>
   <vscode-textarea id="what" maxlength="4000" rows="6" resize="vertical"></vscode-textarea>
   <div class="count"><span id="n">0</span> / 4,000</div>
   <vscode-label for="snippet">Markup or code (optional)</vscode-label>
-  <p class="help">A few lines that show it. Nothing from your project is sent unless you paste it here.</p>
+  <p class="help">Paste a few lines that show it. Nothing from your project is sent unless you paste it here.</p>
   <vscode-textarea id="snippet" monospace maxlength="3000" rows="4" resize="vertical"></vscode-textarea>
   <h2>What will be posted</h2>
   <pre id="preview" aria-live="polite"></pre>

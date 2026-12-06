@@ -716,7 +716,7 @@ async function newApp(item?: ListItem) {
     const starters = (await catalog.all()).filter((i) => i.kind === 'starter' || i.kind === 'kit');
     const pick = await vscode.window.showQuickPick(
       starters.map((i) => ({ label: i.name, description: tierLabel(i), detail: i.summary, i })),
-      { title: 'New IzzyBlazor app: choose a starter or app kit' },
+      { title: 'New App', placeHolder: 'Choose a starter or app kit' },
     );
     item = pick?.i;
   }
@@ -733,7 +733,7 @@ async function newApp(item?: ListItem) {
   if (!folder?.[0]) { return; }
   const parent = folder[0].fsPath;
 
-  const nameStep = textStep('Name', 'The app’s name. It becomes the project and folder name.',
+  const nameStep = textStep('Name', 'This names the project and its folder.',
     (v) => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(v) ? undefined : 'Use letters, digits, dots and underscores, starting with a letter.'), 'MyApp');
   const buildArgs = (v: Values) => {
     const { Name, ...settings } = v;
@@ -749,7 +749,7 @@ async function newAppPanel(item: ListItem, desc: ItemDescription) {
   const lastParent = extContext.globalState.get<string>('izzy.newAppParent');
   const defaultParent = lastParent ?? (vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : os.homedir());
   const own: Record<string, SettingSchema> = {
-    Name: { type: 'string', title: 'Name', description: 'The app\u2019s name. It becomes the project and folder name.', pattern: '[A-Za-z_][A-Za-z0-9_.]*', 'x-priority': 'important', 'x-required': true } as SettingSchema,
+    Name: { type: 'string', title: 'Name', description: 'This names the project and its folder.', pattern: '[A-Za-z_][A-Za-z0-9_.]*', 'x-priority': 'important', 'x-required': true } as SettingSchema,
     Location: { type: 'string', title: 'Location', description: 'The app\u2019s folder is made inside this one.', default: defaultParent, 'x-priority': 'important', 'x-required': true, 'x-format': 'folder', 'x-relative': false } as SettingSchema,
   };
   const withOwn = { ...desc, parameters: { ...desc.parameters, properties: { ...own, ...desc.parameters.properties } } } as ItemDescription;
@@ -809,8 +809,8 @@ async function createApp(item: ListItem, values: Values, parent: string, args: s
 /** Asks for a model's name and writes Models/<Name>.cs with an Id and a Name, in the app's namespace. */
 async function writeModel(project: ProjectInfo, taken: string[] = []): Promise<{ name: string; uri: vscode.Uri } | undefined> {
   const name = await vscode.window.showInputBox({
-    title: 'New model',
-    prompt: 'The model\u2019s name, in the singular, such as Customer or Order. It gets an Id and a Name; add the rest yourself.',
+    title: 'New Model Class',
+    prompt: 'Use the singular, such as Customer or Order. The class gets an Id and a Name; add the rest yourself.',
     validateInput: (v) => (!/^[A-Z][A-Za-z0-9_]*$/.test(v) ? 'Start with a capital letter; use letters, digits and underscores.'
       : taken.includes(v) ? `The app already has a ${v} model.` : undefined),
   });
@@ -1165,10 +1165,10 @@ async function init() {
       before: [
         // TODO(cli): presets and brands as data (describe for init) instead of hard-coded choices.
         choiceStep('Preset', 'The starting look', ['Standard', 'Compact', 'Soft', 'Editorial'].map((p) => ({ label: p, id: p.toLowerCase() }))),
-        textStep('Brand', 'Brand color, such as blue or #2563eb. Leave empty for the default.'),
+        textStep('Brand', 'Type a color name such as blue, or a hex value such as #2563eb. Leave it empty for the default.'),
         choiceStep('Interactivity', 'Render mode for new pages', [
-          { label: 'None', id: 'None', detail: 'Static server rendering. Script adds browser behavior.' },
-          { label: 'Server', id: 'Server', detail: 'Interactive Server for pages that need it.' },
+          { label: 'None', id: 'None', detail: 'Pages render on the server, and scripts add browser behavior.' },
+          { label: 'Server', id: 'Server', detail: 'Pages that need it run with Interactive Server.' },
         ]),
       ],
     },
@@ -1290,7 +1290,7 @@ async function pageAccessCommand(arg: PageAccessArg) {
   if (!project) { return; }
   const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
   const name = path.basename(uri.fsPath, '.razor');
-  if (!/^\s*@page\s/m.test(text)) { void vscode.window.showInformationMessage(`${name} has no @page line: only a page has an address to keep people from.`); return; }
+  if (!/^\s*@page\s/m.test(text)) { void vscode.window.showInformationMessage(`${name} isn’t a page: it has no @page line, so there’s no address to protect.`); return; }
   const current = pageAccess(uri.fsPath, text, project.root.fsPath);
   let auth: AuthState;
   try { auth = await busy(readConfig(project, 'auth')) as AuthState; } catch (e) { await handleCliError(account, e); return; }
@@ -1444,7 +1444,7 @@ async function agentFiles() {
     if (!ok) { return; }
     await izzy.run(['agent', '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
     void markDone('agent');
-    const choice = await vscode.window.showInformationMessage('Agent files written. The log lists each file.', 'Show Log');
+    const choice = await vscode.window.showInformationMessage('izzy wrote the agent files. The log lists each one.', 'Show Log');
     if (choice) { void vscode.commands.executeCommand('izzy.showOutput'); }
   } catch (e) {
     await handleCliError(account, e);

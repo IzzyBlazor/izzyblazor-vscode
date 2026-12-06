@@ -101,7 +101,7 @@ export async function setOption(izzy: Izzy, account: Account, componentData: Com
     return;
   }
   const desc = catalog.components.find((c) => c.name === inspection.component || c.id === inspection.component);
-  if (!desc) { void vscode.window.showInformationMessage(`No options found for ${inspection.component} in this version of IzzyBlazor.`); return; }
+  if (!desc) { void vscode.window.showInformationMessage(`This version of IzzyBlazor has no options for ${inspection.component}.`); return; }
   const byParam = new Map(inspection.attributes.filter((a) => a.parameter).map((a) => [a.parameter!, a]));
   const fallback = (p: SettingSchema) => (p['x-default'] === 'computed' ? 'Automatic' : p['x-default'] ?? (p.default !== undefined ? String(p.default) : ''));
 

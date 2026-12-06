@@ -276,7 +276,7 @@ export class LibraryCheck implements vscode.Disposable, vscode.CodeActionProvide
     if (!found) { void vscode.window.showInformationMessage('The app uses no renamed or removed IzzyBlazor names.'); return; }
     const actions = fixable ? ['Change All', 'Show Problems'] : ['Show Problems'];
     const c = await vscode.window.showWarningMessage(
-      `The app uses ${found} renamed or removed IzzyBlazor ${found === 1 ? 'name' : 'names'}.${fixable ? ` ${fixable === found ? (found === 1 ? 'It' : 'All') : fixable} can be changed for you.` : ''}`, ...actions);
+      `The app uses ${found} renamed or removed IzzyBlazor ${found === 1 ? 'name' : 'names'}.${!fixable ? '' : fixable === found ? (found === 1 ? ' izzy can change it for you.' : ' izzy can change them all for you.') : ` izzy can change ${fixable} of them for you.`}`, ...actions);
     if (c === 'Change All') { await this.fixAll(projects.length === 1 ? projects[0].root.fsPath : undefined); }
     if (c === 'Show Problems') { void vscode.commands.executeCommand('workbench.actions.view.problems'); }
   }

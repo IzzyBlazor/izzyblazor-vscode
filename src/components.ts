@@ -84,7 +84,7 @@ export function safeLine(doc: vscode.TextDocument, line: number): { line: number
 
 /** Says, briefly, that an insert moved out of a tag's attributes. */
 export function noteMoved(tag: string | undefined) {
-  if (tag) { vscode.window.setStatusBarMessage(`$(info) Placed after <${tag}>: the cursor was inside its attributes.`, 6000); }
+  if (tag) { vscode.window.setStatusBarMessage(`$(info) The cursor was inside <${tag}>’s attributes, so the insert went after the tag.`, 6000); }
 }
 
 /**
@@ -122,7 +122,7 @@ export async function changesetEdit(doc: vscode.TextDocument, cs: ChangeSet, pro
  */
 export async function insertComponent(izzy: Izzy, item: Pick<ListItem, 'id' | 'name'>, onError: (e: unknown) => Promise<unknown>): Promise<boolean> {
   if (!item?.id) {
-    void vscode.window.showErrorMessage('The extension lost track of which component to insert. Pick it from the catalog again.');
+    void vscode.window.showErrorMessage('The extension lost track of which component to insert. Pick it in the Catalog again.');
     return false;
   }
   const editor = await razorEditor();

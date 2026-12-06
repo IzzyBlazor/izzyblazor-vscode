@@ -174,7 +174,7 @@ async function askList(ctx: StepContext, name: string, schema: SettingSchema, ty
 
 /** A component parameter: its name, then its type from the suggestions or typed. */
 async function askParameter(ctx: StepContext, name: string, one: string, schema: SettingSchema, typeParams: string[]): Promise<string | typeof BACK | typeof CANCEL> {
-  const n = await input(ctx, name, { type: 'string', title: `${one} name`, description: 'Such as Title or Items.' },
+  const n = await input(ctx, name, { type: 'string', title: `${one} name`, description: 'Use a name such as Title or Items.' },
     (x) => (new RegExp(`^${PARAM_NAME}$`).test(x.trim()) ? undefined : 'Use a name like Title: letters and digits, starting with a capital letter.'));
   if (n === BACK || n === CANCEL) { return n; }
   const t = await pick(ctx, [
@@ -188,7 +188,7 @@ async function askParameter(ctx: StepContext, name: string, one: string, schema:
   if (t === BACK || t === CANCEL) { return t; }
   let type = t.id;
   if (!type) {
-    const typed = await input(ctx, name, { type: 'string', title: `${n.trim()}: type`, description: 'A C# type, such as Dictionary<string, int>.' }, (x) => (x.trim() ? undefined : 'Type a C# type, or press Escape.'));
+    const typed = await input(ctx, name, { type: 'string', title: `${n.trim()}: type`, description: 'Type a C# type, such as Dictionary<string, int>.' }, (x) => (x.trim() ? undefined : 'Type a C# type, or press Escape.'));
     if (typed === BACK || typed === CANCEL) { return typed; }
     type = typed;
   }
@@ -249,7 +249,7 @@ function input(ctx: StepContext, name: string, schema: SettingSchema, validate?:
     if (validate) { return validate(v); }
     if (v === '') { return schema['x-required'] ? `${label} is required.` : undefined; } // empty = the default
     if (schema.type === 'integer' && !/^-?\d+$/.test(v)) { return 'Enter a whole number.'; }
-    if (schema.pattern && !new RegExp(`^(?:${schema.pattern})$`).test(v)) { return `This doesn’t match the required format (${schema.pattern}).`; }
+    if (schema.pattern && !new RegExp(`^(?:${schema.pattern})$`).test(v)) { return (schema as { 'x-pattern-message'?: string })['x-pattern-message'] ?? 'This isn’t in the expected form.'; }
     return undefined;
   };
   return new Promise((resolve) => {

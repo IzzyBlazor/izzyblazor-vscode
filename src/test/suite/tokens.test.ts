@@ -65,7 +65,7 @@ suite('CSS variables', () => {
     assert.match(ph, /\*\*--ib-color-primary\*\*/, ph);
     assert.match(ph, /Light: !\[\]\(data:image\/svg\+xml;base64,[^)]+\) `#[0-9a-f]{6}` · Dark: /i, ph);
     const own = hoverText(await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', uri, new vscode.Position(4, 25)));
-    assert.match(own, /Your app’s own variable\./, own);
+    assert.match(own, /your app’s own variable\./, own);
     assert.match(own, /\[wwwroot\/tokens-own\.css:2\]\(file:/, own);
 
     // The fix writes the close name, and its warning goes.

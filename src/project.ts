@@ -86,7 +86,7 @@ export async function pickProject(opts: { requireIzzy: boolean; uri?: vscode.Uri
       );
       if (choice) { void vscode.commands.executeCommand('izzy.init'); }
     } else {
-      void vscode.window.showInformationMessage('No .NET project found in this folder.');
+      void vscode.window.showInformationMessage('This folder has no .NET project. Open your app’s folder, or create an app with New App….');
     }
     return undefined;
   }

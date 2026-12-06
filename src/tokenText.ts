@@ -108,7 +108,7 @@ export interface SetIn { label: string; link?: string; }
 export function tokenMarkdown(t: Token, version: string, setIn: SetIn[] = []): string {
   const parts: string[] = [`**${t.name}**`];
   if (!t.public) {
-    parts.push('Internal to IzzyBlazor: it isn’t meant for apps, and it can change or go away in any release.');
+    parts.push('This variable is internal to IzzyBlazor. Apps shouldn’t use it, since it can change or go away in any release.');
     if (t.value) { parts.push(`Value: ${code(t.value)}`); }
   } else {
     if (t.description) { parts.push(t.description); }
@@ -124,8 +124,8 @@ export function tokenMarkdown(t: Token, version: string, setIn: SetIn[] = []): s
     if (!t.light && !t.dark && t.default) { values.push(`When not set: ${valueText(t.default)}`); }
     if (values.length) { parts.push(values.join('  \n')); }
     const about: string[] = [];
-    if (t.components?.length) { about.push(`Used by ${list(t.components)}.`); }
-    if (t.replaces?.length) { about.push(`Replaces ${list(t.replaces.map(code))}.`); }
+    if (t.components?.length) { about.push(`${list(t.components)} ${t.components.length === 1 ? 'uses' : 'use'} it.`); }
+    if (t.replaces?.length) { about.push(`This variable replaces ${list(t.replaces.map(code))}.`); }
     if (about.length) { parts.push(about.join(' ')); }
   }
   if (setIn.length) { parts.push(setInText(setIn)); }
@@ -143,10 +143,10 @@ export function otherMarkdown(name: string, version: string, opts: { renamed?: T
   const parts: string[] = [`**${name}**`];
   if (opts.renamed) {
     parts.push(opts.renamed.to
-      ? `Renamed to ${code(opts.renamed.to)} in IzzyBlazor ${opts.renamed.release}.`
-      : `Changed in IzzyBlazor ${opts.renamed.release}${opts.renamed.note ? `: ${opts.renamed.note}` : '.'}`);
+      ? `IzzyBlazor ${opts.renamed.release} renamed it to ${code(opts.renamed.to)}.`
+      : `IzzyBlazor ${opts.renamed.release} changed it${opts.renamed.note ? `: ${opts.renamed.note}` : '.'}`);
   } else if (opts.setIn?.length) {
-    parts.push(`Your app’s own variable. IzzyBlazor ${version} has none by this name.`, setInText(opts.setIn));
+    parts.push(`This is your app’s own variable. IzzyBlazor ${version} has none by this name.`, setInText(opts.setIn));
   } else {
     parts.push(`IzzyBlazor ${version} has no CSS variable by this name.${opts.near?.length ? ` Did you mean ${list(opts.near.map(code))}?` : ''}`);
   }

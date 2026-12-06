@@ -48,7 +48,7 @@ export async function runChecks(izzy: Izzy, account: Account): Promise<Check[]> 
   const versions = [...sdks.matchAll(/^(\d+)\.(\d+)\.\S+/gm)].map((m) => ({ major: Number(m[1]), text: m[0] }));
   const best = versions.sort((a, b) => b.major - a.major)[0];
   checks.push(!versions.length
-    ? { title: '.NET SDK', level: 'fail', found: 'Not found', detail: `IzzyBlazor needs the .NET ${MIN_SDK} SDK or later. If it's installed, VS Code may not see it on its PATH: restart VS Code from a terminal, or set DOTNET_ROOT.`, fix: { label: 'Download .NET', command: 'vscode.open', args: [vscode.Uri.parse('https://dotnet.microsoft.com/download')] } }
+    ? { title: '.NET SDK', level: 'fail', found: 'Not found', detail: `IzzyBlazor needs the .NET ${MIN_SDK} SDK or later. If it’s installed, VS Code may not see it on its PATH: restart VS Code from a terminal, or set DOTNET_ROOT.`, fix: { label: 'Download .NET', command: 'vscode.open', args: [vscode.Uri.parse('https://dotnet.microsoft.com/download')] } }
     : best.major < MIN_SDK
       ? { title: '.NET SDK', level: 'fail', found: best.text, detail: `IzzyBlazor needs .NET ${MIN_SDK} or later.`, fix: { label: 'Download .NET', command: 'vscode.open', args: [vscode.Uri.parse('https://dotnet.microsoft.com/download')] } }
       : { title: '.NET SDK', level: 'ok', found: versions.map((v) => v.text).join(', ') });
@@ -72,7 +72,7 @@ export async function runChecks(izzy: Izzy, account: Account): Promise<Check[]> 
     const pinned = /^\d/.test(pkg);
     const mismatch = pinned && version && parseVersion(pkg) !== parseVersion(version);
     checks.push(mismatch
-      ? { title: 'IzzyBlazor app', level: 'warn', found: `${project.name}: IzzyBlazor ${pkg}`, detail: `izzy is ${version} and the app uses ${pkg}. Items izzy adds are written for its own version, so keep the two the same: update the app's package, or use the izzy version that matches it.`,
+      ? { title: 'IzzyBlazor app', level: 'warn', found: `${project.name}: IzzyBlazor ${pkg}`, detail: `izzy is ${version} and the app uses ${pkg}. Items izzy adds are written for its own version, so keep the two the same: update the app’s package, or use the izzy version that matches it.`,
         fix: { label: `Update the App to ${version}`, command: 'izzy.doctor.updatePackage', args: [project.csproj.fsPath, version] } }
       : { title: 'IzzyBlazor app', level: 'ok', found: `${project.name}${projects.length > 1 ? ` and ${projects.length - 1} more` : ''}: IzzyBlazor ${pkg || 'referenced'}` });
 
@@ -103,7 +103,7 @@ export async function runChecks(izzy: Izzy, account: Account): Promise<Check[]> 
     ? { title: 'Account', level: 'ok', found: `${planName[plan] ?? plan}${account.state.email ? ` (${account.state.email})` : ''}` }
     : plan === 'unknown'
       ? { title: 'Account', level: 'info', found: 'Not checked yet' }
-      : { title: 'Account', level: 'info', found: 'Not signed in', detail: 'Open items work without an account. A free account adds starters, blocks, the CRM kit and the Properties view.', fix: { label: 'Sign In', command: 'izzy.signIn' } });
+      : { title: 'Account', level: 'info', found: 'Not signed in', detail: 'Many items work without an account. A free account adds starters, blocks, the CRM kit and the Properties view.', fix: { label: 'Sign In', command: 'izzy.signIn' } });
 
   // Browser for the audit
   const browser = findBrowser();
@@ -162,7 +162,7 @@ export function reportText(checks: Check[]): string {
 let panel: vscode.WebviewPanel | undefined;
 
 export async function showSetupCheck(izzy: Izzy, account: Account, extensionVersion: string) {
-  const checks = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Checking IzzyBlazor setup' }, () => runChecks(izzy, account));
+  const checks = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Checking your setup…' }, () => runChecks(izzy, account));
   izzy.log.info(`Check Setup (extension ${extensionVersion}, ${process.platform} ${process.arch}):\n${reportText(checks)}`);
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.setup', 'IzzyBlazor Setup', vscode.ViewColumn.Active, elementsOptions());

@@ -119,7 +119,7 @@ export async function fillRoute(memento: vscode.Memento, template: string, title
     if (ask === 'always' || (!p.optional && !value)) {
       const typed = await vscode.window.showInputBox({
         title,
-        prompt: `A value for {${p.name}}${p.optional ? ' (optional: leave empty to skip it)' : ''}`,
+        prompt: `Type a value for {${p.name}}${p.optional ? ', or leave it empty to skip it' : ''}.`,
         value,
         validateInput: (v) => (!p.optional && !v.trim() ? `${template} needs a value for {${p.name}}.` : undefined),
       });
@@ -629,7 +629,7 @@ export class Audit implements vscode.Disposable {
     return {
       label: '$(globe) Whole App',
       description: labelsPro(plan) ? 'Pro' : undefined,
-      detail: 'Every page the app links to, or its sitemap lists.',
+      detail: 'izzy checks every page the app links to or lists in its sitemap.',
       run: async () => {
         if (!hasPro(plan) && plan !== 'unknown') { await showGate(this.account, 'pro', { id: 'audit', name: 'Auditing the whole app', kind: 'recipe' } as never); return; }
         await this.start(project, [], true);
@@ -720,7 +720,7 @@ export class Audit implements vscode.Disposable {
       if (c) { void vscode.commands.executeCommand('izzy.showOutput'); }
       return;
     }
-    void vscode.window.showInformationMessage(`Signed out. Later audits of ${project.name} check pages as a visitor who isn’t signed in.`);
+    void vscode.window.showInformationMessage(`izzy no longer signs in to ${project.name} for audits. Later audits check pages as a visitor who isn’t signed in.`);
   }
 
   async rerun() {
@@ -786,7 +786,7 @@ export class Audit implements vscode.Disposable {
       if (!result?.pages) {
         const message = captured.stderr.trim().split('\n').filter(Boolean).pop() ?? `izzy exited with code ${captured.code}.`;
         if (!site && paths.some((p) => p !== '/') && /unrecognized|unexpected argument|unknown (option|argument)/i.test(captured.stderr)) {
-          const c = await vscode.window.showErrorMessage('This izzy can’t audit a chosen page with --run. Update izzy, or audit the home page.', 'Update izzy', 'Show Log');
+          const c = await vscode.window.showErrorMessage('This version of izzy can check only the home page. Update izzy, or check the home page.', 'Update izzy', 'Show Log');
           if (c === 'Update izzy') { void vscode.commands.executeCommand('izzy.installCli'); }
           if (c === 'Show Log') { void vscode.commands.executeCommand('izzy.showOutput'); }
           return;
@@ -895,9 +895,12 @@ export class Audit implements vscode.Disposable {
     const fixedCount = Array.isArray(this.fixed) ? this.fixed.length : this.fixed;
     const checked = groups.filter((g) => !g.blocked);
     const where = checked.length === 1 ? checked[0].path : plural(checked.length, 'page');
-    let text = problems ? `Found ${plural(problems, 'problem')} on ${where}.` : `No problems found on ${where}.`;
-    if (result.signIn) { text += result.signIn.as ? ` Signed in as ${result.signIn.as}.` : ' Signed in.'; }
-    if (result.baseline && (newCount || fixedCount)) { text += ` ${newCount} new, ${fixedCount ?? 0} fixed since the last audit.`; }
+    const signedIn = result.signIn ? (result.signIn.as ? `, signed in as ${result.signIn.as}` : ', signed in') : '';
+    let text = `The audit found ${problems ? plural(problems, 'problem') : 'no problems'} on ${where}${signedIn}.`;
+    if (result.baseline && (newCount || fixedCount)) {
+      const fixed = fixedCount ?? 0;
+      text += ` Since the last audit, ${newCount} ${newCount === 1 ? 'is' : 'are'} new and ${fixed} ${fixed === 1 ? 'was' : 'were'} fixed.`;
+    }
     if (failed) { text += ` ${plural(failed, 'page')} didn’t load.`; }
     if (blocked.length) { text += ` ${plural(blocked.length, 'page')} ${blocked.length === 1 ? 'wasn’t' : 'weren’t'} checked because of sign-in. The Accessibility view says what to do.`; }
     const actions = problems ? ['Show Problems'] : [];
@@ -930,7 +933,7 @@ export class Audit implements vscode.Disposable {
         const v = f.violation;
         const where = whereText([...new Set(f.elements.flatMap((e) => e.where))], g);
         const d = new vscode.Diagnostic(range,
-          `${v.help} (${plural(f.elements.length, 'element')}${where ? `, at ${where}` : ''}). Found by the accessibility audit of ${g.path}.`,
+          `${v.help} (${plural(f.elements.length, 'element')}${where ? `, at ${where}` : ''}). The accessibility audit of ${g.path} found it.`,
           v.impact === 'minor' ? vscode.DiagnosticSeverity.Information : vscode.DiagnosticSeverity.Warning);
         d.source = 'IzzyBlazor audit';
         d.code = v.helpUrl ? { value: v.id, target: vscode.Uri.parse(v.helpUrl) } : v.id;
@@ -969,7 +972,7 @@ export class Audit implements vscode.Disposable {
     if (!project) { return; }
     const runs = await this.runs(project);
     if (!runs.length) {
-      void vscode.window.showInformationMessage('No saved audits yet. Each check with a free account is saved in .izzy/audit, with its report files.');
+      void vscode.window.showInformationMessage('There are no saved audits yet. With a free account, each check is saved in .izzy/audit with its report files.');
       return;
     }
     const when = (d: Date) => d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -978,7 +981,7 @@ export class Audit implements vscode.Disposable {
       description: `${plural(r.problems, 'problem')}${i === 0 ? ' · latest' : ''}`,
       detail: r.pages.join(', '),
       run: r,
-    })), { title: 'Past audits', placeHolder: 'Choose an audit to show or open', matchOnDetail: true });
+    })), { title: 'Past Audits', placeHolder: 'Choose an audit to show or open', matchOnDetail: true });
     if (!pick) { return; }
     const action = await vscode.window.showQuickPick([
       { label: '$(list-tree) Show in the Accessibility View', id: 'show' },
@@ -994,7 +997,7 @@ export class Audit implements vscode.Disposable {
       try { await this.openReport(); } finally { if (!this.past) { this.report = keep; } }
     }
     if (action.id === 'delete') {
-      const ok = await vscode.window.showWarningMessage(`Delete the audit of ${pick.label}?`, { modal: true, detail: `Moves ${vscode.workspace.asRelativePath(r.folder)} to the trash.` }, 'Delete');
+      const ok = await vscode.window.showWarningMessage(`Delete the audit of ${pick.label}?`, { modal: true, detail: `The folder ${vscode.workspace.asRelativePath(r.folder)} goes to the trash.` }, 'Delete');
       if (!ok) { return; }
       await vscode.workspace.fs.delete(r.folder, { recursive: true, useTrash: true });
       if (this.report?.toString() === r.folder.toString()) { this.report = undefined; this.publish(); }
@@ -1042,12 +1045,12 @@ export class Audit implements vscode.Disposable {
     if (!file) {
       const exists = async (f: string) => vscode.workspace.fs.stat(vscode.Uri.joinPath(this.report!, f)).then(() => true, () => false);
       const options: (vscode.QuickPickItem & { file: ReportFile })[] = [];
-      if (await exists('report.html')) { options.push({ label: '$(globe) HTML Report', description: 'in your browser', detail: 'Every finding with a picture of the element on the page.', file: 'report.html' }); }
+      if (await exists('report.html')) { options.push({ label: '$(globe) HTML Report', description: 'in your browser', detail: 'The report shows each finding with a picture of the element on the page.', file: 'report.html' }); }
       if (await exists('report.md')) { options.push({ label: '$(markdown) Markdown Report', description: 'in VS Code', file: 'report.md' }); }
-      if (await exists('results.json')) { options.push({ label: '$(json) results.json', description: 'in an editor', detail: 'The full results, as izzy returns them.', file: 'results.json' }); }
-      if (await exists('tasks.md')) { options.push({ label: '$(checklist) tasks.md', description: 'in an editor', detail: 'The fixes, to hand to a person or an agent.', file: 'tasks.md' }); }
+      if (await exists('results.json')) { options.push({ label: '$(json) results.json', description: 'in an editor', detail: 'This file has izzy’s full results.', file: 'results.json' }); }
+      if (await exists('tasks.md')) { options.push({ label: '$(checklist) tasks.md', description: 'in an editor', detail: 'This file lists the fixes, to hand to a person or an agent.', file: 'tasks.md' }); }
       options.push({ label: `$(folder-opened) Reveal the Report Folder`, description: vscode.workspace.asRelativePath(this.report), file: 'folder' });
-      const pick = await vscode.window.showQuickPick(options, { title: 'Open the audit report' });
+      const pick = await vscode.window.showQuickPick(options, { title: 'Open the Audit Report' });
       if (!pick) { return; }
       file = pick.file;
     }
@@ -1055,7 +1058,7 @@ export class Audit implements vscode.Disposable {
     const uri = vscode.Uri.joinPath(this.report, file);
     try { await vscode.workspace.fs.stat(uri); } catch {
       if (file === 'tasks.md' && !isSignedIn(this.account.state.plan)) {
-        await showGate(this.account, 'pro', { id: 'audit', name: 'tasks.md', kind: 'recipe' } as never);
+        await showGate(this.account, 'account', { id: 'audit', name: 'tasks.md', kind: 'recipe' } as never);
       } else {
         void vscode.window.showInformationMessage(
           file === 'tasks.md' ? 'This audit didn’t write tasks.md. Run it again to make one.'
@@ -1162,7 +1165,7 @@ export function findingHtml(webview: vscode.Webview, f: Finding, page: PageGroup
     const conf = typeof vd?.confidence === 'number' ? `${Math.round(vd.confidence <= 1 ? vd.confidence * 100 : vd.confidence)}% sure` : vd?.confidence;
     return `<section class="el${e.key === elementKey ? ' focus' : ''}" ${e.key === elementKey ? 'id="focus"' : ''}>
       <div class="el-head"><code class="target">${esc(targetText(e.node.target))}</code>
-        <vscode-icon name="copy" action-icon class="copy" data-copy="${esc(targetText(e.node.target))}" label="Copy selector" title="Copy selector"></vscode-icon>
+        <vscode-icon name="copy" action-icon class="copy" data-copy="${esc(targetText(e.node.target))}" label="Copy Selector" title="Copy Selector"></vscode-icon>
         ${e.isNew ? '<vscode-badge class="new">New</vscode-badge>' : ''}</div>
       ${e.where.length ? `<div class="muted">At ${esc(whereText(e.where, page))}</div>` : ''}
       ${e.node.html ? `<pre>${esc(e.node.html)}</pre>` : ''}

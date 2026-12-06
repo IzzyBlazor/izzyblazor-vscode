@@ -151,7 +151,7 @@ export class Upgrades implements vscode.Disposable {
     await vscode.commands.executeCommand('izzy.check.run', { project });
     const left = plan.uses.filter((u) => !u.renamed).length;
     if (left) {
-      void vscode.window.showInformationMessage(`The app is on IzzyBlazor ${plan.to}. ${left} ${left === 1 ? 'use needs' : 'uses need'} a change by you: ${left === 1 ? 'it’s' : 'they’re'} in the Problems panel.`, 'Open Problems')
+      void vscode.window.showInformationMessage(`Your app is on IzzyBlazor ${plan.to}. ${left} ${left === 1 ? 'use needs' : 'uses need'} a change by you. The Problems panel lists ${left === 1 ? 'it' : 'them'}.`, 'Open Problems')
         .then((c) => c && vscode.commands.executeCommand('workbench.actions.view.problems'));
     }
   }
@@ -216,7 +216,7 @@ export function html(webview: vscode.Webview, project: ProjectInfo, plan: Upgrad
 
   const packages = plan.packages.map((p) => row(p.kind === 'tool' ? 'terminal' : 'package', 'info',
     `<strong>${esc(p.kind === 'tool' ? 'izzy' : p.id)}</strong> <span class="muted">${esc(p.version)}${p.to === null ? '' : p.to === p.version ? ' (up to date)' : ` → ${esc(p.to)}`}</span>`,
-    p.to === null ? 'Set by a range or a property, so the update leaves it as it is.' : p.kind === 'tool' ? 'The app’s own izzy, in its tool manifest.' : '',
+    p.to === null ? 'A range or a property sets this version, so the update leaves it as it is.' : p.kind === 'tool' ? 'This is the app’s own izzy, from its tool manifest.' : '',
     place(p))).join('');
 
   const needs = [
@@ -230,7 +230,7 @@ export function html(webview: vscode.Webview, project: ProjectInfo, plan: Upgrad
 
   const use = (u: LibraryUse) => row(u.renamed ? 'replace' : 'edit', u.renamed ? 'info' : 'warn',
     `<code>${esc(changeName(u))}</code>${u.renamed && u.to ? ` → <code>${esc(u.to)}</code>` : ''}`,
-    u.renamed ? `Renamed in ${esc(u.release)}. izzy changes it for you.${u.note ? ` ${esc(u.note)}` : ''}` : `${esc(changeText(u))} <span class="muted">(${esc(u.release)})</span>`, place(u));
+    u.renamed ? `IzzyBlazor ${esc(u.release)} renamed it, and izzy changes it for you.${u.note ? ` ${esc(u.note)}` : ''}` : `${esc(changeText(u))} <span class="muted">(${esc(u.release)})</span>`, place(u));
 
   const byRelease = new Map<string, LibraryChange[]>();
   for (const c of plan.changes) { byRelease.set(c.release, [...(byRelease.get(c.release) ?? []), c]); }
@@ -273,14 +273,14 @@ ${moving ? `<div class="muted">${esc(project.name)}: ${esc(plan.from)} → ${esc
   <vscode-button secondary data-msg="again" icon="refresh" ${busy ? 'disabled' : ''}>Check Again</vscode-button>
   ${moving ? '<vscode-button secondary data-msg="copy" icon="copy">Copy Commands</vscode-button>' : ''}
 </div>
-${moving ? `<div class="note">You review the change before it’s written: the new versions${renamed.length ? ' and the names izzy changes' : ''}, all at once. Then the build.</div>` : ''}
+${moving ? `<div class="note">You review the new versions${renamed.length ? ' and the names izzy changes' : ''} in one change before anything is written. The build comes after.</div>` : ''}
 ${section('Needs you', needs, 'izzy doesn’t change these. Fix them so the app builds on the new version.')}
 ${section('Names to change', [...renamed.map(use), ...yours.map(use)].join(''), renamed.length ? 'izzy changes the renamed ones for you after the update. The rest show in the Problems panel.' : 'These show in the Problems panel after the update.')}
 ${section(moving ? 'What moves' : 'Versions', packages)}
 ${section(moving ? 'What the new version needs' : 'What IzzyBlazor needs', met)}
 ${section('Not checked', plan.unchecked.map((n) => row('question', 'info', esc(n.message), '', place(n), NEEDS_YOU[n.kind] ?? n.kind)).join(''))}
 ${section('Notes from izzy', plan.warnings.map((w) => row('info', 'info', esc(w), '')).join(''))}
-${moving && changes ? section(`Everything that changed from ${esc(plan.from)} to ${esc(plan.to)}`, changes, `${plan.changes.length} renamed or removed ${plan.changes.length === 1 ? 'name' : 'names'}, including the ones the app doesn’t use.`) : ''}
+${moving && changes ? section(`Everything that changed from ${esc(plan.from)} to ${esc(plan.to)}`, changes, `The releases renamed or removed ${plan.changes.length} ${plan.changes.length === 1 ? 'name' : 'names'}, including ones the app doesn’t use.`) : ''}
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   ${COPY_FEEDBACK_JS}

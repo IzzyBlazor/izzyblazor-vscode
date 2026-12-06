@@ -7,7 +7,7 @@ import { answer, extension, file, izzyRuns, reset, shownMessage, shownText } fro
 
 const HOME = 'Components/Pages/Home.razor';
 const NEEDS_SIGN_IN = /^\/ needs sign-in, so nothing was checked\.$/;
-const CHECKED = /(problems? found|Found \d+ problems?) on \/\..*Signed in as /;
+const CHECKED = /The audit found (no|\d+) problems? on \/, signed in as /;
 
 suite('Accessibility audit and sign-in', () => {
   suiteSetup(async function () { this.timeout(300_000); await extension(); });
@@ -29,7 +29,7 @@ suite('Accessibility audit and sign-in', () => {
     assert.ok(fs.existsSync(file('.izzy/sign-in.json')), 'izzy should keep the sign-in for later audits.');
 
     await vscode.commands.executeCommand('izzy.audit.signOut');
-    await shownMessage(/^Signed out\./, 60_000);
+    await shownMessage(/^izzy no longer signs in to /, 60_000);
     assert.ok(!fs.existsSync(file('.izzy/sign-in.json')), 'Sign Out should delete the kept sign-in.');
   });
 });

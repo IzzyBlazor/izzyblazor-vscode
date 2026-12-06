@@ -144,7 +144,7 @@ export function initConfigurePage(extensionUri: vscode.Uri) { media = vscode.Uri
 
 export async function showConfigure(project: ProjectInfo, host: ConfigureHost, tab: ConfigTab = 'app', areas: SettingsArea[] = []) {
   if (!panel) {
-    panel = vscode.window.createWebviewPanel('izzy.configure', 'Configure', vscode.ViewColumn.Active, {
+    panel = vscode.window.createWebviewPanel('izzy.configure', `Settings · ${project.name}`, vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
       localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure')] : [],
     });

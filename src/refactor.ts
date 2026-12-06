@@ -113,7 +113,7 @@ export class Refactors {
     if (!t) { return; }
     const name = await vscode.window.showInputBox({
       title: `Extract ${t.sel.isEmpty ? elementName(t.doc, t.sel.start) ?? 'the element' : 'the selection'} to a new component`,
-      prompt: 'The new component’s name, such as OrderSummary. It becomes the file name and the tag. The file goes beside this page.',
+      prompt: 'Name the new component, such as OrderSummary. The name is also its file name and its tag, and the file goes beside this page.',
       validateInput: (v) => (/^[A-Z][A-Za-z0-9_]*$/.test(v) ? undefined : 'Start with a capital letter; use letters, digits and underscores.'),
     });
     if (!name) { return; }

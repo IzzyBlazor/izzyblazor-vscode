@@ -231,7 +231,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
   private async inspect(editor: vscode.TextEditor, click: boolean, at?: vscode.Position, why?: string) {
     try { await this.inspectNow(editor, click, at, why); } catch (e) {
       this.izzy.log.error(`Properties: showing the component failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
-      this.state = { kind: 'idle', message: `Properties couldn't show this component: ${e instanceof Error ? e.message : String(e)}` };
+      this.state = { kind: 'idle', message: `The Properties view couldn't show this component: ${e instanceof Error ? e.message : String(e)}` };
       this.render();
     }
   }
@@ -345,7 +345,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
     // The change must be for the tag the panel shows. If the panel fell behind, show the current tag instead.
     if (m.at !== inspection.start) {
       this.render();
-      void vscode.window.showWarningMessage(`Properties was showing another component. It now shows ${inspection.component}; make the change again.`);
+      void vscode.window.showWarningMessage(`The Properties view was showing another component and now shows ${inspection.component}. Make the change again.`);
       return;
     }
     if (doc.isClosed || doc.version !== this.state.version) {
@@ -490,7 +490,7 @@ ${elementsHead(this.view.webview, nonce)}
   const moreText = (d) => {
     const b = d.querySelector('.more'); if (!b) return;
     const n = d.querySelectorAll('.row.extra').length;
-    b.textContent = d.classList.contains('all') ? 'Show fewer' : 'Show ' + n + ' more';
+    b.textContent = d.classList.contains('all') ? 'Show Fewer' : 'Show ' + n + ' More';
   };
   // Elements' controls fire change on their own element: a checkbox's checked, a dropdown's or field's value.
   // Listen while capturing: Elements' dropdowns and text fields fire change without bubbling.
@@ -765,13 +765,13 @@ ${elementsHead(this.view.webview, nonce)}
         return canSet ? row(e, !visible) : codeRow(e, !visible);
       });
       const extra = rows.filter((r) => r.includes(' extra"')).length;
-      const more = extra ? `<button type="button" class="link more" data-more="1">Show ${extra} more</button>` : '';
+      const more = extra ? `<button type="button" class="link more" data-more="1">Show ${extra} More</button>` : '';
       return `<vscode-collapsible heading="${esc(g)}" description="${es.length}${setHere ? ` \u00b7 ${setHere} in use` : ''}" ${g === own || setHere ? 'open' : ''}><div class="group">${rows.join('')}${more}</div></vscode-collapsible>`;
     };
     const anySet = byParam.size + unknown.length > 0;
 
     const notice = catalog.source === 'tool' && catalog.projectVersion && catalog.projectVersion !== catalog.version
-      ? `<p class="notice">Options from IzzyBlazor ${esc(catalog.version)}; this app uses ${esc(catalog.projectVersion)}.</p>` : '';
+      ? `<p class="notice">The options shown are from IzzyBlazor ${esc(catalog.version)}, but this app uses ${esc(catalog.projectVersion)}.</p>` : '';
     // Breadcrumbs: the components this one sits in, outermost first. Components are links; named child
     // content (<Columns>, <EmptyContent>) is shown as text, since it has no options of its own.
     const known = new Set(catalog.components.flatMap((c) => [c.name, c.id]));
@@ -787,7 +787,7 @@ ${notice}
 ${props.length > 8 || anySet ? `<div class="tools"><vscode-textfield class="filter" placeholder="Filter options" aria-label="Filter options"><vscode-icon slot="content-before" name="filter"></vscode-icon>${anySet ? `<vscode-icon slot="content-after" class="setonly" name="diff-modified" action-icon role="button" aria-pressed="false" label="Show only options set on this tag" title="Show only options set on this tag"></vscode-icon>` : ''}</vscode-textfield></div>` : ''}
 ${ordered.map(groupHtml).join('')}
 ${unknown.length ? `<vscode-collapsible heading="Other attributes" description="${unknown.length}" open><div class="group">${unknown.map((a) => `<div class="row set" data-search="${esc(a.name.toLowerCase())}"><span class="name">${esc(a.name)}</span><span class="val"><code class="expr" title="${esc(a.written)}">${esc(writtenValue(a))}</code></span></div>`).join('')}</div></vscode-collapsible>` : ''}
-${!desc ? `<p class="empty">No details for ${esc(name)} in this version.</p>` : ''}
+${!desc ? `<p class="empty">This version of IzzyBlazor has no details for ${esc(name)}.</p>` : ''}
 `;
   }
 

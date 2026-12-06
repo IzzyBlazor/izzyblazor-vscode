@@ -112,7 +112,7 @@ export class Account implements vscode.Disposable {
           void vscode.window.showErrorMessage('Sign-in didn’t finish. The code may have expired; try again.');
           return false;
         }
-        void vscode.window.showInformationMessage(`Signed in${this.state.email ? ` as ${this.state.email}` : ''}.`);
+        void vscode.window.showInformationMessage(`You’re signed in${this.state.email ? ` as ${this.state.email}` : ''}.`);
         return true;
       },
     );
@@ -153,11 +153,11 @@ export class Account implements vscode.Disposable {
  * Returns true if the person signed in and the caller should try again.
  */
 export async function showGate(account: Account, reason: 'account' | 'pro', item?: ListItem): Promise<boolean> {
-  const what = item ? item.name : 'This';
+  const what = item ? item.name : 'This feature';
   if (reason === 'account') {
     const choice = await vscode.window.showInformationMessage(
       `${what} needs a free IzzyBlazor account.`,
-      { modal: true, detail: 'Signing in is free. It adds six shell starters, 15 blocks and the Izzy CRM kit, used offline after sign-in.' },
+      { modal: true, detail: 'Signing in is free. A free account adds six shell starters, 15 blocks and the Izzy CRM kit, and they keep working offline once you’re signed in.' },
       'Sign In',
     );
     return choice === 'Sign In' && (await account.signIn());

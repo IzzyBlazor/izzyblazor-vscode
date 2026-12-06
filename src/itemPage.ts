@@ -211,7 +211,7 @@ function render(panel: vscode.WebviewPanel, desc: ItemDescription, plan: Plan) {
   const target = insertTarget();
   // Insert buttons say where they insert: the page the person was last in, and the line.
   const intoLabel = (t?: { file: string }) => (t ? `Insert into ${t.file}` : 'Insert');
-  const action = isComponent ? intoLabel(target) : creates ? 'Create an App' : desc.id === 'crud' ? 'Choose a Model\u2026' : desc.kind === 'recipe' ? 'Set Up\u2026' : 'Add to App';
+  const action = isComponent ? intoLabel(target) : creates ? 'Create App…' : desc.id === 'crud' ? 'Choose a Model\u2026' : desc.kind === 'recipe' ? 'Set Up\u2026' : 'Add to App';
   const isBlock = desc.kind === 'block' || desc.kind === 'section';
   const blockAtCursor = isBlock
     ? `<vscode-button data-cmd="run" class="add" ${target ? 'secondary' : ''} title="Adds the block to the app: its settings say which page.">Add to App\u2026</vscode-button>` : '';

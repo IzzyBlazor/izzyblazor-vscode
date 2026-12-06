@@ -28,7 +28,7 @@ suite('Renamed IzzyBlazor names', () => {
     answer();
     await vscode.commands.executeCommand('izzy.check.run');
     const msg = await shownMessage(/renamed or removed IzzyBlazor names/);
-    assert.match(msg.message, /uses 2 renamed or removed IzzyBlazor names\. 1 can be changed for you\./, shownText());
+    assert.match(msg.message, /uses 2 renamed or removed IzzyBlazor names\. izzy can change 1 of them for you\./, shownText());
     assert.deepStrictEqual(msg.buttons, ['Change All', 'Show Problems']);
 
     const [renamed] = (await diagnosticsFor(uri, 2)).filter((d) => d.code === 'renamed');

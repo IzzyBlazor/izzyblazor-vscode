@@ -108,7 +108,7 @@ export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise
 
   if (cs.warnings.length && !opts.shown && !opts.direct && !opts.page) {
     const go = await vscode.window.showWarningMessage(
-      `Before you review ${opts.label}`,
+      `Before you review ${opts.label}, read izzy’s notes.`,
       { modal: true, detail: groupWarnings(cs.warnings) },
       'Review Changes',
     );
@@ -457,8 +457,8 @@ async function afterApply(root: vscode.Uri) {
   const pref = vscode.workspace.getConfiguration('izzyblazor').get<string>('buildAfterApply', 'ask');
   if (pref === 'never') { return; }
   if (pref === 'ask') {
-    const choice = await vscode.window.showInformationMessage('Changes applied. Build the app to check them?', 'Build', 'Not Now');
-    if (choice !== 'Build') { return; }
+    const choice = await vscode.window.showInformationMessage('izzy applied the changes. Build the app to check them?', 'Build the App', 'Not Now');
+    if (choice !== 'Build the App') { return; }
   }
   await buildApp(root);
 }
@@ -476,7 +476,7 @@ export async function buildApp(root: vscode.Uri) {
   );
   const code = await runTask(task);
   void (code === 0
-    ? vscode.window.showInformationMessage('Build succeeded.')
+    ? vscode.window.showInformationMessage('The build succeeded.')
     : vscode.window.showErrorMessage('The build failed. The Problems panel lists what to fix.', 'Open Problems').then((c) => c && vscode.commands.executeCommand('workbench.actions.view.problems')));
 }
 
