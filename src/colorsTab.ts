@@ -131,14 +131,14 @@ export const COLORS_JS = String.raw`
     const r = ['light', 'dark'].map((s) => { const f = rgbOf(s === 'light' ? c.light : (darkOf(c) || c.light)), t = rgbOf(c.on[s]); return f && t ? ratio(f, t) : null; });
     if (r.some((x) => x === null)) return '<span class="cnote">—</span>';
     const low = Math.min(r[0], r[1]), ok = low >= 4.5 - 0.005, fmt = (x) => x.toFixed(x < 10 ? 1 : 0) + ':1';
-    return '<span class="ratio" title="Text on it: ' + fmt(r[0]) + ' in light, ' + fmt(r[1]) + ' in dark. Needs 4.5:1."><span class="codicon ' + (ok ? 'codicon-pass ok' : 'codicon-warning no') + '" aria-hidden="true"></span>' + fmt(low) + (ok ? '' : ' <span class="cnote">needs 4.5:1</span>') + '</span>';
+    return '<span class="ratio" title="Text on this color is ' + fmt(r[0]) + ' in light and ' + fmt(r[1]) + ' in dark. Text needs at least 4.5:1."><span class="codicon ' + (ok ? 'codicon-pass ok' : 'codicon-warning no') + '" aria-hidden="true"></span>' + fmt(low) + (ok ? '' : ' <span class="cnote">needs 4.5:1</span>') + '</span>';
   };
   const useAs = (c) => (c.members && c.members[0] ? c.members[0].write : 'var(--ib-color-' + c.name + ')');
   const nameError = (n, except) => {
     if (!n) return 'Give it a name, such as promo.';
     if (!NAME_RE.test(n)) return 'Use lowercase letters, digits and dashes, such as promo or sale-green.';
     if ((colorData.library || []).includes(n)) return 'IzzyBlazor already has ' + n + '. Pick another name.';
-    if (n !== except && colorData.own.some((c) => c.name === n)) return 'Your app already has ' + n + '.';
+    if (n !== except && colorData.own.some((c) => c.name === n)) return 'Your app already has ' + n + '. Pick another name.';
     return '';
   };
   const status = (html) => { document.getElementById('cstatus').innerHTML = html; };
@@ -149,7 +149,7 @@ export const COLORS_JS = String.raw`
     if (!colorData) return;
     const own = colorData.own;
     if (!own.length && !adding) {
-      box.innerHTML = '<div class="csec"><b>Your colors</b></div><p class="csnote" style="margin-bottom:8px">These are your app’s own colors, for what IzzyBlazor’s don’t cover.</p><div class="cempty"><span class="t"><b>You have no colors of your own yet.</b> Add one for what IzzyBlazor’s don’t cover, like a stage or a category.</span><vscode-button icon="add" data-cmsg="add">Add Color</vscode-button></div>';
+      box.innerHTML = '<div class="csec"><b>Your colors</b></div><div class="cempty"><span class="t"><b>You have no colors of your own yet.</b> Add one for anything IzzyBlazor’s colors don’t cover, like a stage or a category.</span><vscode-button icon="add" data-cmsg="add">Add Color</vscode-button></div>';
       return;
     }
     let rows = '';

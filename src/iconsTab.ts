@@ -46,7 +46,7 @@ export const ICONS_HTML = String.raw`
     <b>Find an icon</b>
     <div id="iconsBody"><p class="inote">Reading the icons…</p></div>
   </div>
-  <p class="inote">Later, you will be able to choose another set here once IzzyBlazor has more than one. The Properties view will also let you pick icons from pictures.</p>
+  <p class="inote">When IzzyBlazor has more icon sets, you’ll choose one here. The Properties view will let you pick icons by picture too.</p>
 </section>`;
 
 /** The tab's script. Uses the page's `vscode`; asks for the icons the first time the tab shows (`iconsWanted`). */
@@ -123,7 +123,7 @@ export const ICONS_JS = String.raw`
       iconData = data; iconTarget = data.target || null;
       const sets = data.sets || [];
       const main = sets.find((s) => s.current) || sets[0];
-      if (main) document.getElementById('iconSet').textContent = main.name + ': ' + Number(main.count).toLocaleString('en-US') + ' icons, ' + main.license + ' License. IzzyBlazor has no other set yet.' + (sets.some((s) => s.id === 'brands') ? ' Brands has logos too, such as Brands.GitHub.' : '');
+      if (main) document.getElementById('iconSet').textContent = main.name + ': ' + Number(main.count).toLocaleString('en-US') + ' icons, ' + main.license + ' License.' + (sets.some((s) => s.id === 'brands') ? ' Brands adds logos, such as Brands.GitHub.' : ' IzzyBlazor has no other set yet.');
       renderIcons();
     }
     if (data.type === 'iconTarget') { iconTarget = data.target || null; if (!iconMsg) renderIcons(); }

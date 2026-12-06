@@ -1120,9 +1120,10 @@ async function removeColor(arg?: unknown) {
   const isDirect = !!(arg as { direct?: boolean } | undefined)?.direct;
   if (isDirect) {
     // Written at once from the Colors tab, so it asks first.
-    const go = await vscode.window.showWarningMessage(`Remove ${c.name}?`,
-      { modal: true, detail: `izzy takes it out of your theme and its Accent and Color members. Undo puts it back.` }, 'Remove');
-    if (go !== 'Remove') { return {}; }
+    // The tab's menu says Delete…, so the question does too (the light bulb's Remove Color asks nothing first).
+    const go = await vscode.window.showWarningMessage(`Delete ${c.name}?`,
+      { modal: true, detail: `izzy takes ${c.name} out of your theme and your app’s code. Undo puts it back.` }, 'Delete');
+    if (go !== 'Delete') { return {}; }
   }
   const out: ColorOutcome = {};
   out.result = await dryRunAndReview(removeColorArgs(c.name, c.project.csproj.fsPath), c.project, `the removal of ${c.name}`, {
@@ -1134,7 +1135,7 @@ async function removeColor(arg?: unknown) {
       const where = uses.length === 1 ? ` (${uses[0].path}, line ${uses[0].line})` : uses.length ? ` in ${uses.length} places` : '';
       const open = uses.length === 1 ? 'Open It' : uses.length ? 'Show Them' : undefined;
       const choice = await vscode.window.showWarningMessage(
-        `Your app still uses ${c.name}${where}, so it wasn’t removed. Change those first, or rename the color.`,
+        `Your app still uses ${c.name}${where}, so it wasn’t removed. Change where it’s used first, or rename the color.`,
         ...(open ? [open] : []), 'Rename…');
       if (choice === 'Rename…') { void vscode.commands.executeCommand('izzy.renameColor', { name: c.name, project: c.project }); }
       else if (choice === 'Open It') { await openUse(c.project.root.fsPath, uses[0]); }

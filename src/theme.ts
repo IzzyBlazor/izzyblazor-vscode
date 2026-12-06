@@ -52,10 +52,10 @@ const HINTS: Record<string, string> = {
 };
 /** What each preset is, from the library's own docs for ThemePreset. TODO(cli): enum descriptions in describe's schema. */
 const PRESET_HINTS: Record<string, string> = {
-  Standard: '36px controls, medium radius, light shadows. Blue on Neutral.',
-  Compact: 'For dense data and admin: 32px controls, small radius, borders only. Indigo on Slate.',
-  Soft: 'For consumer apps: 40px controls, roomy, large radius. Teal on Neutral.',
-  Editorial: 'For reading and docs: Newsreader headings, large radius. Ink on Stone.',
+  Standard: 'Standard has 36px controls, a medium radius, light shadows and Blue on Neutral.',
+  Compact: 'Compact suits dense data and admin, with 32px controls, a small radius, borders only and Indigo on Slate.',
+  Soft: 'Soft suits consumer apps, with roomy 40px controls, a large radius and Teal on Neutral.',
+  Editorial: 'Editorial suits reading and docs, with Newsreader headings, a large radius and Ink on Stone.',
 };
 /** What each preset sets, from the library's ThemePreset docs, so an unset setting shows the preset's choice. */
 const PRESET_COLORS: Record<string, Record<string, string>> = {
@@ -341,7 +341,7 @@ export class ThemeEditor implements vscode.Disposable {
   private async doLoad(project: ProjectInfo) {
     const uri = await findAppPage(project);
     if (!uri) {
-      void vscode.window.showWarningMessage(`${project.name} has no App.razor with a <head>, where the app's theme (<IzzyTheme>) goes.`);
+      void vscode.window.showWarningMessage(`${project.name} has no App.razor with a <head>. The theme goes there, so add one and open Appearance again.`);
       return;
     }
     if (this.project?.root.fsPath !== project.root.fsPath) { this.started = false; this.heads.clear(); }
@@ -791,7 +791,7 @@ export class ThemeEditor implements vscode.Disposable {
     we.replace(doc.uri, new vscode.Range(doc.positionAt(edit.start), doc.positionAt(edit.end)), edit.text,
       { label, needsConfirmation: false });
     const ok = await vscode.workspace.applyEdit(we);
-    if (!ok) { void vscode.window.showWarningMessage(`Couldn't change ${vscode.workspace.asRelativePath(doc.uri, false)}.`); }
+    if (!ok) { void vscode.window.showWarningMessage(`The theme couldn’t be written to ${vscode.workspace.asRelativePath(doc.uri, false)}. Check that the file can be edited, then try again.`); }
     return ok;
   }
 
@@ -857,7 +857,7 @@ export class ThemeEditor implements vscode.Disposable {
     const now = doc.getText();
     const tagNow = findThemeTag(now);
     if (!tagNow || now.slice(tagNow.start, tagNow.end) !== reset.edit.text) {
-      void vscode.window.showInformationMessage('The theme changed since the reset, so it wasn\u2019t put back. Ctrl+Z in App.razor still can.');
+      void vscode.window.showInformationMessage('The theme changed since the reset, so it wasn\u2019t put back. Ctrl+Z in App.razor can still undo it.');
       return;
     }
     if (await this.apply(doc, { start: tagNow.start, end: tagNow.end, text: before }, 'Put the theme back')) {
@@ -871,7 +871,7 @@ export class ThemeEditor implements vscode.Disposable {
     const doc = await this.doc();
     if (!doc) { return; }
     const edit = addTagEdit(doc.getText());
-    if (!edit) { void vscode.window.showWarningMessage(`${vscode.workspace.asRelativePath(doc.uri, false)} has no <head>.`); return; }
+    if (!edit) { void vscode.window.showWarningMessage(`${vscode.workspace.asRelativePath(doc.uri, false)} has no <head>, where the theme goes. Add one, then try again.`); return; }
     if (await this.apply(doc, edit, 'Add the app’s theme')) { this.scheduleSave(doc); }
   }
 
@@ -911,7 +911,7 @@ export class ThemeEditor implements vscode.Disposable {
       const shown = set && !expression ? shownValue(raw, p) : '';
       const label = p.title ?? name;
       const reset = set && !expression
-        ? `<vscode-icon name="discard" action-icon class="reset" data-reset="${esc(name)}" label="Reset ${esc(label)}" title="Reset to the default (takes ${esc(name)} off the tag)"></vscode-icon>` : '';
+        ? `<vscode-icon name="discard" action-icon class="reset" data-reset="${esc(name)}" label="Reset ${esc(label)}" title="Reset ${esc(label)} to the default"></vscode-icon>` : '';
       let control: string;
       let hint = '';
       if (expression) {
@@ -956,7 +956,7 @@ export class ThemeEditor implements vscode.Disposable {
           return `<button type="button" role="radio" class="seg" data-set="${esc(name)}" data-value="${esc(o)}" aria-checked="${on}" aria-pressed="${on}" title="${esc(!set && on ? `${o} (the default)` : o)}"${dis}>${corner}${esc(o)}</button>`;
         }).join('');
         control = `<span class="segs" role="radiogroup" aria-label="${esc(label)}">${segs}</span>`;
-        hint = name === 'Preset' ? PRESET_HINTS[now] ?? '' : name === 'ColorScheme' ? 'Visitors see this scheme. The preview’s Light and Dark don’t change it.' : '';
+        hint = name === 'Preset' ? PRESET_HINTS[now] ?? '' : name === 'ColorScheme' ? 'Visitors get this scheme; the preview doesn’t change it.' : '';
       } else if (p['x-kind'] === 'enum' && p.enum?.length) {
         const opts = [`<vscode-option value=""${!set ? ' selected' : ''}>Default${def ? ` (${esc(def)})` : ''}</vscode-option>`,
           ...p.enum.map((o) => `<vscode-option value="${esc(o)}"${shown === o ? ' selected' : ''}>${esc(o)}</vscode-option>`)].join('');
@@ -1190,7 +1190,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
 <div role="tabpanel" id="panel-theme" aria-labelledby="tab-theme">
 <div class="page">
   <section class="side" aria-label="Theme settings">
-    <div class="thead"><h1>Theme</h1><button class="link file" data-msg="openFile" title="Open the file the theme is in"></button><span class="grow"></span><button class="link" id="resetAll" data-msg="resetAll" title="Take every setting off the IzzyTheme tag, so the defaults apply" hidden>Reset All</button><button class="link" data-msg="docs" title="IzzyBlazor's theming docs">Docs ↗</button></div>
+    <div class="thead"><h1>Theme</h1><button class="link file" data-msg="openFile" title="Open the file the theme is in"></button><span class="grow"></span><button class="link" id="resetAll" data-msg="resetAll" title="Reset every setting to its default. Settings written in code stay." hidden>Reset All</button><button class="link" data-msg="docs" title="IzzyBlazor's theming docs">Docs ↗</button></div>
     <p class="tlede">Changes save as you make them.</p>
     <div id="controls"></div>
   </section>
@@ -1621,7 +1621,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       document.querySelectorAll('.view[data-view]').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.view === view)); });
       const sb = document.querySelector('.view[data-view=sample]');
       sb.disabled = !data.canSample;
-      sb.title = data.canSample ? 'A page made to show the theme, ready at once' : 'izzy couldn\u2019t make the sample. The IzzyBlazor log has the details.';
+      sb.title = data.canSample ? 'The sample shows IzzyBlazor’s components in your theme, with no build.' : 'izzy couldn\u2019t make the sample. The IzzyBlazor log has the details.';
       document.getElementById('lookTitle').textContent = view === 'sample' ? 'Sample' : 'Your app';
       document.getElementById('jump').hidden = view !== 'sample';
       note();
@@ -1646,7 +1646,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   // Under the title: what the sample is.
   const note = () => {
     const el = document.getElementById('lookNote');
-    el.textContent = view === 'sample' ? 'IzzyBlazor\u2019s components in your theme. Your app shows your own pages.' : '';
+    el.textContent = view === 'sample' ? 'The sample shows IzzyBlazor\u2019s components in your theme. Pick Your app to see your own pages.' : '';
   };
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('.view');

@@ -18,7 +18,7 @@ export function colorNameError(value: string, library: Set<string>): string | un
   const v = value.trim();
   if (!v) { return 'Give the color a name, such as promo.'; }
   if (!COLOR_NAME.test(v)) { return 'Use lowercase letters, digits and dashes, such as promo or sale-green.'; }
-  if (library.has(v)) { return `IzzyBlazor already has ${v}. Pick another name, or change IzzyBlazor's on the Appearance page's Theme tab.`; }
+  if (library.has(v)) { return `IzzyBlazor already has ${v}. Pick another name.`; }
   return undefined;
 }
 
@@ -53,7 +53,7 @@ export function removeColorArgs(name: string, csproj: string): string[] {
 export async function askColorRename(name: string, library: Set<string>): Promise<string | undefined> {
   const to = await vscode.window.showInputBox({
     title: `Rename Color ${name}`, value: name, valueSelection: [0, name.length],
-    prompt: 'Its new name. izzy changes the color, its Accent and Color members, and where your app uses them.',
+    prompt: 'Type the new name. izzy renames the color everywhere your app uses it, in CSS and C#.',
     validateInput: (v) => v.trim() === name ? 'That’s its name now.' : colorNameError(v, library), ignoreFocusOut: true,
   });
   return to?.trim() || undefined;
