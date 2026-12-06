@@ -797,7 +797,7 @@
       ? `<div class="f"><vscode-label for="pTo">New name for ${esc(p.name)}</vscode-label><vscode-textfield id="pTo" value="${esc(renaming.to)}" placeholder="${esc(p.name)}"></vscode-textfield>
           <p class="help">Use a C# name. Every use in the app changes with it.</p><p class="bad" id="pToBad" hidden></p></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`
         + policyBar('pRen', renameSentence(p, renaming.to), 'Review Changes')
-      : `<div class="titlerow"><h2 class="title">${esc(p.name)}</h2><span class="tacts">${btn('pRename', 'Rename…', true)}${btn('pRemove', 'Remove…', true)}</span></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`;
+      : `<div class="titlerow"><h2 class="title">${esc(p.name)}</h2><span class="tacts">${btn('pRename', 'Rename…', true, 'icon="edit"')}${btn('pRemove', 'Remove…', true, 'icon="trash"')}</span></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`;
     const form = renaming?.name === p.name ? '' : `<h3 class="first">Who gets in</h3>
       <div class="f"><vscode-label>Roles</vscode-label><div class="checks">${known.map((r) => `<vscode-checkbox data-erole="${esc(r)}" label="${esc(r)}" ${roles.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>
       ${props.Authenticated ? `<div class="f"><vscode-checkbox id="eAuth" label="Or anyone signed in" ${authd ? 'checked' : ''}></vscode-checkbox><p class="help">Every account gets in, whatever its roles.</p></div>` : ''}
