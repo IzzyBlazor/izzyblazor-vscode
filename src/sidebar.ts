@@ -395,34 +395,6 @@ function badgeOf(t: vscode.TreeItem, project: ProjectInfo, row: string, badge: R
   rowBadges.set(t.resourceUri, badge);
 }
 
-// ---------------------------------------------------------------- What izzy made (.izzy/items.json), for the Add page
-
-/** One item izzy recorded in .izzy/items.json: which catalog item, at which version, with which settings. */
-export interface GeneratedItem {
-  id: string; version?: string; settings: Record<string, unknown>;
-  /** From alpha.32 (not on a whole app's entry, nor older ones): what izzy created, main .razor first, and what it edited. */
-  files?: string[]; changed?: string[];
-}
-
-const paths = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
-
-/** .izzy/items.json: `{ items: [{ id, version, settings }] }`. Missing or unreadable is an empty list. */
-export async function readItems(project: ProjectInfo): Promise<GeneratedItem[]> {
-  try {
-    const text = Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(project.root, '.izzy', 'items.json'))).toString('utf8').replace(/^\uFEFF/, '');
-    const raw = JSON.parse(text) as { items?: unknown };
-    const list = Array.isArray(raw?.items) ? raw.items as Record<string, unknown>[] : [];
-    return list.filter((o) => typeof o?.id === 'string').map((o) => ({
-      id: o.id as string,
-      version: typeof o.version === 'string' ? o.version : undefined,
-      settings: o.settings && typeof o.settings === 'object' ? o.settings as Record<string, unknown> : {},
-      files: paths(o.files), changed: paths(o.changed),
-    }));
-  } catch {
-    return [];
-  }
-}
-
 /** The newest saved accessibility check (.izzy/audit/<time>/results.json): when, and how many problems. */
 export async function latestAudit(project: ProjectInfo): Promise<{ at: Date; problems: number } | undefined> {
   const root = vscode.Uri.joinPath(project.root, '.izzy', 'audit');

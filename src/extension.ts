@@ -16,7 +16,7 @@ import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMove
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
-import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, readItems, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
+import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
 import { contrastChecks } from './contrast';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
@@ -884,12 +884,10 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
   // Page Templates: izzy's descriptions, by id, for their flags.
   const tplDescs = new Map<string, ItemDescription>();
   const templateArgs = (p: ProjectInfo, v: Record<string, unknown>) => {
-    const { Template, Admins, Overwrite, ...rest } = v;
+    const { Template, Overwrite, ...rest } = v;
     const id = String(Template ?? '');
     const d = tplDescs.get(id);
-    // TODO(cli): hand-off 53: `--admin` isn't in users' settings, so it's sent here.
-    const admins = Array.isArray(Admins) ? Admins.map(String).filter((x) => x.trim()).flatMap((x) => ['--admin', x.trim()]) : [];
-    return ['add', 'page', id, ...(d ? settingFlags(d, rest) : []), ...admins, ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
+    return ['add', 'page', id, ...(d ? settingFlags(d, rest) : []), ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
   };
   // Blocks: izzy's descriptions, by id; the place is `--into <file>`, or `--at <file>:<line>` with a line (blockPlace).
   const blkDescs = new Map<string, ItemDescription>();
@@ -899,18 +897,22 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     return ['add', 'block', id, ...(place ? place.flags(v as Values) : d ? settingFlags(d, v) : []), '--project', p.csproj.fsPath];
   };
   const described = async (p: ProjectInfo, x: ListItem, kind: 'page' | 'block', into: Map<string, ItemDescription>): Promise<PageTemplate> => {
-    const d = await izzy.describe({ id: x.id, kind }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] };
+    const d = await izzy.describe({ id: x.id, kind }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] }
+      & Pick<PageTemplate, 'fits' | 'reason' | 'missing' | 'has' | 'access'>;
     into.set(x.id, d);
     return {
       id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? x.tier ?? 'account'), docs: d.docs ?? null,
       picture: d.picture ?? null,
       screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
       requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
+      fits: d.fits, reason: d.reason ?? null, missing: d.missing ?? [], has: d.has ?? null, access: d.access ?? null,
     };
   };
   let insertedDoc: vscode.TextDocument | undefined;
   const host: AddHost = {
-    templates: async (p) => {
+    templates: async (p, again) => {
+      // After a change izzy is asked again: whether a template fits and what the app has may have changed.
+      if (again) { izzy.forget(); }
       const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
       const ids = all.filter((x) => x.kind === 'page' && !['page', 'razor', 'crud'].includes(x.id));
       return Promise.all(ids.map((x) => described(p, x, 'page', tplDescs)));
@@ -1022,7 +1024,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
 
 /** What the Add page checks a page against: the app's addresses, layouts, navigation and policies. */
 async function addApp(project: ProjectInfo): Promise<AddApp> {
-  const [routes, layoutUris, nav, auth, defaultLayout, db, email, items] = await Promise.all([
+  const [routes, layoutUris, nav, auth, defaultLayout, db, email] = await Promise.all([
     findRoutes(project).catch(() => [] as Route[]),
     vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*Layout.razor'), '**/{bin,obj}/**', 50).then((us) => us, () => [] as vscode.Uri[]),
     hasNavigation(project).catch(() => false),
@@ -1038,7 +1040,6 @@ async function addApp(project: ProjectInfo): Promise<AddApp> {
     }, () => undefined),
     readConfig(project, 'database').then((s) => s as DatabaseState, () => undefined),
     readConfig(project, 'email').then((s) => s as EmailState, () => undefined),
-    readItems(project),
   ]);
   const layouts = layoutUris.map((u) => path.basename(u.fsPath, '.razor')).sort();
   const layoutFiles = layoutUris.map((u) => path.relative(project.root.fsPath, u.fsPath).split(path.sep).join('/')).sort();
@@ -1048,11 +1049,6 @@ async function addApp(project: ProjectInfo): Promise<AddApp> {
     layouts, nav, signIn: !!auth && isSetUp(auth), policies: (auth?.policies ?? []).map((x) => x.name),
     db: db ? { provider: db.provider ? providerName(db.provider) : undefined, context: db.context?.name, connection: db.connection?.name } : undefined,
     individual: !!auth?.individual, email: !!email?.provider,
-    // TODO(cli): hand-off 52: izzy says whether a template fits and whether the app has it; until then the CRM kit
-    // (which has its own Users, roles and audit log) and what izzy recorded.
-    crmKit: items.some((i) => i.id === 'crm'),
-    users: (auth as AuthState & { users?: { mode?: string } | null } | undefined)?.users ?? null,
-    made: items.map((i) => ({ id: i.id, route: typeof i.settings.Route === 'string' ? i.settings.Route : undefined })),
   };
 }
 

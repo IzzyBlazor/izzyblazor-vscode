@@ -124,10 +124,18 @@ suite('Add page', () => {
     assert.ok(!ids.includes('page') && !ids.includes('razor') && !ids.includes('crud'), 'Not the blank page, the component or CRUD.');
     const legal = view.templates!.find((t) => t.id === 'legal')!;
     assert.ok(legal.settings.Route && legal.settings.Title && legal.considerations.length, JSON.stringify(legal));
-    // SuperCRM is the CRM kit (izzy refuses Users, Roles and the audit log there) and has individual accounts.
-    assert.ok(view.app!.crmKit && view.app!.individual, JSON.stringify(view.app));
+    // izzy in the app (hand-off 52, 53): SuperCRM is the CRM kit, so Users, Roles and the audit log don't fit, with
+    // izzy's reason; Access denied is the login starter's own; the admin pages say who may open them; Users lists Admins.
+    const tpl = (id: string) => view.templates!.find((t) => t.id === id)!;
+    for (const id of ['users', 'roles', 'audit-log']) {
+      assert.ok(tpl(id).fits === false && /CRM kit/.test(tpl(id).reason ?? ''), JSON.stringify(tpl(id)));
+      assert.ok(tpl(id).access?.policy && tpl(id).access!.roles.length, JSON.stringify(tpl(id).access));
+    }
+    assert.ok(tpl('legal').fits && !tpl('legal').has?.length, JSON.stringify(tpl('legal')));
+    assert.ok(tpl('access-denied').has?.[0]?.starter, JSON.stringify(tpl('access-denied').has));
+    assert.strictEqual(tpl('users').settings.Admins?.['x-option'], 'admin');
 
-    // The commands as the page sends them: izzy's settings, and the extension's --admin and --overwrite.
+    // The commands as the page sends them: izzy's settings (Admins as --admin), and the extension's --overwrite.
     const command = async (id: string, values: Record<string, unknown>) => {
       posted.length = 0;
       await fromAddPage({ type: 'values', item: `tpl:${id}`, values, preview: false });
@@ -154,8 +162,9 @@ suite('Add page', () => {
     assert.ok(applied?.created.some((f) => /Terms\.razor$/.test(f)), JSON.stringify(applied));
     assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'page' && a[2] === 'legal' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
     assert.ok(differences().some((d) => /^added .*Terms\.razor$/.test(d)), differences().join(', '));
-    // The new page's address is taken now, and izzy recorded it: the list's check says so.
-    await until(() => lastOf<{ app: AddView['app'] }>('app')?.app?.made?.some((x) => x.id === 'legal'));
+    // izzy is asked again after Apply: the app has a legal page now, and the list's check says so.
+    const after = await until(() => lastOf<{ templates?: AddView['templates'] }>('app')?.templates?.find((t) => t.id === 'legal')?.has?.length);
+    assert.ok(after, 'Legal is in the app.');
     await fromAddPage({ type: 'undo' });
     assert.deepStrictEqual(lastOf<{ done: boolean }>('undone'), { type: 'undone', done: true });
     assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');

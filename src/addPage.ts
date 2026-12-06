@@ -89,6 +89,12 @@ export interface PageTemplate {
   screens: { light: string; dark: string; thumb: string; thumbDark: string; caption: string }[];
   requires: string[]; considerations: string[];
   settings: Record<string, SettingSchema>;
+  /** A page template in an app (hand-off 52, 53): whether izzy would add it (`reason` when not), what the app lacks for
+   *  it (`individual-accounts`, `sign-in`, `ef-database`), each copy the app has (the login starter's own Access denied
+   *  as `starter`), and who may open it (the policy and the roles that have it). Left out outside an app. */
+  fits?: boolean; reason?: string | null; missing?: string[];
+  has?: { files: string[]; route?: string; mode?: string; starter?: boolean }[] | null;
+  access?: { policy: string; roles: string[] } | null;
 }
 
 /** What the page needs to know about the app to check settings before izzy runs, and to offer its choices. */
@@ -108,13 +114,10 @@ export interface AddApp {
   policies: string[];
   /** The app's database as `database --json` has it: for Where the data lives and Connection and context. */
   db?: { provider?: string; context?: string; connection?: string };
-  /** For Page Templates: individual accounts, email set up, the CRM kit (which has its own admin pages), Users as
-   *  `auth --json` has them, and what izzy recorded in .izzy/items.json (a template's id and its route). */
+  /** For Page Templates: individual accounts and email set up (the admin pages' order). Whether a template fits and
+   *  whether the app has it are izzy's, on each template. */
   individual?: boolean;
   email?: boolean;
-  crmKit?: boolean;
-  users?: { mode?: string } | null;
-  made?: { id: string; route?: string }[];
 }
 
 /** What the page shows, sent whole. */
@@ -196,7 +199,7 @@ export interface AddHost {
   /** `add crud <Model> --help --json`: that model's settings, its defaults in them. */
   crudModel: (project: ProjectInfo, model: string) => Promise<Record<string, SettingSchema>>;
   /** izzy's page templates (`list --json`'s pages but page, razor and crud), each described. */
-  templates: (project: ProjectInfo) => Promise<PageTemplate[]>;
+  templates: (project: ProjectInfo, again?: boolean) => Promise<PageTemplate[]>;
   /** izzy's blocks (`list --json`'s blocks), each described (`show block <id> --json`). */
   blocks: (project: ProjectInfo) => Promise<PageTemplate[]>;
   configure: (project: ProjectInfo, tab: 'email' | 'auth' | 'database') => Promise<void>;
@@ -347,6 +350,16 @@ async function load() {
   }
 }
 
+/** After Apply or Undo: the app's addresses for the next checks, and what izzy says each page template now fits and
+ *  has (asked again: its kept answers are from before the change). */
+async function appChanged(c: NonNullable<typeof current>) {
+  const [app, templates] = await Promise.all([c.host.app(c.project).catch(() => undefined), c.host.templates(c.project, true).catch(() => undefined)]);
+  if (current !== c) { return; }
+  if (app) { c.view.app = app; }
+  if (templates) { c.view.templates = templates; }
+  post({ type: 'app', app: c.view.app, templates: c.view.templates });
+}
+
 /** "the page Invoices", "the component ContactCard": what the review and Undo call it. */
 export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[], blocks?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
   : isTpl(id) ? (templates?.find((t) => `tpl:${t.id}` === id)?.name ?? id.slice(4))
@@ -399,7 +412,7 @@ async function onMessage(m: AddMessage) {
       c.review = undefined;
       if (refusal !== undefined) { post({ type: 'refused', item: m.item, message: refusal }); } else if (!applied) { post({ type: 'reviewEnd', item: m.item }); }
       // A new page's address, for the next one's check.
-      if (applied) { const app = await c.host.app(c.project).catch(() => undefined); if (app && current === c) { c.view.app = app; post({ type: 'app', app }); } }
+      if (applied) { await appChanged(c); }
       return;
     }
     case 'decide': c.review?.decide(m.apply); return;
@@ -407,8 +420,7 @@ async function onMessage(m: AddMessage) {
     case 'undo': {
       const done = await c.host.undo();
       post({ type: 'undone', done });
-      const app = await c.host.app(c.project).catch(() => undefined);
-      if (app && current === c) { c.view.app = app; post({ type: 'app', app }); }
+      await appChanged(c);
       return;
     }
     case 'build': await c.host.build(c.project); return;

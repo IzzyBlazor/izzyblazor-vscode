@@ -59,7 +59,18 @@ function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
   const item = q.get('item') || 'page';
-  const view = { name: 'SuperCRM', items, settings, errors: {}, templates, blocks, app: { ...app, individual: !q.has('noaccounts'), email: q.has('email'), crmKit: q.has('crm'), users: null, made: [] }, account: { signedIn: !q.has('signedout'), pro: q.has('pro') || q.has('preview'), label: !q.has('pro'), preview: q.has('preview') }, components: library?.map(({ id, name, tag, category, summary, tier }) => ({ id, name, tag, category, summary, tier })), recent: (q.get('recent') || '').split(',').filter(Boolean),
+  // What izzy says in an app (hand-off 52, 53), unless templates.json has it: the CRM kit refuses the admin pages, an
+  // app with no accounts misses them.
+  const ADMIN = { users: 'ManageUsers', roles: 'ManageUsers', 'audit-log': 'ViewAudit' };
+  const tpls = (templates || []).map((t) => ({
+    fits: !(q.has('crm') && ADMIN[t.id]),
+    reason: q.has('crm') && ADMIN[t.id] ? 'Security/Policies.cs keeps the app’s roles and who has them (the CRM kit’s), and the app has its own screen for them.' : null,
+    missing: q.has('noaccounts') && ['users', 'roles', 'access-denied'].includes(t.id) ? ['individual-accounts'] : [],
+    has: t.id === 'access-denied' ? [{ starter: true, files: ['Components/Account/Pages/AccessDenied.razor'], route: '/Account/AccessDenied' }] : null,
+    access: ADMIN[t.id] ? { policy: ADMIN[t.id], roles: ['Admin'] } : null,
+    ...t,
+  }));
+  const view = { name: 'SuperCRM', items, settings, errors: {}, templates: tpls, blocks, app: { ...app, individual: !q.has('noaccounts'), email: q.has('email') }, account: { signedIn: !q.has('signedout'), pro: q.has('pro') || q.has('preview'), label: !q.has('pro'), preview: q.has('preview') }, components: library?.map(({ id, name, tag, category, summary, tier }) => ({ id, name, tag, category, summary, tier })), recent: (q.get('recent') || '').split(',').filter(Boolean),
     target: q.get('target') ? { file: q.get('target').split(':')[0], line: Number(q.get('target').split(':')[1]) } : undefined, crud: crudAll ? { models: q.has('nomodels') ? [] : crudAll.models, settings: crudAll.parameters.properties, considerations: [] } : undefined, tables: { provider: 'SQLite', count: 4, noModel: ['Invoices', 'Tags'] } };
   const files = item.startsWith('blk:')
     ? [{ path: 'Components/Pages/Home.razor', kind: 'changed', added: 24, removed: 0 }, ...(item === 'blk:hero' ? [{ path: 'wwwroot/images/hero-screenshot.svg', kind: 'new', added: 40 }] : [])]

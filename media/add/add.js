@@ -838,40 +838,35 @@
   const ADMIN = ['audit-log', 'users', 'roles'];
   /** Where izzy puts the pages it doesn't ask about (its help text); the others' address is a setting. */
   const FIXED = { users: '/admin/users', roles: '/admin/roles', 'audit-log': '/admin/audit', 'access-denied': '/Account/AccessDenied' };
-  /** The policy each admin page asks for (izzy's help; hand-off 53 asks for it as data). */
-  const POLICY = { users: 'ManageUsers', 'audit-log': 'ViewAudit' };
   const ADMIN_NOTE = 'This person gets the Admin role at sign-in, once their email is confirmed.';
   const EMAIL_NOTE = 'The page shows this address for questions.';
   const tplRoute = (t) => FIXED[t.id] || plainAddress(String(TV(t.id).Route ?? '').trim() || String(t.settings.Route?.default ?? t.id));
   /** Users' mode as izzy's enum has it: what's picked, else the one the app has, else izzy's default. */
   const usersMode = (t) => String(TV(t.id).Mode ?? (hasTpl(t)?.mode ? cap(String(hasTpl(t).mode).toLowerCase()) : t.settings.Mode?.default ?? 'Grid'));
 
-  /** Whether this app can take it: the CRM kit has its own Users, roles and audit log (izzy refuses them there). */
-  function notFor(t) {
-    if (!view.app?.crmKit) { return ''; }
-    if (t.id === 'audit-log') { return 'The CRM kit has its own audit log, under Settings.'; }
-    if (t.id === 'users' || t.id === 'roles') { return 'The CRM kit has its own screen for roles, kept in Security/Policies.cs.'; }
-    return '';
-  }
-  /** What it needs that the app hasn't, with where to set it up. */
+  /** What the app lacks for a template, by izzy's id in `missing`, with where to set it up. */
+  const NEEDS = {
+    'individual-accounts': (t, a) => ({ text: `${t.name} needs individual accounts. ${a.signIn ? 'This app signs in another way, so it has no accounts of its own.' : 'This app has no sign-in yet.'}`, short: 'This page needs individual accounts.', tab: 'auth', button: 'Set Up Sign-in…' }),
+    'sign-in': (t) => ({ text: `${t.name} needs sign-in${t.id === 'audit-log' ? ', so each entry says who' : ''}.`, short: 'This page needs sign-in.', tab: 'auth', button: 'Set Up Sign-in…' }),
+    'ef-database': (t) => ({ text: `${t.name} needs an Entity Framework database for its table.`, short: 'This page needs a database.', tab: 'database', button: 'Set Up a Database…' }),
+  };
+  /** What it needs that the app hasn't (izzy's `missing`), the first with its button. */
   function needs(t) {
-    const a = view.app || {};
-    if (['users', 'roles', 'access-denied'].includes(t.id) && !a.individual) {
-      return { text: `${t.name} needs individual accounts. ${a.signIn ? 'This app signs in another way, so it has no accounts of its own.' : 'This app has no sign-in yet.'}`, short: 'This page needs individual accounts.', tab: 'auth', button: 'Open Configure › Sign-in' };
-    }
-    if (t.id === 'audit-log' && !a.signIn) { return { text: `${t.name} needs sign-in, so each entry says who.`, short: 'This page needs sign-in.', tab: 'auth', button: 'Open Configure › Sign-in' }; }
-    if (t.id === 'audit-log' && !a.db?.provider) { return { text: `${t.name} needs an Entity Framework database for its table.`, short: 'This page needs a database.', tab: 'database', button: 'Set Up a Database…' }; }
-    return null;
+    const all = (t.missing || []).map((x) => NEEDS[x]?.(t, view.app || {})).filter(Boolean);
+    if (!all.length) { return null; }
+    return { ...all[0], text: all.map((x) => x.text).join(' ') };
   }
-  /** Whether the app has it: { has, file, mode } or { starter, file } or { count } (Legal, which can be added again). */
+  /** Whether this app can take it at all: izzy's `fits`, with its reason, when nothing the app could set up is missing. */
+  const notFor = (t) => (t.fits === false && !needs(t) ? t.reason || `izzy can’t add ${t.name} to this app.` : '');
+  /** Whether the app has it (izzy's `has`): { has, file, mode }, { starter, file } (the login starter's own page) or
+   *  { count } (Legal, which can be added more than once). */
   function hasTpl(t) {
-    const a = view.app || {};
-    if (t.id === 'legal') { const n = (a.made || []).filter((x) => x.id === 'legal').length; return n ? { count: n } : null; }
-    if (t.id === 'users' && a.users) { return { has: true, mode: a.users.mode, file: takenBy(FIXED.users)?.file }; }
-    const at = takenBy(FIXED[t.id] || plainAddress(String(t.settings.Route?.default ?? t.id)));
-    if (!at) { return null; }
-    if (t.id === 'access-denied' && !(a.made || []).some((x) => x.id === 'access-denied')) { return { starter: true, file: at.file }; }
-    return { has: true, file: at.file };
+    const hs = Array.isArray(t.has) ? t.has : [];
+    if (!hs.length) { return null; }
+    const fileOf = (h) => (h.files || []).find((f) => /\.razor$/i.test(f)) || (h.files || [])[0];
+    if (t.id === 'legal' || hs.length > 1) { return { count: hs.length }; }
+    const h = hs[0];
+    return h.starter ? { starter: true, file: fileOf(h) } : { has: true, mode: h.mode, file: fileOf(h) };
   }
   /** The line under the summary: what it needs and what's special about it. */
   function needLine(t) {
@@ -977,12 +972,16 @@
       h += `<div class="f" data-field="Mode">${lab('Mode')}<div class="seg" role="radiogroup" aria-label="Mode">${(s.enum || ['Grid', 'Pages']).map((x) => `<button role="radio" data-tmode="${esc(x)}" aria-pressed="${mode === x}">${esc(x)}</button>`).join('')}</div>
         ${fixed && String(has.mode).toLowerCase() !== mode.toLowerCase() ? card(`<b>Users is already added, as ${esc(cap(String(has.mode).toLowerCase()))}.</b> Adding them again keeps that mode. To use ${esc(mode)}, delete the Users pages first, then add them again.`, has.file ? `<vscode-button secondary data-open="${esc(has.file)}">Show the Users Pages</vscode-button>` : '', 'error', 'err')
           : `<p class="help">${mode === 'Pages' ? 'Pages makes a list, a page per person and an invite page.' : 'Grid makes one page, with dialogs to invite and edit.'} You choose this once: changing it later means deleting the Users pages first.</p>`}</div>`;
+    }
+    if (t.settings.Admins) {
       const admins = v.Admins?.length ? v.Admins : [''];
       h += `<div class="f" data-field="Admins">${lab('First Admin', ' <span class="dim">optional</span>')}<div class="admins">${admins.map((x, k) => `<div class="arow2"><vscode-textfield data-tadmin="${k}" value="${esc(x)}" placeholder="name@example.com" aria-label="First Admin’s email" ${bad.Admins && k === bad.Admins.at ? 'invalid' : ''}></vscode-textfield>${k ? `<vscode-icon name="close" action-icon data-tadmindel="${k}" label="Remove" title="Remove"></vscode-icon>` : ''}</div>`).join('')}
 </div>${under('Admins', ADMIN_NOTE)}<div class="another">${btn('tadminAdd', 'Add Another', true)}</div></div>`;
     }
-    if (POLICY[t.id] || t.id === 'roles') {
-      h += `<div class="f">${lab('Who may open it')}<div>${POLICY[t.id] ? `<span class="mono">${esc(POLICY[t.id])}</span>` : 'Admins'}</div><p class="help">${POLICY[t.id] ? `The Admin role has ${esc(POLICY[t.id])}.` : 'The Admin role has every permission.'}</p></div>`;
+    if (t.access?.policy) {
+      const { policy, roles = [] } = t.access;
+      const who = roles.length ? `The ${roles.map(esc).join(' and ')} role${roles.length > 1 ? 's have' : ' has'} ${esc(policy)}.` : `No role has ${esc(policy)} yet.`;
+      h += `<div class="f">${lab('Who may open it')}<div><span class="mono">${esc(policy)}</span></div><p class="help">${who}</p></div>`;
     }
     if (t.id === 'audit-log') {
       const ctx = view.app?.db?.context;
@@ -996,7 +995,7 @@
       h += card(`<b>This replaces the starter’s page.</b> Identity sends people without the role to <span class="mono">${esc(has.file)}</span>. izzy overwrites it; the review shows the old page and the new, and Undo puts it back.`, '', 'info', 'plain');
     }
     // izzy's own settings, as it lists them (Legal's title, address and email; Maintenance's address and status page).
-    const own = Object.entries(t.settings).filter(([n, s]) => !s['x-hidden'] && !(t.id === 'users' && n === 'Mode'));
+    const own = Object.entries(t.settings).filter(([n, s]) => !s['x-hidden'] && n !== 'Admins' && !(t.id === 'users' && n === 'Mode'));
     for (const [n, s] of own) {
       const val = v[n] ?? '';
       const ph = String(s.default ?? '');
@@ -1017,14 +1016,14 @@
     if (!t) { return {}; }
     const v = TV(t.id), out = {};
     for (const [n, s] of Object.entries(t.settings)) {
-      if (s['x-hidden']) { continue; }
+      if (s['x-hidden'] || n === 'Admins') { continue; }
       // Users' mode is chosen once, so it's always said.
       if (t.id === 'users' && n === 'Mode') { out.Mode = usersMode(t); continue; }
       const x = String(v[n] ?? '').trim();
       if (x && x !== String(s.default ?? '')) { out[n] = n === 'Route' ? x.replace(/^\/+/, '') : x; }
     }
     const admins = (v.Admins || []).map((x) => String(x).trim()).filter(Boolean);
-    if (t.id === 'users' && admins.length) { out.Admins = admins; }
+    if (t.settings.Admins && admins.length) { out.Admins = admins; }
     if (t.id === 'access-denied' && hasTpl(t)?.starter) { out.Overwrite = true; }
     return out;
   }
@@ -1737,7 +1736,7 @@
       }
       case 'crudModel': crudModels[m.model] = m.error ? { error: m.error } : { settings: m.settings }; if (E('crud').Model === m.model) { modelPicked(); } if (isCrud(item)) { render(); send(); } break;
       case 'pickModel': E('crud').Model = m.model; modelPicked(); render(); send(); break;
-      case 'app': if (view) { view.app = m.app; refresh(); } break;
+      case 'app': if (view) { view.app = m.app; if (m.templates) { view.templates = m.templates; } refresh(); } break;
       case 'item': {
         item = m.item; keep();
         if (isCmp(item)) { cmpDone = null; if (view) { askCmp(item.slice(4)); } render(); cmpSend(); break; }
