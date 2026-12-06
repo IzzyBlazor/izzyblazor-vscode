@@ -784,17 +784,19 @@
   function changeHtml(x, u) {
     const had = x.roles || [];
     const give = accts.picks.filter((r) => !had.includes(r));
-    const confirm = !x.confirmed && accts.confirm;
     const who = nameOf(x.email);
+    // Confirm Email opens the row for that alone; Change Roles for the roles alone (the board's U1).
+    if (accts.confirm) {
+      return `<p class="note rownote">${esc(who)} can sign in once the email is confirmed. Changes go straight to the database, and there’s no Undo.</p>
+      <div class="rowbar">${btn('acctSet', accts.busy ? 'Confirming…' : `Confirm ${esc(who)}’s Email`, false, accts.busy ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
+    }
     const boxes = roleNames(u, x).map((r) => had.includes(r)
       ? `<vscode-checkbox label="${esc(r)}" checked disabled title="izzy can’t take a role away yet, so ${esc(who)}’s current roles stay checked."></vscode-checkbox>`
       : `<vscode-checkbox data-acctrole="${esc(r)}" label="${esc(r)}" ${accts.picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
-    const label = give.length && confirm ? `Give ${who} ${andList(give)} and Confirm the Email`
-      : give.length ? `Give ${who} ${andList(give)}` : confirm ? `Confirm ${who}’s Email` : 'Give Roles';
+    const label = give.length ? `Give ${who} ${andList(give)}` : 'Give Roles';
     return `<div class="rolechecks">${boxes}</div>
-      ${x.confirmed ? '' : `<vscode-checkbox id="acctConf" label="Confirm their email, so they can sign in" ${accts.confirm ? 'checked' : ''}></vscode-checkbox>`}
       <p class="note rownote">Changes go straight to the database, and there’s no Undo.${had.length ? ' izzy can’t take a role away yet.' : ''}</p>
-      <div class="rowbar">${btn('acctSet', accts.busy ? 'Changing…' : esc(label), false, accts.busy || (!give.length && !confirm) ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
+      <div class="rowbar">${btn('acctSet', accts.busy ? 'Changing…' : esc(label), false, accts.busy || !give.length ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
   }
 
   function addPersonHtml(u) {
@@ -824,7 +826,6 @@
       const r = e.target.closest?.('[data-acctrole]'), a = e.target.closest?.('[data-addrole]');
       if (r) { accts.picks = r.checked ? [...new Set([...accts.picks, r.dataset.acctrole])] : accts.picks.filter((x) => x !== r.dataset.acctrole); }
       else if (a) { accts.add.picks = a.checked ? [...new Set([...(accts.add.picks || []), a.dataset.addrole])] : accts.add.picks.filter((x) => x !== a.dataset.addrole); }
-      else if (e.target.id === 'acctConf') { accts.confirm = e.target.checked; }
       else { return; }
       redrawAccounts();
     }, true);
