@@ -320,6 +320,22 @@ suite('Add page', () => {
     assert.match(several, /--search Deal=none/);
     assert.doesNotMatch(several, /--model|--route|--plural/, 'Nothing one model’s own is sent for all of them.');
 
+    // An address another page has (hand-off 40): izzy's note on the model, and its preview refuses it until the address changes.
+    assert.match(models.find((m) => m.name === 'Activity')?.note ?? '', /\/activities is already the route of .*Tasks\.razor: set Route/);
+    // The page sends its own values as it draws, which cancels a preview still waiting: send again until one answers.
+    const preview = async (values: Record<string, unknown>) => {
+      for (let i = 0; ; i++) {
+        posted.length = 0;
+        await fromAddPage({ type: 'values', item: 'crudGrid', values, preview: true });
+        const s = await until(() => lastOf<{ created?: string[]; error?: string }>('summary'), 10_000).catch((e) => { if (i < 4) { return undefined; } throw e; });
+        if (s) { return s; }
+      }
+    };
+    assert.match((await preview({ Model: 'Activity', Mode: 'Grid' })).error ?? '', /\/activities is already the route of .*Tasks\.razor\. Choose another --route/);
+    const free = await preview({ Model: 'Activity', Mode: 'Grid', Route: 'activity-log' });
+    assert.ok(!free.error && free.created?.length, JSON.stringify(free));
+    assert.deepStrictEqual(differences(), [], 'Previews write nothing.');
+
     // Apply: izzy writes with --expect; Undo puts the app back.
     izzyRuns.length = 0;
     await review('crudGrid', { Model: 'Note', Mode: 'Grid' }, true);

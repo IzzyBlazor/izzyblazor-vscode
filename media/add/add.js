@@ -398,9 +398,9 @@
     if (!several()) {
       const typed = String(C().Route ?? '').trim();
       if (/\s/.test(typed)) { p.Route = { text: 'An address has no spaces.' }; }
-      const taken = !p.Route && C().Model && takenBy(crudRoute());
-      // izzy would make a second page at the same address (hand-off 40): pick another.
-      if (taken) { p.Route = { text: `${crudRoute()} is already the address of ${taken.file}. Pick another.` }; }
+      // izzy refuses an address another page has (hand-off 40), in its preview of these very values.
+      const taken = !p.Route && routeTaken();
+      if (taken) { p.Route = { text: taken }; }
     }
     if (!actions().length) { p.Actions = { text: 'Pick at least View.' }; }
     return p;
@@ -434,7 +434,17 @@
   const card = (html, acts = '', ic = 'info', kind = 'gate') => `<div class="card2 ${kind}">${icon(ic, 'ic')}<div class="msg"><div>${html}</div>${acts ? `<div class="buttons">${acts}</div>` : ''}</div></div>`;
 
   /** izzy's note on a model, its options named as the page names them: "use --mode pages (Pro)" → "use Mode Pages (Pro)". */
-  const noteText = (n) => String(n).replace(/--mode (\w+)/gi, (_, x) => `Mode ${cap(x.toLowerCase())}`);
+  const noteText = (n) => String(n).replace(/--mode (\w+)/gi, (_, x) => `Mode ${cap(x.toLowerCase())}`)
+    .replace(/is already the route of/g, 'is already the address of').replace(/: set Route to another address\.?/g, '. Change the Address to add its pages.');
+  /** izzy's note splits in two: the model's own, and the address its pages would take that another page has (hand-off 40). */
+  const ROUTE_NOTE = /[^.:]*is already the route of[^:]*:[^.]*\.?/;
+  const modelNotes = (m) => { const n = String(m.note || ''), r = n.match(ROUTE_NOTE)?.[0] || ''; return [n.replace(r, '').trim(), r.trim()]; };
+  /** izzy's refusal of a taken address from its preview of the values shown now; "" once they change. */
+  function routeTaken() {
+    const s = summary[K(item)];
+    if (!s || typeof s !== 'object' || !s.error || s.key !== JSON.stringify(izzyValues(item)) || !/is already the route of/.test(s.error)) { return ''; }
+    return String(s.error).replace(/is already the route of/, 'is already the address of').replace(/\s*Choose another --route\.?\s*$/, ' Pick another address.');
+  }
   const sec = (n, title, sub) => `<div class="sec"><span class="num">${n}</span><div><h3 class="st">${esc(title)}</h3><p class="dim">${esc(sub)}</p></div></div>`;
 
   function crudHtml() {
@@ -472,8 +482,11 @@
       const facts = `${plural(cs.length, 'field', 'fields')}${links.length ? ` · links ${links.slice(0, 3).join(', ')}${links.length > 3 ? '…' : ''}` : ''}`;
       const only = usable && m.modes.length === 1;
       const chips = !usable ? '' : only ? `<span class="chip">${m.modes[0] === 'Pages' ? 'Pages only' : 'Grid only'}</span>${m.modes[0] === 'Pages' ? pro() : ''}` : m.modes.map((x) => `<span class="chip">${x}</span>`).join('');
-      const note = !m.note ? '' : usable ? `<div class="mnote">${only ? `This model can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only: ` : ''}${esc(noteText(m.note))}</div>`
-        : `<div class="mnote">This model can’t be used: ${esc(noteText(m.note))} <button class="link" data-openmodel="${esc(m.path)}" data-line="${m.line}">Open ${esc(base(m.path))}</button></div>`;
+      const [own, route] = modelNotes(m);
+      // The address note is about izzy's address: gone once the person has typed their own for this model.
+      const routeNote = route && usable && !(on && !sev && String(C().Route ?? '').trim()) ? `<div class="mnote">${esc(noteText(route))}</div>` : '';
+      const note = (!own ? '' : usable ? `<div class="mnote">${only ? `This model can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only: ` : ''}${esc(noteText(own))}</div>`
+        : `<div class="mnote">This model can’t be used: ${esc(noteText(own))} <button class="link" data-openmodel="${esc(m.path)}" data-line="${m.line}">Open ${esc(base(m.path))}</button></div>`) + routeNote;
       const mark = !usable ? icon('circle-slash', 'mx') : `<span class="${sev ? 'mbx' : 'mrd'} ${on ? 'on' : ''}">${sev && on ? icon('check') : ''}</span>`;
       return `<div class="mrow ${on ? 'on' : ''} ${usable ? '' : 'off'}" role="${sev ? 'checkbox' : 'radio'}" aria-checked="${on}" aria-disabled="${!usable}" tabindex="${usable ? 0 : -1}" data-model="${esc(m.name)}">
         ${mark}<div class="mtext"><div><b>${esc(m.name)}</b> <span class="mf">${esc(facts)}</span></div>${note}</div><div class="mchips">${chips}</div></div>`;
@@ -1648,7 +1661,7 @@
         render(); send(); break;
       }
       case 'command': commands[K(m.item)] = m.text; if (K(m.item) === K(item) && $('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } break;
-      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
+      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); if (isCrud(item)) { crudRouteLine(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
       case 'preparing': phase[K(m.item)] = 'preparing'; render(); break;
       case 'review': phase[K(m.item)] = { kind: 'review', ...m }; render(); break;
       case 'reviewEnd': if (phase[K(m.item)] === 'discarded') { edits[K(m.item)] = {}; } delete phase[K(m.item)]; render(); send(); break;
@@ -1942,10 +1955,22 @@
     barLine();
   }
 
+  /** CRUD's Address line, when izzy's preview comes back: its refusal of a taken address, else the usual note. */
+  function crudRouteLine() {
+    const u = $('under-Route'), tf = document.querySelector('vscode-textfield[data-f="Route"]');
+    if (!u) { return; }
+    const bad = problems().Route, r = crudRoute();
+    u.className = `fl ${bad ? 'bad' : 'help'}`;
+    u.hidden = false;
+    u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}</span>` : esc(`CRUD Pages also uses ${r}/{id} and ${r}/new.`);
+    if (tf) { if (bad) { tf.setAttribute('invalid', ''); } else { tf.removeAttribute('invalid'); } }
+    barLine();
+  }
+
   /** After typing: the lines under the fields, the placeholders that follow the name, the bar; the fields stay as they are. */
   function refresh() {
     if (!view?.settings?.[item] || phase[K(item)]?.kind && phase[K(item)].kind !== 'undone') { return; }
-    if (isCrud(item)) { send(); return; }
+    if (isCrud(item)) { send(); crudRouteLine(); return; }
     if (isBlk(item)) { blkRefresh(); return; }
     const p = problems();
     const notes = {

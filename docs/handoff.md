@@ -329,6 +329,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** `add crud <Model> --help --json` says so too, so the Add page can show it before the review (today Activity's `Route` default is `activities`, with no `note`): a `note` on the model in `models` ("/activities is already the route of Components/Pages/Activities/Tasks.razor: set Route to another address."), or `x-default` of `Route` already moved to a free one. Your choice; say which.
     - **Why:** the app breaks on a page the person didn't touch, with an error that doesn't point at what izzy made. The Add page fills Address in from izzy's default, so the person has no reason to change it.
     - **Stopgap:** the Add page compares the address with the app's own pages' `@page` routes and says under Address "/activities is already the address of Components/Pages/Activities/Tasks.razor. Pick another."; Add the Data Grid… waits until it's changed.
+    - **Answered (alpha.34, `crud.route-taken`), stopgap gone (alpha.180):** izzy refuses the address and puts a note on the model; the Add page shows the note on the model's row and izzy's refusal, from its preview of the values shown, under Address.
 
 ## The Preview (Dec 4)
 
