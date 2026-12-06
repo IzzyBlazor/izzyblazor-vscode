@@ -342,10 +342,33 @@
   const listOf = (m, n) => (per(n)[m] ?? usual(m, n));
   const displayOf = (m, c) => { const r = refOf(m, c); return r ? per('display')[r.target] ?? r.display ?? '' : ''; };
   /** A model's own choices differ from izzy's: its tab says "changed". */
-  const modelChanged = (m) => !!(per('order')[m] || (per('off')[m] || []).length || per('Search')[m] || per('Filters')[m]);
+  const modelChanged = (m) => !!(per('order')[m] || (per('off')[m] || []).length || per('Search')[m] || per('Filters')[m] || WORDS.some((n) => wordChanged(m, n)));
 
-  /** The address the pages start at: typed, else izzy's for the model. */
-  const crudRoute = () => plainAddress(String(C().Route ?? '').trim() || String(cdef('Route') || ''));
+  // With Several at once, each model's address and words are its own (izzy's --route Deal=… since alpha.34, hand-off 51).
+  const WORDS = ['Route', 'Plural', 'Singular'];
+  /** The typed address or word for a model: Several at once keeps one per model, one model keeps them on C(). */
+  const typedWord = (m, n) => (several() ? per('mwords')[m]?.[n] : C()[n]);
+  /** As shown: typed, else izzy's default for that model. */
+  const wordOf = (m, n) => { const t = typedWord(m, n); return String(t ?? (n === 'Route' ? plainAddress(String(cdefOf(m, n) || '')) : cdefOf(m, n) || '')); };
+  const bareRoute = (x) => String(x).trim().replace(/^\/+/, '');
+  const wordChanged = (m, n) => { const t = String(typedWord(m, n) ?? '').trim(); return !!t && (n === 'Route' ? bareRoute(t) !== bareRoute(cdefOf(m, n)) : t !== String(cdefOf(m, n))); };
+  /** A typed address or word, kept for the tab's model with Several at once; false when it isn't one of those. */
+  function setWord(n, v) {
+    if (!several() || !WORDS.includes(n) || !tabModel()) { return false; }
+    (per('mwords')[tabModel()] ||= {})[n] = v;
+    return true;
+  }
+
+  /** Several at once turned off: the tab's model is the one, with the address and words typed on its tab. */
+  function oneModel() {
+    if (!C().Tab) { return; }
+    C().Model = C().Tab;
+    for (const n of WORDS) { const t = per('mwords')[C().Tab]?.[n]; if (t === undefined) { delete C()[n]; } else { C()[n] = t; } }
+  }
+
+  /** The address a model's pages start at: typed, else izzy's for the model. */
+  const crudRouteOf = (m) => plainAddress(String(typedWord(m, 'Route') ?? '').trim() || String(cdefOf(m, 'Route') || ''));
+  const crudRoute = () => crudRouteOf(tabModel());
   /** The folder the pages go in, with their own folder's name: Components/Pages/Deals. */
   const folderPath = () => C().FolderPath ?? [usualFolder(izzyOf('crudGrid').Folder) || 'Components/Pages', several() ? '' : String(cdef('Name') || cdef('Plural') || C().Model || '')].filter(Boolean).join('/');
 
@@ -358,10 +381,12 @@
     v.Mode = modeOf();
     if (v.Mode === 'Pages' && c.Part && !v.Models) { v.Part = c.Part; }
     if ('Actions' in c) { const a = ACTIONS.filter((x) => actions().includes(x)).join(','); if (a !== String(cdef('Actions'))) { v.Actions = a; } }
-    if (!v.Models) {
-      for (const n of ['Route', 'Plural', 'Singular']) {
-        const t = String(c[n] ?? '').trim();
-        if (t && t.replace(/^\/+/, '') !== String(cdef(n)).replace(/^\/+/, '')) { v[n] = n === 'Route' ? t.replace(/^\/+/, '') : t; }
+    // The address and words: one value for one model, Model=value for each model that differs with several.
+    for (const m of ms) {
+      for (const n of WORDS) {
+        if (!wordChanged(m, n)) { continue; }
+        const t = n === 'Route' ? bareRoute(typedWord(m, n)) : String(typedWord(m, n)).trim();
+        if (v.Models) { (v[n] ||= []).push(`${m}=${t}`); } else { v[n] = t; }
       }
     }
     // The folder: its last part is the pages' own folder's name (izzy's Name), the rest where it goes (Folder).
@@ -401,12 +426,15 @@
     const ms = crudModels[C().Model];
     if (ms?.error) { p.Model = { text: ms.error }; }
     if (several() && picked().length < 1) { p.Model = { text: 'Tick at least one model.' }; }
-    if (!several()) {
-      const typed = String(C().Route ?? '').trim();
-      if (/\s/.test(typed)) { p.Route = { text: 'An address has no spaces.' }; }
-      // izzy refuses an address another page has (hand-off 40), in its preview of these very values.
-      const taken = !p.Route && routeTaken();
-      if (taken) { p.Route = { text: taken }; }
+    // An address has no spaces: the tab's under its Address, another ticked model's under the list, named.
+    const spaced = picked().filter((m) => /\s/.test(String(typedWord(m, 'Route') ?? '').trim()));
+    if (spaced.includes(tabModel())) { p.Route = { text: 'An address has no spaces.' }; } else if (spaced.length && !p.Model) { p.Model = { text: `${spaced[0]}’s address has a space. Open the ${spaced[0]} tab and remove the space.` }; }
+    // izzy refuses an address another page has (hand-off 40), in its preview of these very values; with several, under the
+    // Address of the model whose address it names, else under the list.
+    const taken = !p.Route && !spaced.length && routeTaken();
+    if (taken) {
+      const whose = several() ? picked().find((m) => taken.includes(crudRouteOf(m))) : tabModel();
+      if (!several() || whose === tabModel()) { p.Route = { text: taken }; } else if (!p.Model) { p.Model = { text: whose ? `${whose}: ${taken} Open the ${whose} tab.` : taken }; }
     }
     if (!actions().length) { p.Actions = { text: 'Pick at least View.' }; }
     return p;
@@ -464,7 +492,7 @@
     h += several() ? tabsHtml() : '';
     const tm = tabModel();
     if (tm) { h += fieldsHtml(tm); }
-    if (several() && tm) { h += readOnlyWords(tm); }
+    if (several() && tm) { h += modelWords(tm); }
     h += `<div class="divider"></div>` + sec(2, 'Pages', 'Choose what gets made and who may use it.') + pagesHtml();
     h += `<div class="divider"></div>` + detailsHtml();
     return h;
@@ -504,8 +532,10 @@
       <div class="mtop"><vscode-textfield id="mfilter" value="${esc(filterText)}" placeholder="Filter the ${all.length} models" aria-label="Filter the models"></vscode-textfield>
         <vscode-checkbox id="several" label="Several at once" ${sev ? 'checked' : ''}></vscode-checkbox>${pro()}</div>
       <div class="mbox" role="${sev ? 'group' : 'radiogroup'}" aria-label="Model">${rows || `<div class="mnone dim">No model is called “${esc(filterText)}”.</div>`}${foot}</div>
-      ${under('Model', pickedNote() || 'Every model class in the app. A label shows only where one is different: Pages only, or why it can’t be used.')}</div>`;
+      ${under('Model', pickedNote() || MODEL_HELP)}</div>`;
   }
+
+  const MODEL_HELP = 'Every model class in the app. A label shows only where one is different: Pages only, or why it can’t be used.';
 
   /** The ticked models in the list's order, not the order they were ticked. */
   const tabOrder = () => { const ms = picked(); return models().map((m) => m.name).filter((n) => ms.includes(n)); };
@@ -558,14 +588,13 @@
       <p class="help">${esc(note)}</p></div>`;
   }
 
-  /** With Several at once: a model's address and words are izzy's own (one --route and --plural per run, hand-off 51). */
-  function readOnlyWords(m) {
-    const r = plainAddress(String(cdefOf(m, 'Route') || ''));
-    const pl = String(cdefOf(m, 'Plural') || m), one = String(cdefOf(m, 'Singular') || m);
-    return `<div class="f" data-field="Address">${lab('Address')}<vscode-textfield class="mono" value="${esc(r)}" readonly aria-label="Address"></vscode-textfield>
-        <p class="help">CRUD Pages also uses ${esc(r)}/{id} and ${esc(r)}/new.</p></div>
-      <div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><vscode-textfield value="${esc(pl)}" readonly aria-label="Plural"></vscode-textfield><vscode-textfield value="${esc(one)}" readonly aria-label="Singular"></vscode-textfield></div>
-        <p class="help">The pages use these words. ${esc(wordsNote(one, pl))}</p></div>`;
+  /** With Several at once: the tab's model's own address and words (sent as Model=value, hand-off 51). */
+  function modelWords(m) {
+    const r = crudRouteOf(m);
+    const pl = wordOf(m, 'Plural') || m, one = wordOf(m, 'Singular') || m;
+    return `<div class="f" data-field="Route">${lab('Address')}${textField('Route', wordOf(m, 'Route'), `${m}: address`, '', 'class="mono"')}${under('Route', `CRUD Pages also uses ${r}/{id} and ${r}/new.`)}</div>
+      <div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Plural${textField('Plural', wordOf(m, 'Plural'), `${m}: plural`)}</label><label class="sublab">Singular${textField('Singular', wordOf(m, 'Singular'), `${m}: singular`)}</label></div>
+        <p class="help" id="wordsNote">${esc(wordsNote(one, pl))}</p></div>`;
   }
 
   /** What the item makes, for the picked model: "One page: the grid lists Deals and adds, edits and deletes in a dialog." */
@@ -613,7 +642,8 @@
   /** Details' line: only what differs from izzy's defaults (D4), read from what the page sends izzy. */
   function detailsSum() {
     const v = crudValues(), tm = tabModel(), out = [];
-    if (v.Plural || v.Singular) { out.push(`${C().Plural ?? cdef('Plural')} / ${C().Singular ?? cdef('Singular')}`); }
+    // With several, the words are each model's, in section 1.
+    if (!v.Models && (v.Plural || v.Singular)) { out.push(`${C().Plural ?? cdef('Plural')} / ${C().Singular ?? cdef('Singular')}`); }
     if (v.Nav === false) { out.push('no link in the navigation'); } else if (v.Icon) { out.push(`icon ${v.Icon}`); }
     const n = (k) => (tm ? listOf(tm, k).length : 0);
     if (v.Search) { out.push(n('Search') ? `search ${plural(n('Search'), 'field', 'fields')}` : 'no search'); }
@@ -729,7 +759,9 @@
     $('several')?.addEventListener('change', () => {
       C().Several = $('several').checked;
       if (C().Several && !(C().Models || []).length && C().Model) { C().Models = [C().Model]; C().Tab = C().Model; }
-      if (!C().Several && C().Tab) { C().Model = C().Tab; }
+      // The address and words typed go with the model: one model's onto its tab, the tab's back onto one model.
+      if (C().Several && C().Model) { for (const n of WORDS) { if (n in C()) { (per('mwords')[C().Model] ||= {})[n] = C()[n]; delete C()[n]; } } }
+      if (!C().Several) { oneModel(); }
       for (const x of picked()) { ask(x); }
       again('#several');
     });
@@ -789,7 +821,7 @@
     $('toTables')?.addEventListener('click', () => host.postMessage({ type: 'database', tables: true }));
     $('toDb')?.addEventListener('click', () => host.postMessage({ type: 'database' }));
     $('useGrid')?.addEventListener('click', () => { choose('crudGrid'); document.querySelector('[data-item="crudGrid"]')?.focus(); });
-    $('useOne')?.addEventListener('click', () => { C().Several = false; if (C().Tab) { C().Model = C().Tab; } again('#several'); });
+    $('useOne')?.addEventListener('click', () => { C().Several = false; oneModel(); again('#several'); });
     $('useEf')?.addEventListener('click', () => { C().Store = 'Ef'; again(); });
   }
 
@@ -2029,6 +2061,13 @@
     u.hidden = false;
     u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}</span>` : esc(`CRUD Pages also uses ${r}/{id} and ${r}/new.`);
     if (tf) { if (bad) { tf.setAttribute('invalid', ''); } else { tf.removeAttribute('invalid'); } }
+    // With several, another model's address problem is under the list.
+    const um = $('under-Model'), mb = problems().Model;
+    if (um) {
+      um.className = `fl ${mb ? 'bad' : 'help'}`;
+      um.hidden = false;
+      um.innerHTML = mb ? `${icon('error', 'ei')}<span>${esc(mb.text)}</span>` : esc(pickedNote() || MODEL_HELP);
+    }
     barLine();
   }
 
@@ -2038,7 +2077,10 @@
     if (isCrud(item)) {
       send(); crudRouteLine();
       const ds = $('moreSum'); if (ds) { ds.textContent = detailsSum(); }
-      const wn = $('wordsNote'); if (wn) { wn.textContent = wordsNote(String(C().Singular ?? cdef('Singular') ?? ''), String(C().Plural ?? cdef('Plural') ?? '')); }
+      const tm = tabModel();
+      const tb = tm && several() && [...document.querySelectorAll('.mtabs [data-tab]')].find((b) => b.dataset.tab === tm);
+      if (tb) { tb.innerHTML = `${esc(tm)}${modelChanged(tm) ? ' <span class="dim">· changed</span>' : ''}`; }
+      const wn = $('wordsNote'); if (wn && tm) { wn.textContent = wordsNote(wordOf(tm, 'Singular'), wordOf(tm, 'Plural')); }
       return;
     }
     if (isBlk(item)) { blkRefresh(); return; }
@@ -2134,7 +2176,8 @@
       if (pn) { setParam(Number(pn.dataset.pname), 'name', String(path0.value ?? pn.value ?? '')); return; }
       const el = e.target.closest?.('vscode-textfield[data-f], vscode-textarea[data-f]');
       if (!el) { return; }
-      E(item)[el.dataset.f] = String(path0.value ?? el.value ?? '');
+      const typed = String(path0.value ?? el.value ?? '');
+      if (!(isCrud(item) && setWord(el.dataset.f, typed))) { E(item)[el.dataset.f] = typed; }
       refresh();
     });
     main?.addEventListener('change', (e) => {

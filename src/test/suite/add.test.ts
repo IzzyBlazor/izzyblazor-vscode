@@ -319,6 +319,9 @@ suite('Add page', () => {
     assert.match(several, /--fields Note=Title,Body/);
     assert.match(several, /--search Deal=none/);
     assert.doesNotMatch(several, /--model|--route|--plural/, 'Nothing one model’s own is sent for all of them.');
+    // A model's own address and words with several (hand-off 51): Model=value, once a model.
+    const words = await command({ Models: ['Note', 'Deal'], Mode: 'Grid', Route: ['Deal=sales/deals'], Plural: ['Deal=Opportunities', 'Note=Jottings'], Singular: ['Deal=Opportunity'] });
+    for (const f of ['--route Deal=sales/deals', '--plural Deal=Opportunities --plural Note=Jottings', '--singular Deal=Opportunity']) { assert.ok(words.includes(f), words); }
 
     // An address another page has (hand-off 40): izzy's note on the model, and its preview refuses it until the address changes.
     assert.match(models.find((m) => m.name === 'Activity')?.note ?? '', /\/activities is already the route of .*Tasks\.razor: set Route/);
@@ -334,6 +337,9 @@ suite('Add page', () => {
     assert.match((await preview({ Model: 'Activity', Mode: 'Grid' })).error ?? '', /\/activities is already the route of .*Tasks\.razor\. Choose another --route/);
     const free = await preview({ Model: 'Activity', Mode: 'Grid', Route: 'activity-log' });
     assert.ok(!free.error && free.created?.length, JSON.stringify(free));
+    // With several, the taken address is moved for Activity alone.
+    const both = await preview({ Models: ['Note', 'Activity'], Mode: 'Grid', Route: ['Activity=activity-log'] });
+    assert.ok(!both.error && both.created?.some((f) => /Note/.test(f)) && both.created?.some((f) => /Activit/.test(f)), JSON.stringify(both));
     assert.deepStrictEqual(differences(), [], 'Previews write nothing.');
 
     // Apply: izzy writes with --expect; Undo puts the app back.
