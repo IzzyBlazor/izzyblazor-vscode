@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, ItemDescription, jsonIn } from './cli';
 import { copyText } from './copy';
-import { appArgs, AppState, DbTables, policyChangeArgs, PolicyOp, PolicyUse, PullChoice, pullArgs } from './configure';
+import { appArgs, AppState, DbTables, policyChangeArgs, PolicyOp, PolicyUse, PullChoice, pullArgs, UserChange, UserList } from './configure';
 import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SettingsArea, SettingsAreaId, settingsAreas, settingsTabsHtml, SignInWay, signInView } from './configure';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
@@ -74,8 +74,12 @@ export type PageMessage =
   | { type: 'removeWay'; way: string; then?: string }
   /** A permissions app's Roles page, in the Preview. */
   | { type: 'rolesPage' }
-  /** Give a User Roles from the Sign-in tab: izzy checks, the IDE asks once, the answer comes back as `rolesResult`. */
-  | { type: 'giveRoles'; email: string; roles: string[]; confirmEmail: boolean }
+  /** Accounts on the Sign-in tab: izzy's `user --json`, answered with `users`. */
+  | { type: 'users' }
+  /** `user set|add`, confirmed in the page (a database change, no Undo); izzy's JSON or refusal comes back as `userDone`. */
+  | { type: 'user'; op: 'set' | 'add'; email: string; roles: string[]; confirmEmail: boolean }
+  /** izzy's link to choose a password, after Add a Person: in the Preview or the browser. */
+  | { type: 'passwordLink'; url: string; where: 'preview' | 'browser' }
   | { type: 'link'; url: string }
   /** A path field's Browse: the IDE's file picker, the answer relative to the app's folder. */
   /** `accept`: the file types it takes (`.png`). */
@@ -109,8 +113,12 @@ export interface ConfigureHost {
   check: (project: ProjectInfo, id: 'email' | 'database') => Promise<{ check?: ConfigCheck; error?: string }>;
   undo: () => Promise<void>;
   build: (project: ProjectInfo) => Promise<void>;
-  /** `user set`: what changed ("jamie@… has Viewer"), izzy's refusal, or nothing when the person said no. */
-  giveRoles: (project: ProjectInfo, values: { email: string; roles: string[]; confirmEmail: boolean }) => Promise<{ done?: string; error?: string } | undefined>;
+  /** `user --json`: the app's accounts and the roles izzy offers, or why izzy can't read them. */
+  users: (project: ProjectInfo) => Promise<UserList | { error: string }>;
+  /** `user set|add … --json`, run at once (the page asked first): izzy's JSON, or its refusal. */
+  user: (project: ProjectInfo, op: 'set' | 'add', values: { email: string; roles: string[]; confirmEmail: boolean }) => Promise<{ result?: UserChange; error?: string }>;
+  /** Opens izzy's password link: the running app's page in the Preview, or the browser. */
+  passwordLink: (project: ProjectInfo, url: string, where: 'preview' | 'browser') => Promise<void>;
   /** izzy's `policy add --help --json` for the app (kept). */
   policyDesc: (project: ProjectInfo) => Promise<ItemDescription>;
   /** `policy add|set|rename|remove`, reviewed in the page; true when applied. `refused`: izzy said no, with its sentence and the uses in the way. */
@@ -317,11 +325,13 @@ async function onMessage(m: PageMessage) {
       await load();
       return;
     }
-    case 'giveRoles': {
-      const r = await c.host.giveRoles(c.project, { email: m.email, roles: m.roles, confirmEmail: m.confirmEmail });
-      post({ type: 'rolesResult', ...(r ?? { cancelled: true }) });
+    case 'users': post({ type: 'users', ...await c.host.users(c.project) }); return;
+    case 'user': {
+      const r = await c.host.user(c.project, m.op, { email: m.email, roles: m.roles, confirmEmail: m.confirmEmail });
+      post({ type: 'userDone', op: m.op, email: m.email, ...r });
       return;
     }
+    case 'passwordLink': if (/^https?:\/\//.test(m.url ?? '')) { await c.host.passwordLink(c.project, m.url, m.where); } return;
     case 'link': if (/^https:\/\//.test(m.url)) { void vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
     case 'browse': {
       const root = c.project.root;

@@ -249,3 +249,61 @@ details.locked summary:focus-visible { outline: 1px solid var(--vscode-focusBord
 .locked .why { display: flex; gap: 6px; align-items: flex-start; margin: 12px 0 2px; color: var(--vscode-descriptionForeground); }
 .locked .why vscode-icon { flex: none; }
 .tables .f[data-field="store"] { margin-top: 16px; }
+
+/* Sign-in (the roles board's S0, U1 to U6): the status as the heading, warnings as banners, the list 232px, the way 680px. */
+.signin { max-width: 988px; display: flex; flex-direction: column; gap: 14px; }
+.signin h1.shead { font-size: 18px; font-weight: 600; margin: 0; padding: 0 0 4px 12px; }
+.signin .sline { margin: -8px 0 0 12px; }
+.signin .sbanner { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); border-left-width: 3px; border-radius: 4px; }
+.signin .sbanner .ic { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); flex: none; }
+.signin .sbanner .msg { flex: 1; min-width: 0; line-height: 1.45; }
+.signin .sbanner:has(.more:not([hidden])) { align-items: flex-start; }
+.signin .sbanner .more { margin-top: 6px; } .signin .sbanner .more p { margin: 0 0 6px; max-width: 80ch; }
+.signin .split { grid-template-columns: 232px minmax(0, 680px); gap: 28px; padding-top: 8px; }
+.signin .list { padding-right: 16px; margin-top: -12px; }
+.signin .list .grp { margin: 16px 12px 4px; }
+.signin .list .grp:first-child { margin-top: 16px; }
+.signin .list .item { padding: 6px 12px; }
+.signin section[data-barhost] { display: flex; flex-direction: column; gap: 10px; }
+.signin section[data-barhost] > * { margin-top: 0; margin-bottom: 0; }
+.signin h2.title { font-size: 16px; font-weight: 600; flex: 1; }
+.signin .titlerow { align-items: baseline; padding-left: 12px; }
+.signin h2.title + .sub, .signin .titlerow + .sub { margin: -8px 0 0 12px; color: var(--vscode-descriptionForeground); }
+.signin section[data-barhost] > :is(p:not(.sub), h3:not(.sec), .cmdline) { margin-left: 12px; }
+.signin .waymenu { display: none; }
+@container (max-width: 640px) {
+  .signin .waymenu { display: flex; gap: 8px; align-items: center; padding-left: 12px; }
+  .signin .waymenu vscode-single-select { flex: 1; }
+  .signin .split { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
+  .signin .split > nav.list { display: none; }
+  .signin .kv > span:first-child { width: 150px; }
+}
+.signin section[data-barhost] > h2.title { padding-left: 12px; }
+.signin .steps .f { padding-left: 0; }
+.signin h3.sec { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--vscode-descriptionForeground); padding: 6px 0 6px 12px; margin: 0; border: 0; display: flex; gap: 8px; align-items: center; }
+.signin h3.sec.rule { margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.signin h3.sec .count { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.signin .kvs { padding-left: 12px; display: flex; flex-direction: column; gap: 4px; }
+.signin .kv { display: flex; gap: 8px; } .signin .kv > span:first-child { width: 180px; flex: none; }
+.signin .steps { margin: 0; padding-left: 12px; }
+/* Accounts: the filter with Add a Person… beside it, the table, a row opened in place with its roles and the database line. */
+#accts { display: flex; flex-direction: column; gap: 10px; }
+#accts > p { margin: 0; }
+#accts > p:not(.note), #accts > .buttons { padding-left: 12px; }
+#accts .note { padding-left: 12px; margin: 0; }
+#accts .accttop { display: flex; align-items: center; gap: 8px; }
+#accts .accttop vscode-textfield { flex: 1; }
+#accts .done { margin: 0; }
+#accts .card { margin: 0; }
+table.accts { width: 100%; border-collapse: collapse; }
+table.accts th { text-align: left; font-weight: 600; font-size: 12px; color: var(--vscode-descriptionForeground); padding: 5px 12px; }
+table.accts th, table.accts td { border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, var(--vscode-contrastBorder, transparent))); }
+table.accts td { padding: 7px 12px; vertical-align: middle; }
+table.accts .pro.acct { margin-left: 6px; }
+table.accts td.acts { text-align: right; white-space: nowrap; }
+table.accts tr.open td { background: var(--vscode-list-hoverBackground); }
+#accts .rolechecks { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 6px; }
+#accts tr.open vscode-checkbox#acctConf { margin-top: 6px; }
+#accts .rowbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+#accts .rowbar .note { flex: 1 1 200px; padding-left: 0; }
+#accts .addp .f { padding-left: 0; }

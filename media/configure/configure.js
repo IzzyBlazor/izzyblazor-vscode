@@ -12,8 +12,8 @@
   let way = saved.way;
   const ekey = (t) => (t === 'auth' ? 'auth:' + way : t);
   const E = (t) => (edits[ekey(t)] ??= {});
-  /** Give a User Roles, as typed, and izzy's answer. */
-  const roles = { email: '', picked: [], more: '', confirm: false, busy: false, result: null };
+  /** Accounts: izzy's `user --json` (`{ users, roles }` or `{ error }`), the filter, the row opened and its picks, Add a Person, izzy's last answer. */
+  const accts = { data: null, asked: false, filter: '', open: null, picks: [], confirm: false, add: null, busy: false, result: null };
   /** Per tab: 'preparing' while izzy previews, the review while it's shown. */
   const reviewing = {};
   const applied = {};
@@ -69,7 +69,7 @@
   window.addEventListener('message', (e) => {
     const m = e.data;
     switch (m.type) {
-      case 'state': view = m.view; if (m.tab) { tab = m.tab; } for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
+      case 'state': view = m.view; if (m.tab) { tab = m.tab; } if (accts.data?.error) { accts.asked = false; accts.data = null; } for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
       case 'readingTables': pull.reading = true; if (tab === 'database') { render(); } break;
       case 'pullCommand': pull.command = m.text; { const c = $('pullCmd'); if (c && pullReady()) { c.innerHTML = cmdHtml(m.text); } } break;
       case 'tab': tab = m.tab; keep(); render(); break;
@@ -90,7 +90,8 @@
       // A removal izzy refused (its sentence), or one applied with izzy's notes (what stays, what's next).
       case 'wayRefused': wayRefused = m; way = m.way; switching = null; keep(); render(); break;
       case 'wayRemoved': removed = m; if (!m.then) { switching = null; } render(); break;
-      case 'rolesResult': roles.busy = false; roles.result = m; if (m.done) { roles.email = ''; roles.picked = []; roles.more = ''; roles.confirm = false; } render(); break;
+      case 'users': accts.data = m; if (tab === 'auth') { render(); } break;
+      case 'userDone': userDone(m); break;
       case 'browsed': {
         const files = m.files || [{ value: m.value, image: m.image }];
         for (const f of files) { if (f.image) { pics[f.value] = f.image; } }
@@ -602,7 +603,17 @@
     return ws.find((w) => w.id === way);
   }
   /** A row's state, short: "In use", "Not added", "Needs Individual accounts". */
-  const wayState = (w) => (w.has ? (w.noSecret ? 'In use · no secret on this machine' : 'In use') : w.blocked ? w.blocked.split(/[,:.]/)[0] : 'Not added');
+  /** How many accounts izzy read, once it has. */
+  const acctCount = () => (Array.isArray(accts.data?.users) ? accts.data.users.length : null);
+  const wayState = (w) => {
+    if (w.has) {
+      if (w.noSecret) { return 'In use · no secret on this machine'; }
+      const n = w.id === 'individual' ? acctCount() : null;
+      return n === null ? 'In use' : `In use · ${plural(n, 'account', 'accounts')}`;
+    }
+    if (w.blocked && w.replaces?.length) { return `Switch from ${andList(w.replaces.map(titleOf))}`; }
+    return w.blocked ? w.blocked.split(/[,:.]/)[0] : 'Not added';
+  };
   const AUTH = { ClientSecret: { help: 'The client secret is kept in user secrets on this machine.' } };
 
   function authHtml() {
@@ -617,24 +628,25 @@
     const proxyD = (a.warningsDetail || []).find((d) => d.id === 'forwarded-headers');
     const proxy = !!proxyD;
     const rest = proxy ? a.warnings.filter((x) => x !== proxyD.message) : a.warnings;
-    const who = `People sign in with ${esc(andList(a.providers.map((p) => p.title)))}`;
+    const n = i ? acctCount() : null;
+    const heading = !a.providers.length ? 'Your app has no sign-in yet.'
+      : `${esc(andList(a.providers.map((p) => p.title)))}.${n === null ? '' : n ? ` ${plural(n, 'account', 'accounts')}.` : ' No accounts yet.'}`;
     const why = proxy ? ` <button class="link" id="proxyWhy" aria-expanded="${proxyWhy}" aria-controls="proxyMore">Why?</button>
       <div class="more" id="proxyMore" ${proxyWhy ? '' : 'hidden'}><p>Behind Fly, Cloudflare or a load balancer, your app sees the proxy’s http request instead of the browser’s https one, so sign-in’s redirect addresses are wrong. On this machine nothing is wrong.</p>
       <p>The fix has Program.cs read the real address from the proxy’s X-Forwarded headers. It trusts those headers from anyone, so the app must be reachable only through the proxy. ${docsBtn(proxyD)}</p></div>` : '';
-    const proxyLine = proxy ? ' Signing in will fail behind a proxy until Program.cs reads its headers.' : '';
-    const fix = proxy && proxyD.fix ? `<vscode-button data-fix="forwarded-headers">${esc(fixLabel(proxyD.fix.label))}</vscode-button>` : '';
-    const st = !a.providers.length
-      ? status('none', 'account', '<b>Nobody signs in to your app.</b> Pick a way to add: accounts kept in its database (with Google, Microsoft or GitHub logins on top), or one way instead of them.')
-      : missing.length
-        ? status('warn', 'warning', `<b>${who}, but this machine has no client secret for ${esc(andList(missing.map((x) => x.title)))}.</b> Secrets stay in user secrets on each machine. Signing in that way fails here until you add it.${proxyLine}${why}`, fix)
-        : proxy
-          ? status('warn', 'warning', `<b>${who}.</b>${proxyLine}${why}`, fix)
-          : status('ok', 'pass', `<b>${who}.</b>`);
+    const fix = proxy && proxyD.fix ? `<vscode-button secondary data-fix="forwarded-headers">${esc(fixLabel(proxyD.fix.label))}</vscode-button>` : '';
+    const banner = (msg, act = '') => `<div class="sbanner" role="note">${icon('warning', 'ic')}<span class="msg">${msg}</span>${act}</div>`;
+    const st = `<h1 class="shead">${heading}</h1>`
+      + (!a.providers.length ? '<p class="dim sline">Choose how people sign in: accounts kept in your app’s database, with Google, Microsoft or GitHub logins on top if you want them, or Microsoft Entra ID or OpenID Connect instead.</p>' : '')
+      + (missing.length ? banner(`<b>Signing in with ${esc(andList(missing.map((x) => x.title)))} fails on this machine because it has no client secret here.</b> Secrets are kept in user secrets on each machine. Paste the client secret on ${missing.length > 1 ? 'each one’s' : 'its'} page to fix it.`) : '')
+      + (proxy ? banner(`<b>Sign-in can fail behind a proxy.</b> Program.cs doesn’t read the forwarded headers.${why}`, fix) : '');
     const nav = GROUPS.map(([g, label]) => {
       const rows = ws.filter((x) => x.group === g);
       return rows.length ? `<div class="grp">${label}</div>${rows.map((x) => `<button class="item ${x.blocked ? 'blocked' : ''}" data-way="${esc(x.id)}" aria-selected="${x.id === way}"><span class="name">${esc(x.title)}</span><span class="rule">${x.has ? icon(x.noSecret ? 'warning' : 'pass', 'st') : ''}${esc(wayState(x))}</span></button>`).join('')}` : '';
     }).join('');
-    return st + warnList(rest, a) + `<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div>`;
+    // Narrow: the list is a menu above the way (the board's 600 frames).
+    const menu = `<div class="waymenu"><vscode-label for="wayMenu">Way to sign in</vscode-label><vscode-single-select id="wayMenu">${GROUPS.flatMap(([g]) => ws.filter((x) => x.group === g)).map((x) => `<vscode-option value="${esc(x.id)}" ${x.id === way ? 'selected' : ''}>${esc(x.title)} · ${esc(wayState(x))}</vscode-option>`).join('')}</vscode-single-select></div>`;
+    return `<div class="signin">${st}${warnList(rest, a)}${menu}<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div></div>`;
   }
 
   /** The way whose Remove card is open, the one a Switch is going to, izzy's refusal, and what izzy said after a removal. */
@@ -674,15 +686,14 @@
   }
 
   function wayHtml(w) {
-    const chip = w.has ? '<span class="chip">In use</span>' : w.blocked ? '<span class="chip">Can’t add now</span>' : '<span class="chip">Not added</span>';
-    const title = `<h2 class="title">${esc(w.title)} ${chip}</h2>`;
+    const title = `<h2 class="title">${esc(w.title)}</h2>`;
     const refused = wayRefused?.way === w.id ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>izzy didn’t remove ${esc(w.group === 'login' ? `${w.title} sign-in` : w.title)}</span></div><p>${esc(wayRefused.message)}</p>${w.onTop?.length ? onTopHtml(w.onTop) : ''}</div>` : '';
     const step2 = switching === w.id && !w.blocked && !w.has ? status('warn', 'arrow-swap', `<b>Step 2 of 2: add ${esc(w.title)}.</b> Nobody can sign in until you do.`) : '';
-    const head = (w.has ? `<div class="titlerow">${title}<span class="tacts">${btn('wayRemove', 'Remove…', true, 'icon="trash"')}</span></div>` : title)
+    const head = (w.has ? `<div class="titlerow">${title}<span class="tacts"><button class="link" id="wayRemove">Remove…</button></span></div>` : title)
       + `<p class="sub">${esc(summaryOf(w))}</p>` + step2 + refused + (removing === w.id && w.has ? removeCard(w) : '');
     const fields = () => Object.entries(w.props).map(([n, s]) => field('auth', n, s, { ...AUTH[n], ...(s.writeOnly || s['x-secret'] ? { has: w.has && !w.noSecret, placeholder: w.has ? undefined : '' } : {}) })).join('');
     const register = () => (w.registerAt ? `<p>Make one at ${w.registerAt.url ? `<button class="link" data-link="${esc(w.registerAt.url)}">${esc(w.registerAt.url.replace(/^https:\/\//, ''))}</button>` : ''} ${esc(w.registerAt.text)}.</p>` : '')
-      + (w.redirectUris.length ? `<p class="dim" style="margin:8px 0 4px">${w.redirectUris.length > 1 ? 'Redirect URIs' : 'Redirect URI'}:</p>${w.redirectUris.map((u) => `<div class="cmdline uri"><code class="cmd">${esc(u)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(u)}" label="Copy the address" title="Copy the address"></vscode-icon></div>`).join('')}` : '');
+      + (w.redirectUris.length ? `<p class="dim" style="margin-top:8px;margin-bottom:4px">${w.redirectUris.length > 1 ? 'Redirect URIs' : 'Redirect URI'}:</p>${w.redirectUris.map((u) => `<div class="cmdline uri"><code class="cmd">${esc(u)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(u)}" label="Copy the address" title="Copy the address"></vscode-icon></div>`).join('')}` : '');
 
     if (w.blocked) {
       const needs = w.group === 'login';
@@ -694,11 +705,11 @@
         + `<h3>What it will ask for</h3>${register()}${asks.length ? `<p>Then you fill in ${esc(andList(asks))}.</p>` : ''}`;
     }
     if (w.id === 'individual') {
-      const locked = w.locked.map((l) => `<div class="f locked"><vscode-checkbox label="${esc(l.title)}" ${l.on ? 'checked' : ''} disabled></vscode-checkbox><p class="help">${l.why === 'always' ? 'This is always on.' : 'You chose this when you added the accounts.'}</p></div>`).join('');
+      const locked = w.locked.map((l) => `<div class="kv"><span>${esc(l.title)}</span><span class="dim">${l.on ? 'On' : 'Off'}${l.why === 'always' ? ' · can’t be turned off' : ' · chosen when the accounts were added'}</span></div>`).join('');
       const confirm = shownValue('auth', 'ConfirmEmail', w.props.ConfirmEmail || {}) === 'true' || (!w.props.ConfirmEmail && view.auth.individual?.confirmEmail);
       const noMail = confirm && view.email && !view.email.provider
         ? `<p class="note">${icon('info')}<span>Confirm-your-address emails need email set up. Until then they’re written to the log in Development. <button class="link" data-totab="email">Set Up Email</button></span></p>` : '';
-      return head + `<h3 class="first">${w.has ? 'Options' : 'Set Up Accounts'}</h3>${locked}${fields()}${noMail}${authBar()}${w.has ? rolesHtml() : ''}`;
+      return head + `<h3 class="sec first">${w.has ? 'How people sign up' : 'Set Up Accounts'}</h3>${locked ? `<div class="kvs">${locked}</div>` : ''}${fields()}${noMail}${authBar()}${w.has ? `<section id="accts" aria-label="Accounts">${accountsHtml()}</section>` : ''}`;
     }
     const secretNote = w.noSecret ? status('warn', 'warning', '<b>This machine has no client secret for it.</b> Paste the secret below. It stays in user secrets on this machine.') : '';
     if (w.has) {
@@ -706,8 +717,7 @@
     }
     return head + `<ol class="steps">
       <li><h3 class="first">Register your app</h3>${register()}</li>
-      <li><h3 class="first">Paste what it gives you</h3>${fields()}</li>
-      <li><h3 class="first">Review the changes</h3>${authBar() || '<p class="dim">izzy shows the files it changes before anything is written.</p>'}</li></ol>`;
+      <li><h3 class="first">Paste what it gives you</h3>${fields()}</li></ol>${authBar()}`;
   }
 
   function authBar() {
@@ -721,40 +731,159 @@
     return barHtml('auth', what, !missing.length);
   }
 
-  /** Give a User Roles, under the accounts' options: izzy checks, the IDE asks once, the answer shows here. */
-  function rolesHtml() {
-    const known = view.signIn?.roles || [];
-    const r = roles.result;
-    const res = r ? (r.error ? `<div class="card err" role="alert"><div class="head">${icon('error')}Nothing changed</div>${esc(r.error)}</div>`
-      : r.done ? `<div class="card ok" role="status"><div class="head">${icon('pass')}Done</div>${esc(r.done)}</div>` : '') : '';
-    return `<h3>Give a user roles</h3>
-      <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="grEmail" placeholder="jamie@example.com" value="${esc(roles.email)}"></vscode-textfield><p class="help">Use an account that has already signed up.</p></div>
-      <div class="f"><vscode-label>Roles</vscode-label>${known.length ? `<div class="checks">${known.map((x) => `<vscode-checkbox data-grole="${esc(x)}" label="${esc(x)}" ${roles.picked.includes(x) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div>` : ''}
-        <vscode-textfield id="grMore" placeholder="${known.length ? 'Another role' : 'Roles, separated by commas'}" value="${esc(roles.more)}"></vscode-textfield></div>
-      <div class="f"><vscode-checkbox id="grConfirm" label="Mark their email as confirmed" ${roles.confirm ? 'checked' : ''}></vscode-checkbox></div>
-      <div class="buttons">${btn('grGive', roles.busy ? 'Giving…' : 'Give Roles…', false, roles.busy ? 'disabled' : '')}<span class="dim">This changes your app’s database at once, with no Undo.</span></div>
-      <p class="bad" id="grBad" hidden></p>${res}`;
+  /**
+   * Accounts, under Individual accounts (the board's U1 to U6): izzy's `user --json` (read when the tab shows, again after a
+   * change), a filter, the first 50, Change Roles and Confirm Email in place, Add a Person…. Each is a database change:
+   * said in words before the button, with no Undo.
+   */
+  function accountsHtml() {
+    const u = accts.data;
+    const list = Array.isArray(u?.users) ? u.users : [];
+    const head = `<h3 class="sec rule">Accounts${u && !u.error ? `<span class="count">${list.length.toLocaleString()}</span>` : ''}</h3>`;
+    if (!u) { return head + `<p class="dim">${icon('loading', 'spin')} Reading the accounts…</p>`; }
+    if (u.error) {
+      return head + `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>izzy can’t read the accounts</span></div><p>“${esc(u.error)}”</p>
+        <div class="buttons"><vscode-button secondary data-totab="database">Open the Database Tab</vscode-button><vscode-button secondary data-copytext="dotnet ef database update" icon="copy">Copy dotnet ef database update</vscode-button></div></div>`;
+    }
+    const res = accts.result;
+    const result = !res ? '' : res.error
+      ? `<div class="card err" role="alert"><div class="head">${icon('error')}<span>Nothing changed</span></div><p>${esc(res.error)}</p></div>`
+      : `<div class="done" role="status">${icon('pass')}<span class="t">${esc(res.text)}${res.link ? ` Send ${esc(res.who)} this link to choose a password:` : res.byEmail ? ` ${esc(res.who)} signs in with an email link from your app’s login page.` : ''}</span><vscode-icon name="close" action-icon id="acctDone" label="Dismiss" title="Dismiss"></vscode-icon></div>${res.link ? linkHtml(res) : ''}`;
+    const addBtn = btn('acctAdd', 'Add a Person…', true, 'icon="add"');
+    if (accts.add) { return head + result + addPersonHtml(u); }
+    if (!list.length) {
+      const reg = view.auth?.individual?.registration;
+      return head + result + `<p>Nobody has an account yet. Add the first one below${reg ? ', or let people register on your app’s Register page' : ''}.</p><div class="buttons">${addBtn}</div>`;
+    }
+    const f = accts.filter.trim().toLowerCase();
+    const found = f ? list.filter((x) => x.email.toLowerCase().includes(f) || (x.roles || []).some((r) => r.toLowerCase().includes(f))) : list;
+    const shown = found.slice(0, 50);
+    const ctx = view.database?.context?.name;
+    const foot = `These accounts are in ${esc(view.name || 'your app')}’s database${ctx ? ` (${esc(ctx)})` : ''}.`
+      + (found.length > shown.length ? ` The list shows 50 of ${found.length.toLocaleString()} accounts. Filter to find the others.` : f ? ` ${plural(found.length, 'match', 'matches')}.` : '');
+    return head + result
+      + `<div class="accttop"><vscode-textfield id="acctFilter" placeholder="Filter ${plural(list.length, 'account', 'accounts')} by email or role" value="${esc(accts.filter)}"></vscode-textfield>${addBtn}</div>
+      <table class="accts"><thead><tr><th>Account</th><th>Roles</th><th></th></tr></thead><tbody>${shown.map((x) => acctRow(x, u)).join('')}</tbody></table>
+      <p class="note">${foot}</p>`;
   }
 
-  function wireRoles() {
-    if (!$('grEmail')) { return; }
-    const read = () => {
-      roles.email = $('grEmail').value.trim();
-      roles.picked = [...document.querySelectorAll('[data-grole]')].filter((c) => c.checked).map((c) => c.dataset.grole);
-      roles.more = $('grMore').value;
-      roles.confirm = $('grConfirm').checked;
-    };
-    for (const el of [$('grEmail'), $('grMore')]) { el.addEventListener('input', () => setTimeout(read)); }
-    for (const el of [...document.querySelectorAll('[data-grole]'), $('grConfirm')]) { el.addEventListener('change', read); }
-    $('grGive').addEventListener('click', () => {
-      read();
-      const all = [...new Set([...roles.picked, ...split(roles.more)])];
-      const why = !roles.email ? 'Type the account’s email.' : !all.length && !roles.confirm ? 'Pick a role, or mark the email as confirmed.' : '';
-      $('grBad').hidden = !why; $('grBad').textContent = why;
-      if (why) { return; }
-      roles.busy = true; roles.result = null; render();
-      host.postMessage({ type: 'giveRoles', email: roles.email, roles: all, confirmEmail: roles.confirm });
+  /** "alex@northstar.example" → "Alex", for buttons that name the result; else the whole address. */
+  const nameOf = (email) => { const n = String(email).split('@')[0]; return /^[a-z]+$/i.test(n) ? n[0].toUpperCase() + n.slice(1) : email; };
+  const roleChips = (rs) => (rs.length ? rs.map((r) => `<span class="chip">${esc(r)}</span>`).join(' ') : '<span class="dim">None</span>');
+
+  function acctRow(x, u) {
+    if (accts.open === x.email) { return `<tr class="open"><td colspan="3"><b>${esc(x.email)}</b>${changeHtml(x, u)}</td></tr>`; }
+    const unconfirmed = x.confirmed ? '' : '<span class="pro acct">Not confirmed</span>';
+    const acts = [`<button class="link" data-acctroles="${esc(x.email)}">Change Roles</button>`, x.confirmed ? '' : `<button class="link" data-acctconfirm="${esc(x.email)}">Confirm Email</button>`].filter(Boolean).join(' · ');
+    return `<tr><td>${esc(x.email)}${unconfirmed}</td><td>${roleChips(x.roles || [])}</td><td class="acts">${acts}</td></tr>`;
+  }
+
+  /** The roles izzy offers, and any the account has that it doesn't. */
+  const roleNames = (u, x) => [...new Set([...(u.roles || []).map((r) => r.name), ...((x && x.roles) || [])])];
+
+  function changeHtml(x, u) {
+    const had = x.roles || [];
+    const give = accts.picks.filter((r) => !had.includes(r));
+    const confirm = !x.confirmed && accts.confirm;
+    const who = nameOf(x.email);
+    const boxes = roleNames(u, x).map((r) => had.includes(r)
+      ? `<vscode-checkbox label="${esc(r)}" checked disabled title="izzy can’t take a role away yet, so ${esc(who)}’s current roles stay checked."></vscode-checkbox>`
+      : `<vscode-checkbox data-acctrole="${esc(r)}" label="${esc(r)}" ${accts.picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
+    const label = give.length && confirm ? `Give ${who} ${andList(give)} and Confirm the Email`
+      : give.length ? `Give ${who} ${andList(give)}` : confirm ? `Confirm ${who}’s Email` : 'Give Roles';
+    return `<div class="rolechecks">${boxes}</div>
+      ${x.confirmed ? '' : `<vscode-checkbox id="acctConf" label="Confirm their email, so they can sign in" ${accts.confirm ? 'checked' : ''}></vscode-checkbox>`}
+      <div class="rowbar"><span class="note">Changes go straight to the database, and there’s no Undo.${had.length ? ' izzy can’t take a role away yet.' : ''}</span>${btn('acctSet', accts.busy ? 'Changing…' : esc(label), false, accts.busy || (!give.length && !confirm) ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
+  }
+
+  function addPersonHtml(u) {
+    const a = accts.add;
+    const picks = a.picks || [];
+    const who = /@/.test(a.email) ? nameOf(a.email.trim()) : '';
+    const label = !who ? 'Add the Person' : picks.length ? `Add ${who} as ${andList(picks)}` : `Add ${who}`;
+    return `<div class="card addp"><div class="head"><span>Add a Person</span></div>
+      <p class="dim">izzy makes an account in your app’s database, with its email confirmed. Use this when nobody can sign in yet.</p>
+      <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="addEmail" placeholder="morgan@example.com" value="${esc(a.email)}"></vscode-textfield><p class="help">Their email is their user name, and izzy marks it confirmed.</p></div>
+      ${roleNames(u).length ? `<div class="f"><vscode-label>Roles</vscode-label><div class="rolechecks">${roleNames(u).map((r) => `<vscode-checkbox data-addrole="${esc(r)}" label="${esc(r)}" ${picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>` : ''}
+      <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : esc(label), false, accts.busy || !who ? 'disabled' : '')}${btn('addCancel', 'Cancel', true)}<span class="note">Changes go straight to the database, and there’s no Undo.</span></div></div>`;
+  }
+
+  /** izzy's link to choose a password, after Add a Person. */
+  const linkHtml = (r) => `<div class="cmdline uri"><code class="cmd">${esc(r.link)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(r.link)}" label="Copy the link" title="Copy the link"></vscode-icon></div>
+    <div class="buttons"><vscode-button secondary data-pwlink="preview">Open in the Preview</vscode-button><vscode-button secondary data-pwlink="browser" icon="link-external">Open in Browser</vscode-button></div>
+    <p class="note">The link works once, within a day, and only while your app runs in Development.</p>`;
+
+  /** `alone`: drawn again by itself, so the page-wide links inside it (copy, another tab) are wired here too. */
+  function wireAccounts(alone) {
+    const box = $('accts');
+    if (!box) { return; }
+    // Elements' checkbox change doesn't bubble: heard on the way down.
+    box.addEventListener('change', (e) => {
+      const r = e.target.closest?.('[data-acctrole]'), a = e.target.closest?.('[data-addrole]');
+      if (r) { accts.picks = r.checked ? [...new Set([...accts.picks, r.dataset.acctrole])] : accts.picks.filter((x) => x !== r.dataset.acctrole); }
+      else if (a) { accts.add.picks = a.checked ? [...new Set([...(accts.add.picks || []), a.dataset.addrole])] : accts.add.picks.filter((x) => x !== a.dataset.addrole); }
+      else if (e.target.id === 'acctConf') { accts.confirm = e.target.checked; }
+      else { return; }
+      redrawAccounts();
+    }, true);
+    $('acctFilter')?.addEventListener('input', (e) => { setTimeout(() => { accts.filter = String(e.composedPath()[0].value ?? ''); redrawAccounts('acctFilter'); }); });
+    $('addEmail')?.addEventListener('input', (e) => { setTimeout(() => { accts.add.email = String(e.composedPath()[0].value ?? ''); redrawAccounts('addEmail'); }); });
+    for (const b of box.querySelectorAll('[data-acctroles]')) { b.addEventListener('click', () => openAcct(b.dataset.acctroles, false)); }
+    for (const b of box.querySelectorAll('[data-acctconfirm]')) { b.addEventListener('click', () => openAcct(b.dataset.acctconfirm, true)); }
+    $('acctCancel')?.addEventListener('click', () => { accts.open = null; redrawAccounts(); });
+    $('acctDone')?.addEventListener('click', () => { accts.result = null; redrawAccounts(); });
+    $('acctAdd')?.addEventListener('click', () => { accts.add = { email: '', picks: [] }; accts.open = null; accts.result = null; redrawAccounts('addEmail'); });
+    $('addCancel')?.addEventListener('click', () => { accts.add = null; redrawAccounts(); });
+    $('acctSet')?.addEventListener('click', () => {
+      const x = (accts.data.users || []).find((y) => y.email === accts.open);
+      if (!x) { return; }
+      accts.busy = true; redrawAccounts();
+      host.postMessage({ type: 'user', op: 'set', email: x.email, roles: accts.picks.filter((r) => !(x.roles || []).includes(r)), confirmEmail: !x.confirmed && accts.confirm });
     });
+    $('addGo')?.addEventListener('click', () => {
+      accts.busy = true; redrawAccounts();
+      host.postMessage({ type: 'user', op: 'add', email: accts.add.email.trim(), roles: accts.add.picks || [], confirmEmail: false });
+    });
+    for (const b of box.querySelectorAll('[data-pwlink]')) { b.addEventListener('click', () => host.postMessage({ type: 'passwordLink', url: accts.result?.link, where: b.dataset.pwlink })); }
+    if (!alone) { return; }
+    for (const b of box.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
+    for (const b of box.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
+  }
+
+  function openAcct(email, confirm) { accts.open = email; accts.picks = []; accts.confirm = confirm; accts.add = null; accts.result = null; redrawAccounts(); }
+
+  /** Only the Accounts section is drawn again (typing in its filter keeps the focus). */
+  function redrawAccounts(focus) {
+    const box = $('accts');
+    if (!box) { return; }
+    box.innerHTML = accountsHtml();
+    wireAccounts(true);
+    if (focus) { const el = $(focus); if (el) { el.focus(); const i = el.shadowRoot?.querySelector('input'); if (i) { i.selectionStart = i.selectionEnd = i.value.length; } } }
+  }
+
+  /** izzy's answer to a change: the sentence, then the accounts read again. */
+  function userDone(m) {
+    accts.busy = false;
+    if (m.error) { accts.result = { error: m.error }; redrawAccounts(); return; }
+    const r = m.result || {};
+    const email = r.user?.email || m.email;
+    const who = nameOf(email);
+    const given = r.rolesGiven || [];
+    const confirmed = r.emailConfirmed && !r.emailConfirmedBefore;
+    if (m.op === 'add') {
+      accts.result = { text: `Added ${email}${given.length ? ` as ${andList(given)}` : ''}.`, who, link: r.passwordLink || '', byEmail: !!r.logsInByEmail };
+      accts.add = null;
+    } else {
+      const x = (accts.data?.users || []).find((y) => y.email === email);
+      const now = [...new Set([...((x && x.roles) || []), ...given])];
+      accts.result = { text: [given.length ? `${who} now has ${andList(now)}. ${who} gets the new ${given.length === 1 ? 'role' : 'roles'} at the next sign-in.` : '',
+        confirmed ? `${email} is confirmed and can sign in.` : '',
+        !given.length && !confirmed ? `${email} already had that, so nothing changed.` : ''].filter(Boolean).join(' ') };
+      accts.open = null;
+    }
+    accts.picks = []; accts.confirm = false;
+    host.postMessage({ type: 'users' });
+    redrawAccounts();
   }
 
   // ------------------------------------------------------------ Policies
@@ -1238,6 +1367,7 @@
     }
     for (const b of document.querySelectorAll('[data-showall]')) { b.addEventListener('click', () => { showAll.add(b.dataset.showall); render(); }); }
     for (const b of document.querySelectorAll('[data-way]')) { b.addEventListener('click', () => { if (b.dataset.way !== way) { removing = null; wayRefused = null; } way = b.dataset.way; keep(); render(); document.querySelector(`[data-way="${way}"]`)?.focus(); }); }
+    $('wayMenu')?.addEventListener('change', (e) => { const v = e.target.value; if (v && v !== way) { removing = null; wayRefused = null; way = v; keep(); render(); } });
     $('wayRemove')?.addEventListener('click', () => { removing = way; wayRefused = null; render(); });
     $('wayRemoveCancel')?.addEventListener('click', () => { removing = null; render(); });
     $('wayRemoveReview')?.addEventListener('click', () => { const w = way; removing = null; host.postMessage({ type: 'removeWay', way: w }); });
@@ -1245,7 +1375,8 @@
     $('switchCancel')?.addEventListener('click', () => { switching = null; render(); });
     $('switchStep1')?.addEventListener('click', () => { const w = signInWay(); if (w?.replaces?.length) { host.postMessage({ type: 'removeWay', way: w.replaces[0], then: w.id }); } });
     for (const b of document.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
-    wireRoles();
+    if (tab === 'auth' && view.auth?.individual && !accts.data && !accts.asked) { accts.asked = true; host.postMessage({ type: 'users' }); }
+    wireAccounts();
     $('proxyWhy')?.addEventListener('click', () => { proxyWhy = !proxyWhy; $('proxyMore').hidden = !proxyWhy; $('proxyWhy').setAttribute('aria-expanded', String(proxyWhy)); });
     for (const b of document.querySelectorAll('[data-fix]')) { b.addEventListener('click', () => host.postMessage({ type: 'fix', tab, id: b.dataset.fix })); }
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }

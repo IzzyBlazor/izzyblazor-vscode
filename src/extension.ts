@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, PolicyUse, appRoles, policyRule, providerName } from './configure';
+import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, PolicyUse, appRoles, policyRule, providerName, UserChange, UserList } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
@@ -1205,7 +1205,20 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     },
     undo: () => undoLastChange(false),
     build: (p) => buildApp(p.root),
-    giveRoles: (p, v) => giveRoles({ project: p, ...v, page: true }),
+    users: async (p) => {
+      // Never kept: the accounts are in the database, which changes outside the app's files.
+      try { return await izzy.json<UserList>(['user', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }); } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
+    },
+    user: async (p, op, v) => {
+      const args = ['user', op, v.email, ...(op === 'set' && v.confirmEmail ? ['--confirm-email'] : []), ...v.roles.flatMap((r) => ['--role', r]), '--json', '--project', p.csproj.fsPath];
+      try { return { result: await izzy.json<UserChange>(args, { cwd: p.root.fsPath }) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
+    },
+    passwordLink: async (p, url, where) => {
+      if (where === 'browser') { await vscode.env.openExternal(vscode.Uri.parse(url)); return; }
+      // The link is the app's own address; the Preview shows the same page through its relay.
+      const u = new URL(url);
+      await previewRef?.showPage({ template: u.pathname + u.search, uri: p.csproj, line: 0 });
+    },
     policyDesc,
     policy: async (p, args, label, page, refused) => {
       const result = await dryRunAndReview(args, p, label, {
@@ -1321,15 +1334,13 @@ async function pageAccessCommand(arg: PageAccessArg) {
 }
 
 /** Give a User Roles…'s answers, which skip its questions (the tests). */
-interface GiveRoles { id?: 'auth'; project?: ProjectInfo; email?: string; roles?: string[]; confirmEmail?: boolean;
-  /** From the Configure page: the outcome is returned for the page to show, not shown as a notification. */
-  page?: boolean }
+interface GiveRoles { id?: 'auth'; project?: ProjectInfo; email?: string; roles?: string[]; confirmEmail?: boolean }
 
 /**
  * `user set`: confirms an account's email or gives it roles, in the app's database. izzy checks it first
  * (`--dry-run --json`); it isn't a file change, so there's no review or Undo: a modal says what will change.
  */
-async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: string } | undefined> {
+async function giveRoles(arg?: GiveRoles): Promise<void> {
   const project = arg?.project ?? await pickProject({ requireIzzy: true });
   if (!project) { return; }
   let state: AuthState;
@@ -1359,9 +1370,7 @@ async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: stri
     plan = await busy(izzy.json<UserSet>([...args, '--dry-run', '--json'], { cwd: project.root.fsPath }));
   } catch (e) {
     // No such account, a role no policy asks for: izzy's sentence says what to do.
-    const error = e instanceof Error ? e.message : String(e);
-    if (arg?.page) { return { error }; }
-    void vscode.window.showWarningMessage(error);
+    void vscode.window.showWarningMessage(e instanceof Error ? e.message : String(e));
     return;
   }
   const what = [
@@ -1369,9 +1378,7 @@ async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: stri
     confirm && !plan.emailConfirmedBefore ? 'confirm their email' : '',
   ].filter(Boolean);
   if (!what.length) {
-    const done = `${plan.user.email} already has that, so nothing changes.`;
-    if (arg?.page) { return { done }; }
-    void vscode.window.showInformationMessage(done);
+    void vscode.window.showInformationMessage(`${plan.user.email} already has that, so nothing changes.`);
     return;
   }
   const sentence = what.join(' and ');
@@ -1381,13 +1388,10 @@ async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: stri
   try {
     await izzy.run(args, { cwd: project.root.fsPath });
     const done = `${plan.user.email} ${[plan.rolesGiven.length ? `now has ${plan.rolesGiven.join(', ')}` : '', confirm && !plan.emailConfirmedBefore ? 'is confirmed' : ''].filter(Boolean).join(' and ')}.`;
-    if (arg?.page) { return { done }; }
     void vscode.window.showInformationMessage(`Done: ${done}`);
   } catch (e) {
-    if (arg?.page) { return { error: e instanceof Error ? e.message : String(e) }; }
     await handleCliError(account, e);
   }
-  return undefined;
 }
 
 /** `izzy email check` / `database check`: whether the server answers (and the migrations), nothing changed. */

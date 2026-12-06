@@ -92,6 +92,24 @@ interface ProviderSchema { title?: string; type: 'object'; 'x-provider': string;
   'x-redirect-uris'?: string[]; 'x-register-at'?: string }
 
 /** `izzy auth --json`. No providers: the app has no sign-in. Its `settings` are `auth add`'s, one object per way. */
+/** `izzy user --json`: the app's accounts (Individual accounts) and the roles they can be given. */
+export interface UserList {
+  users: { id: string; email: string; confirmed: boolean; roles: string[] }[];
+  roles: { name: string; source?: string; path?: string }[];
+}
+
+/** `izzy user set|add … --json`: what changed. `add` makes the account confirmed and, in Development, gives a link to choose its password. */
+export interface UserChange {
+  user: { id: string; email: string };
+  emailConfirmedBefore: boolean;
+  emailConfirmed: boolean;
+  rolesGiven: string[];
+  rolesHad: string[];
+  created?: boolean;
+  logsInByEmail?: boolean;
+  passwordLink?: string | null;
+}
+
 export interface AuthState {
   provider?: undefined;
   providers: AuthProvider[];

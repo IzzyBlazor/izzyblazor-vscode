@@ -44,7 +44,7 @@ The **Project** view has **Settings**, **Appearance**, **Tools** and **Add**, pl
 - **Settings** opens one page with a tab for each area:
   - **App:** the app's name, description, language, site icons, header icon, link preview and publishing details.
   - **Database:** SQLite, SQL Server or PostgreSQL. **Check the Connection** says which migrations the database lacks, and **Tables** makes C# models from the tables you pick (Pro).
-  - **Sign-in:** accounts, Google, Microsoft, GitHub, Entra ID or OpenID Connect, each set up in a few steps and removed or switched in a reviewed change, and **Give a User Roles**.
+  - **Sign-in:** accounts, Google, Microsoft, GitHub, Entra ID or OpenID Connect, each set up in a few steps and removed or switched in a reviewed change, and the app's accounts: their roles, confirming an email, and **Add a Person…**.
   - **Policies:** who may open which pages, every place each is used, and changing who gets in, renaming or removing one; **New Policy**.
   - **Email:** Mailpit, Resend, SendGrid or another server. **Check the Connection** signs in to it without sending anything.
 

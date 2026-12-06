@@ -378,12 +378,43 @@ suite('Configure', () => {
     await done;
     assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
 
-    // Give a User Roles: izzy's refusal comes back to the page, not as a notification.
-    posted.length = 0;
-    await fromPage({ type: 'giveRoles', email: 'nobody@example.com', roles: ['Viewer'], confirmEmail: false });
-    const res = posted.find((m) => (m as { type: string }).type === 'rolesResult') as { error?: string } | undefined;
-    assert.match(res?.error ?? '', /^No account has the email nobody@example\.com/);
-    assert.ok(!shown.some((s) => /nobody@example\.com/.test(s.message)), `Nothing shown outside the page: ${shownText()}`);
+    closeConfigure();
+  });
+
+  test('Accounts on the Sign-in tab: izzy’s list, roles given and an email confirmed in place, a person added, refusals in the page', async () => {
+    await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
+    await until(() => lastState()?.view.signIn);
+    type Users = { users?: { email: string; confirmed: boolean; roles: string[] }[]; roles?: { name: string }[]; error?: string };
+    const read = async () => {
+      posted.length = 0;
+      await fromPage({ type: 'users' });
+      return posted.find((m) => (m as { type: string }).type === 'users') as Users;
+    };
+    const u = await read();
+    assert.deepStrictEqual(u.users?.map((x) => [x.email, x.confirmed, x.roles]), [
+      ['alex@northstar.example', true, ['Manager']], ['jamie@northstar.example', true, ['Admin']], ['taylor@northstar.example', false, ['Viewer']],
+    ]);
+    assert.deepStrictEqual(u.roles?.map((r) => r.name), ['Admin', 'Manager', 'Viewer']);
+    type Done = { op: string; result?: { rolesGiven: string[]; emailConfirmed: boolean; created?: boolean }; error?: string };
+    const change = async (op: 'set' | 'add', email: string, roles: string[], confirmEmail = false) => {
+      posted.length = 0;
+      await fromPage({ type: 'user', op, email, roles, confirmEmail });
+      return posted.find((m) => (m as { type: string }).type === 'userDone') as Done;
+    };
+    // Viewer given to Alex, Taylor confirmed: run at once (the page asked), Alex keeps Manager.
+    assert.deepStrictEqual((await change('set', 'alex@northstar.example', ['Viewer'])).result?.rolesGiven, ['Viewer']);
+    assert.strictEqual((await change('set', 'taylor@northstar.example', [], true)).result?.emailConfirmed, true);
+    const after = await read();
+    assert.deepStrictEqual(after.users?.find((x) => x.email === 'alex@northstar.example')?.roles.sort(), ['Manager', 'Viewer']);
+    assert.strictEqual(after.users?.find((x) => x.email === 'taylor@northstar.example')?.confirmed, true);
+    // A person added, with a role; then izzy's refusals: no such account, one that's there.
+    const added = await change('add', 'morgan@example.com', ['Admin']);
+    // izzy 0.1.0-alpha.35 can't fill the CRM kit's own Created column (hand-off 61): its sentence comes back to the page.
+    assert.ok((added.result?.created && added.result.rolesGiven.includes('Admin')) || /couldn.t make the account/.test(added.error ?? ''), JSON.stringify(added));
+    assert.match((await change('set', 'nobody@example.com', ['Viewer'])).error ?? '', /nobody@example\.com/);
+    assert.match((await change('add', 'alex@northstar.example', [])).error ?? '', /has an account already/);
+    assert.ok(izzyRuns.every((a) => !(a[0] === 'user' && a.includes('--dry-run'))), 'The page asks first, so izzy runs once.');
+    assert.ok(!shown.some((s) => /example/.test(s.message)), `Nothing shown outside the page: ${shownText()}`);
     closeConfigure();
   });
 
