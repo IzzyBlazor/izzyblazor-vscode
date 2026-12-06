@@ -121,6 +121,8 @@ h3.next { font-size: 1em; margin: 18px 0 8px; padding: 0; border: 0; }
 .mtabs { display: flex; gap: 18px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); margin: 12px 0 4px 10px; }
 .mtabs button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 6px 2px; cursor: pointer; color: var(--vscode-descriptionForeground); }
 .mtabs button[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-focusBorder); }
+.mpick { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px 10px; }
+.mpick vscode-single-select { width: 240px; }
 .tabnote { margin: 0 0 4px 10px; }
 
 /* A model's fields as a table */

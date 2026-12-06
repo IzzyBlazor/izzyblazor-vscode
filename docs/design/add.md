@@ -238,3 +238,5 @@ Links in blocks point at pages the app may not have (privacy, contact, get-start
 - **The picture (Dec 5, the board redrawn):** one 640 × 320 frame (2:1) for every component on a 688 column, the picture at the frame's width, centred; today's pictures (720 wide, 71 to 817 high) are cut when taller, until izzy makes them for the frame at 1280 × 640 (hand-off 57).
 
 **D1 redrawn (Dec 6):** the model list is names only, with a label just where a model can't be used the normal way (Pages only with Pro, or izzy's reason with Open). Built in alpha.181: the fields and links move to the row's tooltip, and the picked model's own note from izzy to the line under the list.
+
+**D9, many models (Dec 6, Israel):** the model tabs overflowed with eleven ticked. Up to four stay tabs; more are a dropdown, "Settings for [Workspace ▾]", with "N of M" and ‹ › to step, in the list's order. Built in alpha.182.

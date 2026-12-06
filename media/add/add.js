@@ -453,7 +453,7 @@
     if (!models().length) { return noModelsHtml(); }
     if (!signedIn()) { return `<div class="dimmed">${modelsHtml()}</div>`; }
     const m = modelOf();
-    let h = sec(1, 'Model', several() ? 'Tick the models; each one’s fields, address and words are set on its tab.' : 'Pick the records the pages are for and the fields they show.') + modelsHtml();
+    let h = sec(1, 'Model', several() ? 'Tick the models; each one’s fields, address and words are set below the list.' : 'Pick the records the pages are for and the fields they show.') + modelsHtml();
     if (!m && !several()) { return h; }
     h += several() ? tabsHtml() : '';
     const tm = tabModel();
@@ -501,12 +501,23 @@
       ${under('Model', pickedNote() || 'Every model class in the app. A label shows only where one is different: Pages only, or why it can’t be used.')}</div>`;
   }
 
+  /** The ticked models in the list's order, not the order they were ticked. */
+  const tabOrder = () => { const ms = picked(); return models().map((m) => m.name).filter((n) => ms.includes(n)); };
+
+  /** Which ticked model section 1 shows: tabs for up to four, else a dropdown with ‹ › (Israel, Dec 6: eleven tabs ran off the page). */
   function tabsHtml() {
-    const ms = picked();
+    const ms = tabOrder();
     if (!ms.length) { return ''; }
     const tm = tabModel();
-    return `<div class="mtabs" role="tablist">${ms.map((m) => `<button role="tab" aria-selected="${m === tm}" data-tab="${esc(m)}">${esc(m)}${modelChanged(m) ? ' <span class="dim">· changed</span>' : ''}</button>`).join('')}</div>
-      <p class="help tabnote">Settings in this section are for ${esc(tm)}; sections 2 and 3 apply to all ${plural(ms.length, 'model', 'models')}.</p>`;
+    const all = `sections 2 and 3 apply to all ${plural(ms.length, 'model', 'models')}.`;
+    if (ms.length <= 4) {
+      return `<div class="mtabs" role="tablist">${ms.map((m) => `<button role="tab" aria-selected="${m === tm}" data-tab="${esc(m)}">${esc(m)}${modelChanged(m) ? ' <span class="dim">· changed</span>' : ''}</button>`).join('')}</div>
+      <p class="help tabnote">Settings in this section are for ${esc(tm)}; ${all}</p>`;
+    }
+    const i = Math.max(0, ms.indexOf(tm));
+    return `<div class="mpick"><span class="lab">Settings for</span><vscode-single-select id="tabSel" aria-label="Settings for">${ms.map((m) => `<vscode-option value="${esc(m)}" ${m === tm ? 'selected' : ''}>${esc(m)}${modelChanged(m) ? ' · changed' : ''}</vscode-option>`).join('')}</vscode-single-select>
+      <span class="dim">${i + 1} of ${ms.length}</span><vscode-icon name="chevron-left" action-icon id="tabPrev" label="Previous model" title="Previous model"></vscode-icon><vscode-icon name="chevron-right" action-icon id="tabNext" label="Next model" title="Next model"></vscode-icon></div>
+      <p class="help tabnote">${cap(all)}</p>`;
   }
 
   /** A model's fields: the columns, ticked when the pages show them, in their order; Pro picks and orders them. */
@@ -690,6 +701,10 @@
       again('#several');
     });
     for (const b of document.querySelectorAll('[data-tab]')) { b.addEventListener('click', () => { C().Tab = b.dataset.tab; again(`[data-tab="${CSS.escape(b.dataset.tab)}"]`); }); }
+    $('tabSel')?.addEventListener('change', (e) => { C().Tab = e.target.value; again('#tabSel'); });
+    const step = (d, id) => { const ms = tabOrder(), k = ms.indexOf(tabModel()); C().Tab = ms[(k + d + ms.length) % ms.length]; again(id); };
+    $('tabPrev')?.addEventListener('click', () => step(-1, '#tabPrev'));
+    $('tabNext')?.addEventListener('click', () => step(1, '#tabNext'));
     for (const b of document.querySelectorAll('[data-part]')) {
       const go = () => { C().Part = b.dataset.part; again(`[data-part="${b.dataset.part}"]`); };
       b.addEventListener('click', go);
