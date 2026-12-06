@@ -139,6 +139,11 @@
   const LABELS = { Admins: 'email', Title: 'title', StatusPage: 'status page', Name: 'name', Route: 'route', Folder: 'folder', Parameters: 'parameters', Model: 'model', Actions: 'actions', Address: 'address', Words: 'words', __line: 'line', SettingsRoute: 'address', PageName: 'name' };
   const ready = () => !!name() && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady()) && (!isTpl(item) || tplReady()) && (!isBlk(item) || blkReady());
 
+  /** The Add button waits for izzy's preview of the values shown (Israel, Dec 6: it turned on, then izzy refused the address
+   * and it turned off again). ready() is the page's own checks, enough to ask izzy. */
+  const answered = () => { const s = summary[K(item)]; return !!s && typeof s === 'object' && !s.error && s.key === JSON.stringify(izzyValues(item)); };
+  const canAdd = () => ready() && answered();
+
   /** One line under a field: what's wrong (with its fix), else its note. */
   const under = (n, note) => {
     const bad = problems()[n];
@@ -1823,7 +1828,7 @@
 
   function barHtml() {
     return `<div class="bar" id="bar"><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
-      <div class="row">${btn('review', addButton(), false, ready() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+      <div class="row">${btn('review', addButton(), false, canAdd() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
   /** The bar's button names what's added; the "…" says the review comes before anything is written (Israel, Dec 5:
@@ -1869,7 +1874,7 @@
     el.innerHTML = html;
     barKind(kind);
     const r = $('review');
-    if (r) { if (ready()) { r.removeAttribute('disabled'); } else { r.setAttribute('disabled', ''); } }
+    if (r) { if (canAdd()) { r.removeAttribute('disabled'); } else { r.setAttribute('disabled', ''); } }
   }
 
   /** In one folder: "DealsGrid.razor and DealDialog.razor in Components/Pages/Deals"; else the paths. */
@@ -2076,7 +2081,7 @@
 
   function review() {
     if (isCmp(item)) { cmpInsert(); return; }
-    if (!ready() || (phase[K(item)] && phase[K(item)].kind !== 'undone')) { return; }
+    if (!canAdd() || (phase[K(item)] && phase[K(item)].kind !== 'undone')) { return; }
     phase[K(item)] = 'preparing';
     render();
     host.postMessage({ type: 'review', item, values: izzyValues(item) });
