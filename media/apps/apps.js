@@ -61,7 +61,7 @@
   };
   const HINTS = {
     Interactivity: {
-      None: 'None: every page is static. IzzyBlazor’s components still work, but your own components can’t handle events such as @onclick.',
+      None: 'None: every page is static. IzzyBlazor’s components still work, and your own pages handle input through links and form posts rather than C# handlers such as @onclick.',
       Server: 'Server: the interactive parts run on the server over a live connection.',
       WebAssembly: 'WebAssembly: the interactive parts run in the browser.',
       Auto: 'Auto: the interactive parts run on the server first, then move to the browser once their code has downloaded.',
