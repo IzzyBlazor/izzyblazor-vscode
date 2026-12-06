@@ -8,7 +8,7 @@
 // media/add (plain script and styles, VS Code's theme variables only), and it talks to this file only through the
 // messages below. This side runs izzy, opens files and diffs, and keeps nothing the page can work out.
 import * as vscode from 'vscode';
-import { ChangeSet, CliError, commandLine, componentAt, CrudModel, SettingSchema } from './cli';
+import { ChangeSet, CliError, commandLine, componentAt, CrudModel, Picture, SettingSchema } from './cli';
 import { copyText } from './copy';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
@@ -31,7 +31,7 @@ export interface ComponentSummary { id: string; name: string; tag: string; categ
 /** One component as its page shows it: the summary and izzy's description of its API. */
 export interface ComponentInfo extends ComponentSummary {
   docs?: string | null;
-  picture?: { light: string; dark: string } | null;
+  picture?: Picture | null;
   /** `static`/`interactive`: izzy's "full", "partial" or "none"; `notes`: what differs between them. */
   modes?: Record<string, string>;
   typeParameters: string[];
@@ -41,8 +41,8 @@ export interface ComponentInfo extends ComponentSummary {
   events: { name: string; type?: string; summary?: string }[];
   parts: { name: string; type?: string; summary?: string }[];
 }
-/** What izzy would write at a place: `text` its tag; else why nothing is asked (`inCode`, `past`, `missing`) or izzy's error. */
-export interface ComponentPreview { key: string; line: number; text?: string; inCode?: boolean; past?: number; missing?: boolean; movedOut?: string; error?: string; command: string }
+/** What izzy would write at a place: `text` its tag; else why nothing is asked (`past`, `missing`) or izzy's error (its refusal of a line in @code). */
+export interface ComponentPreview { key: string; line: number; text?: string; past?: number; missing?: boolean; movedOut?: string; error?: string; command: string }
 
 /** `tier`: what it needs, labeled in the list while the person hasn't it. `tags`: izzy's, for the list's tag filter. */
 export interface AddItem { id: AddItemId; title: string; summary: string; group: string; icon: string; tier?: 'account' | 'pro'; tags?: string[] }
@@ -84,9 +84,9 @@ export interface CrudModelInfo extends CrudModel {
 /** A page template or a block as izzy describes it (`show page|block <id> --json`): what it is, needs and asks. */
 export interface PageTemplate {
   id: string; name: string; summary: string; tags: string[]; tier: string; docs?: string | null;
-  /** izzy's picture, light and dark, and its screens (each with a thumbnail) when it has them. */
-  picture?: { light: string; dark: string } | null;
-  screens: { light: string; dark: string; thumb: string; thumbDark: string; caption: string }[];
+  /** izzy's picture, light and dark at 1× and 2× with the size to show it at, and its screens (each with a thumbnail). */
+  picture?: Picture | null;
+  screens: (Picture & { thumb: string; thumbDark: string; caption: string })[];
   requires: string[]; considerations: string[];
   settings: Record<string, SettingSchema>;
   /** A page template in an app (hand-off 52, 53): whether izzy would add it (`reason` when not), what the app lacks for
@@ -474,7 +474,7 @@ async function onMessage(m: AddMessage) {
         if (mine.token.isCancellationRequested) { return; }
         c.place = { key, at };
         const text = at.cs?.inserts.map((x) => x.text).join('').trim();
-        post({ type: 'cmpPreview', preview: { key, line: at.line, text, inCode: at.inCode, past: at.past, missing: at.missing, movedOut: at.movedOut,
+        post({ type: 'cmpPreview', preview: { key, line: at.line, text, past: at.past, missing: at.missing, movedOut: at.movedOut,
           command: at.line !== m.line ? shown(c, ['add', 'component', m.id, ...componentAt(m.file, at.line)]) : command } satisfies ComponentPreview });
       } catch (e) {
         if (mine.token.isCancellationRequested) { return; }
@@ -489,7 +489,7 @@ async function onMessage(m: AddMessage) {
       try { at ??= await c.host.place(c.project, m.id, m.file, m.line, new vscode.CancellationTokenSource().token); } catch (e) {
         post({ type: 'cmpInserted', id: m.id, error: e instanceof Error ? e.message : String(e) }); return;
       }
-      const done = !at.inCode && !at.past && !at.missing && (await c.host.insert(c.project, m.id, at));
+      const done = !at.past && !at.missing && (await c.host.insert(c.project, m.id, at));
       c.place = undefined;
       post({ type: 'cmpInserted', id: m.id, file: m.file, line: at.line, done, recent: c.host.recent(),
         error: done ? undefined : 'The page changed while izzy was working. Try again.' });

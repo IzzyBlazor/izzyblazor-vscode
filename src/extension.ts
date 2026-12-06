@@ -19,7 +19,7 @@ import { openFeedback } from './feedback';
 import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
 import { contrastChecks } from './contrast';
-import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
+import { findModelClasses, findProjects, hasNavigation, pickProject, ProjectInfo } from './project';
 import { buildApp, lastChangeLabel, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
 import { Upgrades } from './upgrade';
 import { Audit, findRoutes, Route } from './audit';
@@ -656,10 +656,6 @@ async function addAtCursor() {
     void vscode.window.showInformationMessage('This file isn’t part of an IzzyBlazor app in this folder.');
     return;
   }
-  if (inCodeBlock(editor.document, editor.selection.active)) {
-    void vscode.window.showWarningMessage('The cursor is inside @code. Move it into the markup first.');
-    return;
-  }
   // One picker for both, like Xcode's Library: components you used lately first, then all components,
   // then blocks. Typing filters across all of them.
   const all = await catalog.all();
@@ -698,10 +694,6 @@ async function insertBlockAtCursor(item: ListItem) {
   if (!editor) { return addItem(item); }
   const project = await pickProject({ requireIzzy: true, uri: editor.document.uri });
   if (!project || !editor.document.uri.fsPath.startsWith(project.root.fsPath)) { return addItem(item); }
-  if (inCodeBlock(editor.document, editor.selection.active)) {
-    void vscode.window.showWarningMessage('The cursor is inside @code. Move it into the markup to place a block.');
-    return;
-  }
   if (editor.document.isDirty) { await editor.document.save(); } // izzy reads the page from disk for blocks
   const spot = safeLine(editor.document, editor.selection.active.line);
   noteMoved(spot.movedOut);
@@ -903,7 +895,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     return {
       id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? x.tier ?? 'account'), docs: d.docs ?? null,
       picture: d.picture ?? null,
-      screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
+      screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, light2x: sc.light2x, dark2x: sc.dark2x, width: sc.width, height: sc.height, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
       requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
       fits: d.fits, reason: d.reason ?? null, missing: d.missing ?? [], has: d.has ?? null, access: d.access ?? null,
     };
@@ -1279,8 +1271,8 @@ type PageAccessArg = { route?: { uri: vscode.Uri } } | vscode.Uri | { uri: vscod
 
 /**
  * Who may open a page: Everyone, Anyone signed in or one of the app's policies, as `izzy set <file> --access`, reviewed
- * like any change. The current one is read by the extension (`pageAccess`, hand-off 49) and marked in the pick. Under a
- * folder's [Authorize] (an _Imports.razor), Everyone is listed with why it can't be picked: izzy changes nothing there.
+ * like any change. The current one is read by the extension (`pageAccess`; quicker than `izzy routes`) and marked in the
+ * pick. Under a folder's [Authorize] (an _Imports.razor), Everyone is izzy's [AllowAnonymous] on the page (hand-off 49).
  */
 async function pageAccessCommand(arg: PageAccessArg) {
   const uri = arg instanceof vscode.Uri ? arg : arg && 'route' in arg && arg.route ? arg.route.uri : arg && 'uri' in arg ? arg.uri : vscode.window.activeTextEditor?.document.uri;
@@ -1302,12 +1294,11 @@ async function pageAccessCommand(arg: PageAccessArg) {
   const inherited = current.kind !== 'everyone' && current.from ? current.from : undefined;
   const folder = inherited ? vscode.workspace.asRelativePath(path.dirname(inherited)) : '';
   const now = (v: string) => (current.kind === 'everyone' ? v === 'Everyone' : current.kind === 'authenticated' ? v === 'Authenticated' : current.kind === 'policy' && current.policy === v);
-  type Pick = vscode.QuickPickItem & { value?: string; why?: string; newPolicy?: boolean };
+  type Pick = vscode.QuickPickItem & { value?: string; newPolicy?: boolean };
   const mark = (v: string, d: string) => (now(v) ? `Now · ${d}` : d);
   const picks: Pick[] = [
-    inherited
-      ? { label: 'Everyone', description: 'Not for this page now', detail: `Every page in ${folder} needs sign-in (its _Imports.razor), and izzy can’t open one of them to everyone yet.`, why: 'folder' }
-      : { label: 'Everyone', value: 'Everyone', description: mark('Everyone', 'Signed in or not') },
+    // Under a folder's [Authorize], izzy writes [AllowAnonymous] on the page (hand-off 49).
+    { label: 'Everyone', value: 'Everyone', description: mark('Everyone', 'Signed in or not'), detail: inherited ? `Every other page in ${folder} still needs sign-in.` : undefined },
     { label: 'Anyone signed in', value: 'Authenticated', description: mark('Authenticated', 'Any account') },
     { label: 'Policies', kind: vscode.QuickPickItemKind.Separator },
     ...(auth.policies ?? []).map((p): Pick => ({ label: p.name, value: p.name, description: mark(p.name, policyRule(p)), detail: p.summary ?? undefined })),
@@ -1322,11 +1313,6 @@ async function pageAccessCommand(arg: PageAccessArg) {
   }
   if (!picked) { return; }
   if (picked.newPolicy) { await configurePage('policies', project); return; }
-  if (picked.why === 'folder') {
-    const open = await vscode.window.showInformationMessage(`Every page in ${folder} needs sign-in: its _Imports.razor says [Authorize]. izzy can’t open one of them to everyone yet.`, 'Open _Imports.razor');
-    if (open) { await vscode.window.showTextDocument(vscode.Uri.file(inherited!)); }
-    return;
-  }
   if (!picked.value || now(picked.value)) { return; }
   const file = path.relative(project.root.fsPath, uri.fsPath).split(path.sep).join('/');
   const result = await dryRunAndReview(['set', file, '--access', picked.value, '--project', project.csproj.fsPath], project, `who may open ${name}`, { build: false });

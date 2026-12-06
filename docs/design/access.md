@@ -5,7 +5,7 @@ For the designer drawing the IzzyBlazor extension's screens. Read `project.md` f
 izzy 0.1.0-alpha.34 (Dec 6) added four things the extension has no screens for yet. They're all about **who can do what in the app**, and they meet in the same places, so they're one pass:
 
 1. **Preview as someone else** (hand-off 41): see the running app as Signed out, as a role, as a policy, or as a person you define, without signing in as them.
-2. **Give a User Roles from the app's users** (44): pick from the accounts izzy reads from the app's database instead of typing an email.
+2. **Users** (44, and `user add` from alpha.35): pick from the accounts izzy reads from the app's database instead of typing an email, and add an account.
 3. **Editing policies** (45): change who gets in, rename, remove, and see every place a policy is used.
 4. **Removing a way to sign in** (47): the reverse of adding Google, Microsoft, GitHub, Entra ID, OpenID Connect or individual accounts.
 
@@ -75,10 +75,13 @@ On Settings › Sign-in, under individual accounts: an email box, the roles as c
 
 An app without individual accounts, or whose database izzy can't open (not created yet, a server that's down), exits with why. `izzy user set <email> --role … --confirm-email` stays the change. A real app may have thousands of accounts.
 
+**New in izzy alpha.35:** `izzy user add <email> [--role <Role> …]` makes an account in the app's database, its email already confirmed. It's how an app without a Register page gets its first admin. In Development izzy prints the app's own link for the person to set their password; an app that signs in by email sends people to its login page. Like `user set`, it changes the database, not files: no review, no Undo.
+
 ### Questions to answer on the board
 
 - **Users** on the Sign-in tab: a list (email, confirmed, roles) with a way to change one person's roles, rather than an email box. Searching it when it's long. Or its own tab.
 - **Changing roles** for one person, and the confirm (a database change, no Undo): keep the modal, or confirm in the page.
+- **Adding a person** (`user add`): the email and roles, then izzy's link to set the password (copy it, or open it in the Preview or the browser). Most useful when the app has no Register page and no one can sign in yet.
 - **States**: no accounts yet (the database is empty), the database can't be opened (with why and what to do: Settings › Database, `dotnet ef database update`), one person unconfirmed.
 
 ## 3. Editing policies
@@ -134,7 +137,7 @@ For each section: the usual case in SuperCRM (the data above), empty (no sign-in
 ## What to deliver
 
 1. **Preview as**: the toolbar, the list, first use (adding izzy's piece), your own people, refused and didn't take; Accessibility's Check as. A recommendation if you draw more than one concept.
-2. **Sign-in › Users**: the list, changing one person's roles, its states.
+2. **Sign-in › Users**: the list, changing one person's roles, adding a person, its states.
 3. **Policies**: editing in place, Rename, Remove, izzy's uses, permissions apps.
 4. **Sign-in › Remove** and switching.
 

@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
-import { commandLine, friendlyType, itemCommand, ItemDescription, SettingSchema, settingLabel } from './cli';
+import { commandLine, friendlyType, itemCommand, ItemDescription, Picture, SettingSchema, settingLabel } from './cli';
 // The command line lives in the settings form, where it carries the person's choices (and in the
 // catalog's right-click menu). On this page a bare command would build from defaults with no form.
 import { PRO, tierLabel } from './catalog';
@@ -234,16 +234,21 @@ function render(panel: vscode.WebviewPanel, desc: ItemDescription, plan: Plan) {
   const screens = desc.screens ?? [];
   const pair = (light: string, dark: string, alt: string, cls = '') =>
     `<img class="light ${cls}" src="${esc(light)}" alt="${esc(alt)}"><img class="dark ${cls}" src="${esc(dark)}" alt="${esc(alt)}">`;
+  // izzy's 1× and 2× files, the browser picking the one for the display, at the size izzy gives (a card 720 × 450, a
+  // screen 1280 × 800, a phone screen 375 × 812): sharp, and the page keeps its place while they load.
+  const attrs = (p: Picture, file: string, file2x?: string) => `src="${esc(file)}"${file2x ? ` srcset="${esc(file)} 1x, ${esc(file2x)} 2x"` : ''}${p.width && p.height ? ` width="${p.width}" height="${p.height}"` : ''}`;
+  const picPair = (p: Picture, alt: string, cls = '') =>
+    `<img class="light ${cls}" ${attrs(p, p.light, p.light2x)} alt="${esc(alt)}"><img class="dark ${cls}" ${attrs(p, p.dark, p.dark2x)} alt="${esc(alt)}">`;
   let picture = '';
   if (screens.length) {
     const first = screens[0];
-    picture = `<figure class="shot screens" id="shot">${pair(first.light, first.dark, first.alt, first.phone ? 'phone' : '')}
+    picture = `<figure class="shot screens" id="shot">${picPair(first, first.alt, first.phone ? 'phone' : '')}
       <figcaption><span id="caption">${esc(first.caption)}</span>${screens.length > 1 ? `<span class="step"><vscode-icon name="chevron-left" action-icon data-step="-1" label="Previous screen" title="Previous screen (Left arrow)"></vscode-icon><span id="pos" aria-live="polite">1 of ${screens.length}</span><vscode-icon name="chevron-right" action-icon data-step="1" label="Next screen" title="Next screen (Right arrow)"></vscode-icon></span>` : ''}</figcaption></figure>
       ${screens.length > 1 ? `<div class="strip" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="thumb ${sc.phone ? 'phone' : ''}" role="listitem" data-screen="${i}" aria-label="${esc(sc.caption)}" title="${esc(sc.caption)}" ${i === 0 ? 'aria-current="true"' : ''}>${pair(sc.thumbnail, sc.thumbnailDark, '')}</button>`).join('')}</div>` : ''}`;
   } else if (desc.picture) {
-    picture = `<figure class="shot card${isComponent ? ' comp' : ''}">${pair(desc.picture.light, desc.picture.dark, isComponent ? `${desc.name}, as its docs page shows it` : `${desc.name}, as generated`)}</figure>`;
+    picture = `<figure class="shot card${isComponent ? ' comp' : ''}">${picPair(desc.picture, isComponent ? `${desc.name}, as its docs page shows it` : `${desc.name}, as generated`)}</figure>`;
   }
-  const screenData = JSON.stringify(screens.map((sc) => ({ light: sc.light, dark: sc.dark, alt: sc.alt, caption: sc.caption, phone: sc.phone }))).replace(/</g, '\\u003c');
+  const screenData = JSON.stringify(screens.map((sc) => ({ light: sc.light, dark: sc.dark, light2x: sc.light2x, dark2x: sc.dark2x, width: sc.width, height: sc.height, alt: sc.alt, caption: sc.caption, phone: sc.phone }))).replace(/</g, '\\u003c');
 
   const settings = Object.entries(desc.parameters.properties).filter(([, s]) => !s['x-hidden']);
   const important = settings.filter(([, s]) => s['x-priority'] === 'important');
@@ -390,7 +395,12 @@ ${desc.accessibility?.length ? `<h2>Accessibility</h2><ul class="a11y">${desc.ac
     current = (i + screens.length) % screens.length;
     const sc = screens[current];
     const [light, dark] = document.querySelectorAll('#shot img');
-    light.src = sc.light; dark.src = sc.dark; light.alt = dark.alt = sc.alt;
+    for (const [img, file, file2x] of [[light, sc.light, sc.light2x], [dark, sc.dark, sc.dark2x]]) {
+      if (file2x) { img.srcset = file + ' 1x, ' + file2x + ' 2x'; } else { img.removeAttribute('srcset'); }
+      img.src = file;
+      if (sc.width && sc.height) { img.width = sc.width; img.height = sc.height; }
+    }
+    light.alt = dark.alt = sc.alt;
     light.classList.toggle('phone', sc.phone); dark.classList.toggle('phone', sc.phone);
     document.getElementById('caption').textContent = sc.caption;
     const pos = document.getElementById('pos'); if (pos) pos.textContent = (current + 1) + ' of ' + screens.length;

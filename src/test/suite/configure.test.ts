@@ -459,10 +459,15 @@ suite('Configure', () => {
     izzyRuns.length = 0;
     await vscode.commands.executeCommand('izzy.pageAccess', { uri: vscode.Uri.file(tasks), access: 'ViewRecords' });
     assert.ok(!izzyRuns.some((a) => a[0] === 'set'), 'Nothing to change.');
-    // Everyone under the folder's [Authorize]: said why, not sent to izzy (which would change nothing).
+    // Everyone under the folder's [Authorize]: izzy writes [AllowAnonymous] on the page (hand-off 49), then Undo.
+    let opened = '';
+    answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { opened = fs.readFileSync(manage, 'utf8'); return 'Undo'; }]);
     await vscode.commands.executeCommand('izzy.pageAccess', { uri: vscode.Uri.file(manage), access: 'Everyone' });
-    await shownMessage(/^Every page in .*Manage needs sign-in/);
-    assert.ok(!izzyRuns.some((a) => a[0] === 'set'), 'Not sent to izzy.');
+    await shownMessage(UNDID);
+    assert.match(opened, /\[AllowAnonymous\]/, 'The page opens to everyone.');
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+    izzyRuns.length = 0;
+    shown.length = 0;
 
     // A policy: the page and its nav link, reviewed, written with --expect, undone.
     let applied: string[] = [];

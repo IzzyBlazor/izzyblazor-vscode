@@ -6,13 +6,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 5, izzy 0.1.0-alpha.34) ----
+// ---- The contract as built (contract 6, izzy 0.1.0-alpha.35) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
 
-/** Light and dark versions of a picture, as full izzyblazor.com addresses. */
-export interface Picture { light: string; dark: string; }
+/** Light and dark versions of a picture, as full izzyblazor.com addresses: `light`/`dark` the 1× files,
+ *  `light2x`/`dark2x` the 2×, `width`/`height` the size to show it at in CSS pixels (contract 5, hand-off 54, 57). */
+export interface Picture { light: string; dark: string; light2x?: string; dark2x?: string; width?: number; height?: number; }
 
 /** `add component`'s place: the tag alone (`--tag`), at a line, or at a column of it. */
 export const componentAt = (file: string, line: number, col?: number) => ['--tag', '--at', `${file}:${line}${col ? `:${col}` : ''}`];
@@ -97,12 +98,10 @@ export interface SettingSchema {
   'x-default'?: string;
 }
 
-export interface Screen {
+export interface Screen extends Picture {
   caption: string;
   alt: string;
   phone: boolean;
-  light: string;
-  dark: string;
   thumbnail: string;
   thumbnailDark: string;
 }
@@ -280,8 +279,8 @@ export class CliError extends Error {
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with: the latest release (contract 5). */
-export const MIN_CLI = '0.1.0-alpha.34';
+/** The oldest izzy this extension works with: the latest release (contract 6). */
+export const MIN_CLI = '0.1.0-alpha.35';
 
 // ---- Running it ----
 

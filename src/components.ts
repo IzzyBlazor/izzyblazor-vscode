@@ -2,9 +2,9 @@
 // open buffer (add component and set both run with --stdin against the editor's text).
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ChangeSet, ComponentCatalog, Izzy, ListItem } from './cli';
+import { ChangeSet, CliError, ComponentCatalog, Izzy, ListItem } from './cli';
 import { tagAt } from './markup';
-import { inCodeBlock, pickProject, ProjectInfo } from './project';
+import { pickProject, ProjectInfo } from './project';
 
 /** The last .razor page the person was in, and where the cursor was: the item pages are editor tabs too. */
 let lastRazor: { doc: vscode.TextDocument; selection: vscode.Selection } | undefined;
@@ -169,18 +169,18 @@ export async function insertComponentAt(izzy: Izzy, item: Pick<ListItem, 'id' | 
 }
 
 /** Where a component from the Catalog's Components page goes, and izzy's change for it (`--at <file>:<line>`, the tag on
- *  its own line above that line). `inCode`: the line is inside @code or @functions, where markup can't go; `past`: the page
- *  has fewer lines. Nothing is asked of izzy then. A line inside a tag's attributes moves below the tag (`movedOut`). */
+ *  its own line above that line). `past`: the page has fewer lines, and nothing is asked of izzy. A line inside a tag's
+ *  attributes moves below the tag (`movedOut`): izzy would refuse it, and below the tag is where it can go. A line in
+ *  @code or @functions is izzy's to refuse, with its sentence (hand-off 56). */
 export interface ComponentPlace {
   doc?: vscode.TextDocument; version?: number; cs?: ChangeSet;
-  line: number; inCode?: boolean; past?: number; movedOut?: string; missing?: boolean;
+  line: number; past?: number; movedOut?: string; missing?: boolean;
 }
 export async function componentPlace(izzy: Izzy, project: ProjectInfo, id: string, file: string, line: number, token?: vscode.CancellationToken): Promise<ComponentPlace> {
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(project.root, ...file.split('/'))).then((d) => d, () => undefined);
   if (!doc) { return { line, missing: true }; }
   // A line one past the end puts the tag at the end.
   if (line < 1 || line > doc.lineCount + 1) { return { doc, line, past: doc.lineCount }; }
-  if (inCodeBlock(doc, new vscode.Position(Math.min(line - 1, doc.lineCount - 1), 0))) { return { doc, line, inCode: true }; }
   const safe = line > doc.lineCount ? { line: line - 1 } : safeLine(doc, line - 1);
   const at = safe.line + 1;
   const version = doc.version;
@@ -230,10 +230,14 @@ export async function insertIcon(izzy: Pick<Izzy, 'addComponent' | 'set'>, write
   const project = await pickProject({ requireIzzy: true, uri: editor.document.uri });
   if (!project) { return { ok: false, text: 'This page isn’t in an IzzyBlazor app.' }; }
   const doc = editor.document, version = doc.version;
-  if (inCodeBlock(doc, editor.selection.active)) { return { ok: false, text: 'The cursor is in @code, where markup can’t go. Move it into the page’s markup.' }; }
   const { pos, movedOut } = safePosition(doc, editor.selection.active);
   const { file, line, col } = where(project, doc, pos);
-  const tag = await izzy.addComponent('icon', file, line, col, doc.getText(), project.root.fsPath);
+  let tag: ChangeSet;
+  // izzy refuses a cursor in @code with its own sentence (hand-off 56).
+  try { tag = await izzy.addComponent('icon', file, line, col, doc.getText(), project.root.fsPath); } catch (e) {
+    if (e instanceof CliError && e.code === 1) { return { ok: false, text: e.message }; }
+    throw e;
+  }
   // The page as it will be with the tag, for izzy to set the name on.
   let text = doc.getText();
   for (const i of [...tag.inserts].filter((x) => x.path === file).sort((a, b) => b.offset - a.offset)) { text = text.slice(0, i.offset) + i.text + text.slice(i.offset + i.length); }

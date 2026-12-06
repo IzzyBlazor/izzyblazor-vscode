@@ -161,15 +161,3 @@ export function modelsIn(text: string): string[] {
   return names;
 }
 
-/** Is the cursor inside an @code block? Markup can't go there. A brace count is enough to warn. */
-export function inCodeBlock(doc: vscode.TextDocument, pos: vscode.Position): boolean {
-  const before = doc.getText(new vscode.Range(new vscode.Position(0, 0), pos));
-  const start = before.search(/@(code|functions)\s*\{[^]*$/);
-  if (start < 0) { return false; }
-  let depth = 0;
-  for (const ch of before.slice(start)) {
-    if (ch === '{') { depth++; }
-    if (ch === '}') { depth--; }
-  }
-  return depth > 0;
-}

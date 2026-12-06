@@ -390,6 +390,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** the app's routed pages with their access, as a command a person would run too: `izzy routes [--json]` (or under an existing verb if one fits), each `{ path, line, routes: ["/deals"], title, access: { kind: "everyone" | "authenticated" | "policy" | "roles", policy?, roles?, from? } }`, where `from` is the `_Imports.razor` the access comes from when it isn't the page's own. And for Everyone under an inherited `[Authorize]`: write `@attribute [AllowAnonymous]` on the page, or refuse with a sentence naming the `_Imports.razor`, never an empty change.
     - **Why:** the Site Map's rows get **Who May Open It…** (a lock on the ones that need sign-in, the policy in the tooltip, a pick of Everyone, Anyone signed in and the app's policies). The extension needs the current access to mark it in the pick, and the same answer in the Visual Studio and Rider extensions.
     - **Stopgap:** the extension reads it (`pageAccess` in `pages.ts`): the page's own `[Authorize]`, `[Authorize(Policy = Policies.X)]`, `[Authorize(Roles = "…")]` or `[AllowAnonymous]`, else the nearest `_Imports.razor` above it inside the app. Under an inherited `[Authorize]`, Everyone is listed with why it can't be picked ("Account/Manage/_Imports.razor makes every page in its folder need sign-in") and an Open button, not sent to izzy.
+    - **Answered (alpha.34, `routes`, `set.access.inherited`), stopgap gone in part (alpha.194):** Everyone under a folder's `[Authorize]` is izzy's `[AllowAnonymous]` on the page, picked like the others. The page's access is still read by the extension (`pageAccess`), which is instant; `izzy routes --json` gives the same.
 
 ## App Settings (Dec 4)
 
@@ -426,6 +427,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** in `show <kind> <id> --json`, for `picture` and each of `screens`: both sizes, `{ "light": …, "dark": …, "light2x": …, "dark2x": …, "width": 1080, "height": 675 }` (the size it's meant to be shown at, in CSS pixels; `light`/`dark` the 1× files, `light2x`/`dark2x` the 2×). The same for the thumbnails is not needed.
     - **Why:** with both, the page draws a picture at its own size and lets the browser pick the file for the display (`srcset`), so its text is as sharp as the app's own on any display.
     - **Stopgap:** screens are taken as 2× and drawn at half their width, pictures as 1× and drawn at their width, each never larger, so nothing is stretched; clicking the picture shows it at 100% (one image pixel to one screen pixel), to scroll and read. Component pages use item 57's frame instead.
+    - **Answered (alpha.34, `catalog.pictures`), stopgap gone (alpha.194):** every picture is drawn with `srcset` (its 1× and 2× files) at izzy's `width` and `height`, narrower when the page is; `drawnSize`, `data-scale` and the measuring after load are gone, here and on the starters' and kits' page.
 
 ## Add › Blocks (Dec 5)
 
@@ -433,11 +435,13 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** the Pro layouts' files in the blocks izzy downloads for a Pro (or preview) account, so these previews make their changes; and, for a plan without Pro, the same refusal the other Pro items give (exit code and message naming Pro), not the missing file.
     - **Why:** the Add page offers each block's layouts as a switch, the Pro ones labeled, and Add Block… previews and applies what izzy makes.
     - **Stopgap:** without Pro the page stops a Pro layout before izzy runs (Get Pro… or Use <the free one>); with Pro or the preview, izzy's sentence shows in the bar, and Add Block… shows its refusal in the page.
+    - **Answered (alpha.34):** the Pro layouts' files come with the blocks (FAQ's Split previews). Without Pro the page still stops a Pro layout before izzy runs, as every gate does.
 
 56. **`add component --tag` at a line: `@code`, and type parameters.** Catalog › Components inserts a component's tag above a line of a page (`izzy add component <id> --tag --at <file>:<line> --stdin --dry-run --json`). In izzy 0.1.0-alpha.33, a line inside the page's `@code` block gets the tag there too, which breaks the page (`button --tag --at Reports.razor:5` on a page whose `@code {` is line 4 inserts `<Button></Button>` into the C#). A component with type parameters (`show component line-chart`: `"typeParameters": ["TItem"]`) gets its tag without one (`<ChartLineSeries Value="" />`), and there's no option to give one.
     - **Asked:** (a) refuse a line (or line and column) inside `@code`/`@functions`, or inside a tag's attributes, with izzy's own sentence and a non-zero exit, or move it to the nearest place markup can go and say so in `warnings`; (b) an option for a type argument, such as `--type TItem=Deal` (repeatable), written as `TItem="Deal"` on the tag. Both for `add component --example` too.
     - **Why:** the Components page fills Where it goes from the cursor, which is often in `@code`; and a chart or grid whose type Blazor can't infer doesn't compile until the type is written.
     - **Stopgap:** the extension checks for `@code` itself (a brace count, `inCodeBlock`) and says so under Where it goes before izzy runs, and moves a line inside a tag's attributes below the tag (`safeLine`). For a type parameter the page says what it is and how to write it on the tag, with no field.
+    - **Answered (alpha.34, `component.markup-only`), (a) built (alpha.194):** a line in `@code` is izzy's to refuse, its sentence under Where it goes (and in the Icons tab's Insert at Cursor); `inCodeBlock` stays for the Insert picker and blocks, which izzy's answer doesn't cover. A line inside a tag's attributes is still moved below the tag by the extension (izzy would refuse it). (b) `--type` waits for its design board (`docs/design/add-columns.md`).
 
 ## Catalog › Components' pictures (Dec 5)
 
@@ -445,6 +449,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** every component's picture captured for the frame: 1280 × 640 (2×; 640 × 320 at 1×), light and dark, the component at its real size and centred; a small one as up to three of its variants in a row; a big one (grids, charts, Scheduler) built to fit the 576 × 256 safe area (1152 × 512 at 2×), not cut. With item 54, `show component` saying the size and scale, or giving 1× and 2× files.
     - **Why:** every component's page then has the same picture size, sharp on any display, with nothing stretched or cut, and the page doesn't jump as you go down the list.
     - **Stopgap:** the page draws today's pictures in the 640 × 320 frame at the frame's width (720 shrinks to 640) and centred; a tall one is cut at the frame's edges (Israel: fine during the preview, since the pictures change before the release).
+    - **Answered (alpha.34, `catalog.pictures`), stopgap gone (alpha.194):** izzy's pictures are made for the frame, 640 × 320 (AppShell, AppSidebar and SiteNav a page, 1280 × 800); the frame takes the picture's own size and shape.
 
 ## Add › CRUD, after alpha.34 (Dec 6)
 

@@ -200,7 +200,7 @@ suite('Add page', () => {
     posted.length = 0;
     await fromAddPage({ type: 'values', item: 'blk:hero', values: {}, preview: true });
     const hero = await until(() => lastOf<{ changed?: string[]; warnings?: string[]; error?: string }>('summary'));
-    assert.ok(hero.changed?.some((f) => /Home\.razor$/.test(f)) && hero.warnings?.some((w) => /HeadingLevel/.test(w)), JSON.stringify(hero));
+    assert.ok(hero.changed?.some((f) => /Home\.razor$/.test(f)) && hero.warnings?.some((w) => /HeadingLevel|--heading-level/.test(w)), JSON.stringify(hero));
 
     // Hero into Reports.razor: the review, Apply with --expect, Undo, which also removes the folder it made.
     const values = { Into: 'Components/Pages/Reports.razor', HeadingLevel: '2' };
@@ -262,12 +262,14 @@ suite('Add page', () => {
     const preview = async (line: number) => {
       posted.length = 0;
       await fromAddPage({ type: 'cmpPreview', id: 'button', file: REPORTS, line });
-      return (await until(() => lastOf<{ preview: { line: number; text?: string; inCode?: boolean; movedOut?: string; command: string } }>('cmpPreview'), 60_000)).preview;
+      return (await until(() => lastOf<{ preview: { line: number; text?: string; error?: string; movedOut?: string; command: string } }>('cmpPreview'), 60_000)).preview;
     };
     const p = await preview(markup);
     assert.match(p.text ?? '', /^<Button\b/);
     assert.match(p.command, new RegExp(`add component button --tag --at ${REPORTS}:${markup}$`));
-    assert.ok((await preview(code)).inCode, 'A line in @code is refused before izzy runs.');
+    // izzy refuses a line in @code, with its sentence (hand-off 56).
+    const refused = await preview(code);
+    assert.ok(!refused.text && /@code/.test(refused.error ?? ''), JSON.stringify(refused));
     const moved = await preview(inTag);
     assert.strictEqual(moved.movedOut, 'Stat', 'A line inside a tag’s attributes goes below the tag.');
     assert.ok(moved.line > inTag);

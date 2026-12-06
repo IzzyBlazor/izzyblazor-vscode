@@ -905,38 +905,28 @@
     return h;
   }
 
-  /** Each picture's own size in image pixels, by address, once it has loaded. */
-  const shotSizes = {};
-  /** A picture's size in CSS pixels: one image pixel to one screen pixel at most. A screen is a 2× capture (scale 2);
-   *  VS Code's zoom or Windows' display scaling makes a CSS pixel more than one screen pixel (devicePixelRatio), so a 960
-   *  picture drawn 960 CSS pixels wide was stretched at 120% (Israel: Access denied's picture). */
-  function drawnSize(w, h, sc) {
-    const d = Math.max(sc || 1, window.devicePixelRatio || 1);
-    return [Math.round(w / d), Math.round(h / d)];
+  /** A picture as izzy gives it: its 1× and 2× files (the browser picks the one for the display, VS Code's zoom and
+   *  Windows' scaling included) and the size to show it at, so it's sharp and the page keeps its place while it loads. */
+  const srcAttrs = (p, file, file2x) => `src="${esc(file)}"${file2x ? ` srcset="${esc(file)} 1x, ${esc(file2x)} 2x"` : ''}${p.width && p.height ? ` width="${p.width}" height="${p.height}"` : ''}`;
+  const picPair = (p, alt = '') => `<img class="light" ${srcAttrs(p, p.light, p.light2x)} alt="${esc(alt)}"><img class="dark" ${srcAttrs(p, p.dark || p.light, p.dark2x || p.light2x)} alt="${esc(alt)}">`;
+  /** Points an <img> at another picture in place (a thumbnail picked), without drawing the page again. */
+  function setPic(img, p, dark, alt) {
+    const [file, file2x] = dark ? [p.dark || p.light, p.dark2x || p.light2x] : [p.light, p.light2x];
+    if (file2x) { img.srcset = `${file} 1x, ${file2x} 2x`; } else { img.removeAttribute('srcset'); }
+    img.src = file;
+    if (p.width && p.height) { img.width = p.width; img.height = p.height; }
+    img.alt = alt;
   }
-  /** Sizes a loaded picture of `.tshot` (not the thumbnails) and remembers its own size for drawing it again. */
-  function fitShot(img) {
-    if (!img.naturalWidth) { return; }
-    const sc = Number(img.closest('.tshot')?.dataset.scale || 1);
-    shotSizes[img.getAttribute('src')] = [img.naturalWidth, img.naturalHeight];
-    img.style.width = `${drawnSize(img.naturalWidth, img.naturalHeight, sc)[0]}px`;
-  }
-  // The zoom changes the ratio: size the pictures again.
-  window.addEventListener('resize', () => { for (const img of document.querySelectorAll('.tshot img')) { fitShot(img); } });
-  /** izzy's picture in the IDE's theme, its screens under it; one that doesn't load leaves no gap. */
+  /** izzy's picture in the IDE's theme, its screens under it; one that doesn't load leaves no gap. Drawn at the size
+   *  izzy gives (1280 × 800 for a page or block), narrower when the page is. */
   function shotHtml(t) {
     const screens = t.screens || [];
     const k = Math.min(Number(TV(t.id).Shot || 0), Math.max(0, screens.length - 1));
     const pic = screens[k] || t.picture;
     if (!pic) { return ''; }
-    // A picture drawn again keeps the size it had: without it, the page was shorter until it loaded, and the scroll
-    // position jumped (Israel: clicking At a line moved the page).
-    const sized = (src, sc) => { const z = shotSizes[src]; if (!z) { return ''; } const [w, h] = drawnSize(z[0], z[1], sc); return `width="${w}" height="${h}" style="width:${w}px"`; };
-    const pair = (l, d, alt = '', sc = 0) => `<img class="light" src="${esc(l)}" alt="${esc(alt)}" ${sc ? sized(l, sc) : ''}><img class="dark" src="${esc(d)}" alt="${esc(alt)}" ${sc ? sized(d, sc) : ''}>`;
-    // Screens are 2× captures (2160 for an app 1080 wide), a picture 1× (960): each drawn at its own size at most, never
-    // stretched (Israel: blurry). Clicking shows it at 100%, one image pixel to one screen pixel (`zoomShot`).
-    return `<figure class="tshot" data-scale="${screens[k] ? 2 : 1}" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${pair(pic.light, pic.dark, screens[k]?.caption || `${t.name}, as izzy makes it`, screens[k] ? 2 : 1)}</figure>
-      ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${pair(sc.thumb, sc.thumbDark)}</button>`).join('')}</div>` : ''}`;
+    const thumbs = (sc) => `<img class="light" src="${esc(sc.thumb)}" alt=""><img class="dark" src="${esc(sc.thumbDark)}" alt="">`;
+    return `<figure class="tshot" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${picPair(pic, screens[k]?.caption || `${t.name}, as izzy makes it`)}</figure>
+      ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${thumbs(sc)}</button>`).join('')}</div>` : ''}`;
   }
 
   /** The admin pages' order, each step's state, this page's step outlined: the audit log and email first, so Users logs and emails. */
@@ -1068,7 +1058,8 @@
         if (!sc) { return; }
         TV(t.id).Shot = k;
         const [light, dark] = document.querySelectorAll('.tshot img');
-        for (const [img, src] of [[light, sc.light], [dark, sc.dark]]) { if (img) { img.style.width = ''; img.src = src; img.alt = sc.caption || ''; } }
+        if (light) { setPic(light, sc, false, sc.caption || ''); }
+        if (dark) { setPic(dark, sc, true, sc.caption || ''); }
         for (const x of document.querySelectorAll('[data-shot]')) { x.setAttribute('aria-current', String(x === b)); }
       });
     }
@@ -1090,7 +1081,6 @@
       setTimeout(() => all[all.length - 1]?.focus(), 0);
     });
     for (const b of document.querySelectorAll('[data-tadmindel]')) { b.addEventListener('click', () => { TV('users').Admins.splice(Number(b.dataset.tadmindel), 1); again(); }); }
-    for (const img of document.querySelectorAll('.tshot img')) { if (img.complete) { fitShot(img); } img.addEventListener('load', () => fitShot(img)); }
     const shot = document.querySelector('.tshot');
     shot?.addEventListener('click', () => zoomShot(shot));
     shot?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); zoomShot(shot); } });
@@ -1098,7 +1088,8 @@
     for (const img of document.querySelectorAll('.tshot img, .tthumb img')) { img.addEventListener('error', () => { (img.closest('.tthumbs') || img.closest('.tshot'))?.remove(); }); }
   }
 
-  /** The picture at 100% over the page: one image pixel to one screen pixel, scrolled to read; Escape or a click closes it. */
+  /** The picture at its full size over the page (izzy's width, the 2× file on a sharp display), scrolled to read;
+   *  Escape or a click closes it. */
   function zoomShot(fig) {
     const img = [...fig.querySelectorAll('img')].find((x) => getComputedStyle(x).display !== 'none');
     if (!img?.naturalWidth) { return; }
@@ -1110,8 +1101,10 @@
     z.tabIndex = -1;
     z.innerHTML = `<div class="zbar"><span>${esc(img.alt || '')}</span><vscode-icon name="close" action-icon label="Close" title="Close (Escape)"></vscode-icon></div><div class="zimg"><img alt="${esc(img.alt || '')}"></div>`;
     const big = z.querySelector('.zimg img');
-    big.src = img.currentSrc || img.src;
-    big.style.width = `${img.naturalWidth / (window.devicePixelRatio || 1)}px`;
+    if (img.srcset) { big.srcset = img.srcset; }
+    big.src = img.getAttribute('src');
+    const w = Number(img.getAttribute('width')) || img.naturalWidth / (window.devicePixelRatio || 1);
+    big.style.width = `${w}px`;
     const close = () => { z.remove(); document.removeEventListener('keydown', onKey, true); back.focus(); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
     z.addEventListener('click', close);
@@ -1346,18 +1339,20 @@
       <div class="f" data-field="Into">${lab(what)}${sel}${under('Into', note)}</div>${line}</section>`;
   }
 
-  /** izzy's warnings from its preview, under the setting they name (Hero's HeadingLevel), with its fix when it says
-   *  one ("set HeadingLevel to 2"). */
+  /** izzy's warnings from its preview, under the setting they name (Hero's HeadingLevel) by its name or its flag, with
+   *  its fix when it says one ("set HeadingLevel to 2", or since alpha.35 "add the hero with --heading-level 2"). */
   function blkWarnings() {
     const b = openBlk();
     if (!b) { return; }
     const s = summary[K(item)];
     const ws = s && typeof s === 'object' && !s.error ? s.warnings || [] : [];
     for (const el of document.querySelectorAll('[data-bwarn]')) {
-      const n = el.dataset.bwarn, w = ws.find((x) => x.includes(n));
+      const n = el.dataset.bwarn;
+      const flag = `--${b.settings[n]?.['x-option'] || n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()}`;
+      const w = ws.find((x) => x.includes(n) || x.includes(flag));
       el.hidden = !w;
       if (!w) { el.innerHTML = ''; continue; }
-      const fix = new RegExp(`set ${n} to (\\w+)`).exec(w)?.[1];
+      const fix = (new RegExp(`set ${n} to (\\w+)`).exec(w) || new RegExp(`${flag} (\\w+)`).exec(w))?.[1];
       el.innerHTML = `${icon('warning', 'wi')}<span>${esc(w.replace(/^[\w-]+: /, ''))}${fix && String(blkVal(b, n)) !== fix ? ` <button class="link" data-bfree="${esc(n)}" data-v="${esc(fix)}">Use ${esc(words(fix))}</button>` : ''}</span>`;
       for (const x of el.querySelectorAll('[data-bfree]')) { x.addEventListener('click', () => { BV(b)[n] = x.dataset.v; again(`[data-bseg="${n}"][data-v="${x.dataset.v}"]`); }); }
     }
@@ -1524,11 +1519,12 @@
     let h = `<div class="thd"><h2 class="title">${esc(c.name)}</h2><span class="mono dim">&lt;${esc(c.tag)}${tp.map((t) => ` ${esc(t)}="…"`).join('')}&gt;</span>${tierChip(c.tier)}${info?.docs ? `<button class="link" data-docs="${esc(info.docs)}">Docs ↗</button>` : ''}</div>
       <p class="sub dim">${esc(c.summary)}</p>`;
     if (!info) { return `${h}<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy about ${esc(c.name)}…</span></div>`; }
-    // One 640 × 320 frame for every component (the board): the picture at the frame's width, centred; a taller one is cut
-    // at the frame's edges until izzy's pictures are made for it (hand-off 57; Israel: fine during the preview).
+    // One frame for every component (the board): izzy's pictures are made for it, 640 × 320, shown at that size (the
+    // whole-page ones, AppShell, AppSidebar and SiteNav, 1280 × 800), narrower when the page is.
     if (info.picture) {
-      const alt = `${c.name}, as izzy draws it`;
-      h += `<figure class="cframe" role="img" aria-label="${esc(alt)}"><img class="light" src="${esc(info.picture.light)}" alt=""><img class="dark" src="${esc(info.picture.dark || info.picture.light)}" alt=""></figure>`;
+      const alt = `${c.name}, as izzy draws it`, p = info.picture;
+      const size = p.width && p.height ? ` style="width:${p.width}px;aspect-ratio:${p.width} / ${p.height}"` : '';
+      h += `<figure class="cframe" role="img" aria-label="${esc(alt)}"${size}>${picPair(p)}</figure>`;
     }
     const modes = info.modes || {};
     const chip = (k, t) => { const [ic, how] = MODE_ICON[modes[k]] || MODE_ICON.full; return `<span class="mode ${modes[k] || 'full'}" title="${esc(`This component ${how} on ${t.toLowerCase()} pages.`)}">${icon(ic)}${t}</span>`; };
@@ -1557,7 +1553,8 @@
     if (!/^\d+$/.test(String(place.line).trim()) || Number(place.line) < 1) { return ['bad', 'Use a line number, like 12.']; }
     if (p?.missing) { return ['bad', `${base(place.file)} isn’t in the app any more. Pick another page.`]; }
     if (p?.past) { return ['bad', `${base(place.file)} has ${plural(p.past, 'line', 'lines')}. Pick one of them.`]; }
-    if (p?.inCode) { return ['bad', `Line ${place.line} is inside @code. Pick a line in the markup, or move the cursor.`]; }
+    // izzy's refusal (a line in @code): its sentence says where markup can go.
+    if (p?.error) { return ['bad', p.error]; }
     if (p?.movedOut) { return ['help', `Line ${place.line} is inside the <${p.movedOut}> tag, so the component goes below it, at line ${p.line}.`]; }
     const t = view?.target;
     if (!place.touched && t && t.file === place.file) { return ['help', `The page and line come from the cursor in ${base(place.file)}. You can change either.`]; }
