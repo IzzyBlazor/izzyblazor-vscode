@@ -315,8 +315,14 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .cmp .fold > summary { cursor: pointer; font-weight: 600; }
 .cmp .fold > summary .dim { font-weight: 400; }
 .cmp .fold > vscode-textfield { display: block; width: 100%; max-width: 280px; margin-top: 6px; }
-.pane main.lib { max-width: 688px; }
-/* The board's frame: 640 × 320 for every component, the picture at its width; `safe center` keeps a tall one's top. */
+/* As wide as a template's page (Israel, Dec 6: the 688 of the board left the API table cramped beside empty space): the
+   picture stays at its real size, left-aligned in a frame that fits it; the API uses the width; Where it goes keeps the
+   board's 688 and sentences wrap at a readable length. */
+.pane main.lib { max-width: 1104px; }
+.cmp .cpgrid { max-width: 688px; }
+.cmp p { max-width: 90ch; }
+/* izzy's frame: 640 × 320 for a component (the whole-page ones 1280 × 800), its size set on the element, narrower when
+   the page is; `safe center` keeps a tall one's top. */
 .cmp .cframe { margin: 0; width: 640px; max-width: 100%; aspect-ratio: 2 / 1; box-sizing: border-box; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; display: flex; align-items: safe center; justify-content: center; }
 .cmp .cframe img { display: block; flex: none; width: 100%; height: auto; }
 /* The API's tables as drawn (Components board): the name and its note under it (42%), the type with an enum's values as
