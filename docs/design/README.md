@@ -13,5 +13,5 @@ Every screen gets a design pass before it's built or reworked (Israel, Dec 4): a
 | 6 | Editing a page: Components, insert and drag and drop, Properties, Set Option…, Wrap/Unwrap/Extract, the editor helpers | | | Not started |
 | 7 | Site Map, the Accessibility view, Help | | | Not started |
 | 8 | Appearance, Preview with Hot Reload (both had some review) | | | Last |
-| 9 | Roles and access: Preview as someone else, Users on Sign-in, editing policies, removing a way to sign in (hand-off 41, 44, 45, 47) | `access.md` | | Spec written Dec 6, for the design agent |
+| 9 | Roles and access: Preview as someone else, Users on Sign-in, editing policies, removing a way to sign in (hand-off 41, 44, 45, 47) | `access.md` | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y#play-484ba22af7f8 | Board done Dec 6; to read after Catalog › Apps |
 | 2a | Add: CRUD's search and filters by izzy's columns, a component's type (`describe.crud-columns`, hand-off 56) | `add-columns.md` | | Spec written Dec 6, for the design agent |

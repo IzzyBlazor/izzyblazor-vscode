@@ -17,7 +17,7 @@ import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
 import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
-import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
+import { initAppsPage, showApps } from './appsPage';
 import { contrastChecks } from './contrast';
 import { findModelClasses, findProjects, hasNavigation, pickProject, ProjectInfo } from './project';
 import { buildApp, lastChangeLabel, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
@@ -54,6 +54,7 @@ export async function activate(context: vscode.ExtensionContext) {
   initElements(context.extensionUri);
   initConfigurePage(context.extensionUri);
   initAddPage(context.extensionUri);
+  initAppsPage(context.extensionUri);
   setExtensionUri(context.extensionUri);
   context.subscriptions.push(trackRazorEditors(), onDidChangeInsertTarget(() => cursorMoved()));
   const log = vscode.window.createOutputChannel('IzzyBlazor', { log: true });
@@ -64,7 +65,7 @@ export async function activate(context: vscode.ExtensionContext) {
   catalog = new CatalogProvider(izzy);
 
   // First, so every label drawn after a plan change has it: Pro items say "Pro" only without Pro.
-  context.subscriptions.push(account.onDidChange((state) => { setHavePro(!labelsPro(state.plan)); refreshItemPages(state.plan); }));
+  context.subscriptions.push(account.onDidChange((state) => { setHavePro(!labelsPro(state.plan)); }));
 
   // Signing in or out outside the extension (izzy login / logout in a terminal) must show here too.
   // Three signals, since none is reliable everywhere: a change in ~/.izzy (file names reported vary by OS
@@ -264,7 +265,6 @@ export async function activate(context: vscode.ExtensionContext) {
     lastOpen = { id: item.id, at: now };
     return openItem(item, twice);
   });
-  cmd('izzy.keepItemOpen', () => keepPreview());
   cmd('izzy.addItem', (arg?: unknown) => addItem(asItem(arg)));
   cmd('izzy.addAtCursor', addAtCursor);
   cmd('izzy.insertBlock', (arg: unknown) => { const item = asItem(arg); return item && insertBlockAtCursor(item); });
@@ -492,19 +492,12 @@ async function installCli() {
 
 // ---------------------------------------------------------------- items
 
-async function openItem(item: ListItem, keep = false) {
+async function openItem(item: ListItem, _keep = false) {
   izzy.log.info(`Open item: ${item.kind} ${item.id} (${item.name})`);
-  // Components, blocks and page templates have their Catalog page; starters and kits keep the item page (Apps).
+  // Components, blocks and page templates have their Catalog page; starters and kits, Catalog › Apps.
+  if (item.kind === 'starter' || item.kind === 'kit') { return newApp(item); }
   const onPage = item.kind === 'component' ? `cmp:${item.id}` as const : addItemOf(item);
-  if (onPage && !['page', 'razor', 'crudGrid'].includes(onPage)) { return addPage(onPage); }
-  try {
-    // describe doesn't always repeat the list's id (components answer with their name only), and every
-    // command after this needs it: keep the catalog's id, kind and tier.
-    const desc = await izzy.describe(item);
-    showItemPage({ ...item, ...desc, id: item.id, kind: item.kind, tier: desc.tier ?? item.tier }, account.state.plan, keep);
-  } catch (e) {
-    await handleCliError(account, e, item);
-  }
+  if (onPage) { return addPage(onPage); }
 }
 
 /** Shows the right prompt before a form for an item the person's tier doesn't reach. */
@@ -701,99 +694,32 @@ async function insertBlockAtCursor(item: ListItem) {
   await addItem(item, { file, line: spot.line + 1, uri: editor.document.uri });
 }
 
+/**
+ * Catalog › Apps (New App…): the page with izzy's starters and app kits, on the one given or the one last used. It
+ * makes the app itself, in the page (appsPage.ts): no Quick Pick, form, modal or notifications.
+ */
 async function newApp(item?: ListItem) {
-  if (!item) {
-    const starters = (await catalog.all()).filter((i) => i.kind === 'starter' || i.kind === 'kit');
-    const pick = await vscode.window.showQuickPick(
-      starters.map((i) => ({ label: i.name, description: tierLabel(i), detail: i.summary, i })),
-      { title: 'New App', placeHolder: 'Choose a starter or app kit' },
-    );
-    item = pick?.i;
-  }
-  if (!item || !(await reaches(item))) { return; }
-  const full = await busy(izzy.describe(item)).catch((e) => { void handleCliError(account, e, item); return undefined; });
-  if (!full) { return; }
-  // The form asks for the app's name and the folder it goes in itself (-n, -o): izzy's own two are left out.
-  const desc = { ...full, parameters: { ...full.parameters, properties: Object.fromEntries(Object.entries(full.parameters.properties)
-    .filter(([, s]) => s['x-option'] !== 'name' && s['x-option'] !== 'output')) } } as ItemDescription;
-
-  // The settings page asks for the name and location itself, so they can be fixed before creating.
-  if (!useQuickPick(desc)) { return newAppPanel(item, desc); }
-  const folder = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: 'Create the App Here', title: 'Where should the app go?' });
-  if (!folder?.[0]) { return; }
-  const parent = folder[0].fsPath;
-
-  const nameStep = textStep('Name', 'This names the project and its folder.',
-    (v) => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(v) ? undefined : 'Use letters, digits, dots and underscores, starting with a letter.'), 'MyApp');
-  const buildArgs = (v: Values) => {
-    const { Name, ...settings } = v;
-    return ['new', desc.kind, desc.id, '-n', String(Name ?? 'MyApp'), '-o', path.join(parent, String(Name ?? 'MyApp')), ...settingFlags(desc, settings)];
-  };
-  const values = await collect(desc, `New app from ${desc.name}`, buildArgs, parent, [nameStep], 'Create App\u2026');
-  if (!values) { return; }
-  await createApp(item, values, parent, buildArgs(values));
-}
-
-/** New App as one page: the app's name and location first, then the starter's settings, then what it creates. */
-async function newAppPanel(item: ListItem, desc: ItemDescription) {
-  const lastParent = extContext.globalState.get<string>('izzy.newAppParent');
-  const defaultParent = lastParent ?? (vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : os.homedir());
-  const own: Record<string, SettingSchema> = {
-    Name: { type: 'string', title: 'Name', description: 'This names the project and its folder.', pattern: '[A-Za-z_][A-Za-z0-9_.]*', 'x-priority': 'important', 'x-required': true } as SettingSchema,
-    Location: { type: 'string', title: 'Location', description: 'The app\u2019s folder is made inside this one.', default: defaultParent, 'x-priority': 'important', 'x-required': true, 'x-format': 'folder', 'x-relative': false } as SettingSchema,
-  };
-  const withOwn = { ...desc, parameters: { ...desc.parameters, properties: { ...own, ...desc.parameters.properties } } } as ItemDescription;
-  const buildArgs = (v: Values) => {
-    const { Name, Location, ...settings } = v;
-    const name = String(Name ?? '');
-    const parent = String(Location || defaultParent);
-    return ['new', desc.kind, desc.id, '-n', name, '-o', name ? path.join(parent, name) : '', ...settingFlags(desc, settings)];
-  };
-  const values = await collectWithPanel(withOwn, {
-    title: 'New App', subtitle: `${desc.name}: ${desc.summary}`, plan: account.state.plan, submitLabel: 'Create App\u2026',
-    initial: { Location: defaultParent },
-    args: buildArgs,
-    ready: (v) => (!v.Name ? 'Give the app a name to see what it will create.' : undefined),
-    dryRun: (args, token) => izzy.dryRun(args, String(defaultParent), token),
-  });
-  if (!values) { return; }
-  const parent = String(values.Location || defaultParent);
-  void extContext.globalState.update('izzy.newAppParent', parent);
-  await createApp(item, values, parent, buildArgs(values));
-}
-
-async function createApp(item: ListItem, values: Values, parent: string, args: string[]) {
-
-  // A new folder has nothing to clobber, so the review is a file list and izzy writes the files.
-  let cs: ChangeSet;
-  try { cs = await izzy.dryRun(args, parent); } catch (e) { await handleCliError(account, e, item); return; }
-  const target = path.join(parent, String(values.Name));
-  const ok = await vscode.window.showInformationMessage(
-    `Create ${values.Name} with ${cs.creates.length} files?`,
-    { modal: true, detail: [`Folder: ${target}`, ...cs.warnings.map(unwrap)].join('\n\n') },
-    'Create App',
-  );
-  if (!ok) { return; }
-  // The same ports and ids as the preview, and izzy refuses if anything differs from it.
-  const run = applyArgs(args, cs);
-  const code = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Creating ${values.Name}…`, cancellable: true },
-    (_p, token) => izzy.stream(run, parent, token));
-  if (code === EXIT_STALE) {
-    void vscode.window.showInformationMessage(`Something in ${parent} changed since the preview, so nothing was written. Create the app again to see the new changes.`);
-    return;
-  }
-  if (code !== 0) {
-    const created = await vscode.workspace.fs.stat(vscode.Uri.file(target)).then(() => true, () => false);
-    const choice = await vscode.window.showErrorMessage(
-      created ? `${values.Name} was created, but a step after that failed (restoring packages or building). The log has the details.` : 'izzy couldn\u2019t create the app. The log has the details.',
-      ...(created ? ['Open Folder', 'Show Log'] : ['Show Log']));
-    if (choice === 'Show Log') { void vscode.commands.executeCommand('izzy.showOutput'); }
-    if (choice === 'Open Folder') { void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target)); }
-    return;
-  }
-  const open = await vscode.window.showInformationMessage(`${values.Name} is ready.`, 'Open Folder', 'Add to Workspace');
-  if (open === 'Open Folder') { void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target)); }
-  if (open === 'Add to Workspace') { vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: vscode.Uri.file(target) }); }
+  await showApps({
+    list: () => catalog.all(),
+    describe: (i) => izzy.describe(i),
+    account: () => ({ signedIn: isSignedIn(account.state.plan), pro: hasPro(account.state.plan), label: labelsPro(account.state.plan), preview: account.state.plan === 'preview' }),
+    signIn: async () => { await account.signIn(); },
+    signUp: async () => { await vscode.env.openExternal(vscode.Uri.parse('https://account.izzyblazor.com')); },
+    getPro: async (i) => { await showGate(account, 'pro', i); },
+    dryRun: (args, cwd, token) => izzy.dryRun(args, cwd, token),
+    write: async (args, cwd, token, onLine) => {
+      const r = await izzy.capture(args, { cwd, token, onLine });
+      for (const l of r.stdout.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) { izzy.log.info(l); onLine(l); }
+      return { code: r.code, stderr: r.stderr };
+    },
+    commandLine: (args, cwd) => commandLine(args, cwd),
+    settingFlags: (desc, values) => settingFlags(desc, values),
+    log: (l) => izzy.log.info(l),
+    output: () => izzy.log.show(),
+    defaultLocation: () => extContext.globalState.get<string>('izzy.newAppParent')
+      ?? (vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : os.homedir()),
+    remember: (location) => { void extContext.globalState.update('izzy.newAppParent', location); },
+  }, item?.id);
 }
 
 /** Asks for a model's name and writes Models/<Name>.cs with an Id and a Name, in the app's namespace. */

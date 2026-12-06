@@ -1,0 +1,616 @@
+// Catalog › Apps: a new app from one of izzy's starters or app kits (the Apps board, concept C). The list down the
+// side, the item's picture and screens, izzy's settings in four numbered sections (Where it goes, How it works, Look,
+// Details), the bar with what izzy will make, its command and Create App; then the steps and the ways to open the app,
+// all in the page. Shared-ready: it knows izzy's settings and the messages in appsPage.ts, nothing about VS Code beyond
+// acquireVsCodeApi, which the other IDEs' hosts provide.
+(() => {
+  const host = acquireVsCodeApi();
+  const saved = host.getState() || {};
+  let view = null;
+  let item = saved.item || 'blazor';
+  let listFilter = '';
+  let listTag = saved.tag || '';
+  /** izzy's description of each item: { detail } or { error } or { gated }. */
+  const details = {};
+  /** Per item, what was typed (Name, Location and izzy's settings by name). */
+  const edits = {};
+  const E = (id = item) => (edits[id] ??= {});
+  /** The command and the folder's state for the values last sent, and izzy's preview of them. */
+  let command = null;
+  const summary = {};
+  /** Details open. */
+  let detailsOpen = !!saved.details;
+  /** Making an app: { kind: 'creating' | 'created' | 'cancelled', id, name, target, steps, lines, … }; or 'stale' / 'refused' cards over the settings. */
+  let making = null;
+  let notice = null;
+  let narrow = window.innerWidth <= 600;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  const icon = (name, cls = '', extra = '') => `<vscode-icon name="${name}" class="${cls}" ${extra}></vscode-icon>`;
+  const cmdHtml = (text) => (!text ? '' : String(text).split(' ').map((w) => `<span class="w">${esc(w)}</span>`).join(' '));
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
+  const card = (html, acts = '', ic = 'info', kind = 'gate') => `<div class="card2 ${kind}">${icon(ic, 'ic')}<div class="msg"><div>${html}</div>${acts ? `<div class="buttons">${acts}</div>` : ''}</div></div>`;
+  const keep = () => host.setState({ item, tag: listTag, details: detailsOpen });
+  const signedIn = () => !view?.account || view.account.signedIn;
+  const isPro = () => !!view?.account?.pro;
+  const labelPro = () => view?.account?.label ?? !isPro();
+  const pro = (t = 'Pro') => (t === 'Account' ? `<span class="pro acct" title="Needs a free IzzyBlazor account">Account</span>`
+    : labelPro() ? `<span class="pro" title="${view?.account?.preview ? 'Free while Pro is in preview. Once Pro is on sale, this needs a Pro plan.' : 'Part of IzzyBlazor Pro'}">${esc(t)}</span>` : '');
+  const tierChip = (t) => (t === 'pro' ? pro() : t === 'account' && !signedIn() ? pro('Account') : '');
+  const md = (t) => esc(t).replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
+
+  const itemOf = (id = item) => view?.items?.find((x) => x.id === id);
+  const detailOf = (id = item) => details[id]?.detail;
+  const S = (id = item) => detailOf(id)?.settings || {};
+  const kindWord = (it) => (it?.kind === 'kit' ? 'app kit' : 'starter');
+
+  // ------------------------------------------------------------ izzy's settings, placed as the board has them
+
+  /** The sections, by izzy's setting names; anything else izzy adds goes under Details. */
+  const HOW = ['Interactivity', 'AllInteractive', 'Auth', 'Registration', 'Passwords', 'ConfirmEmail', 'TwoFactor', 'Database', 'UseLocalDB', 'SampleRecords'];
+  const LOOK = ['Preset', 'Brand', 'Nav', 'Shell', 'ContentWidth'];
+  const ACCOUNT = ['Registration', 'Passwords', 'ConfirmEmail', 'TwoFactor'];
+  /** Labels the board uses where izzy's differ ("Login" is Sign-in everywhere in the extension). */
+  const LABELS = { Auth: 'Sign-in', ConfirmEmail: 'Confirm email before sign-in', AllInteractive: 'Every page interactive', SampleRecords: 'Sample records' };
+  const CHOICE = {
+    Auth: { Entra: 'Entra ID', Oidc: 'OpenID Connect' },
+    Database: { Sqlite: 'SQLite', SqlServer: 'SQL Server', Postgres: 'PostgreSQL' },
+  };
+  const HINTS = {
+    Interactivity: {
+      None: 'None: every page is static, with no interactive components.',
+      Server: 'Server: pages run on the server over a live connection.',
+      WebAssembly: 'WebAssembly: interactive parts run in the browser.',
+      Auto: 'Auto: pages run on the server first, then in the browser once their code has downloaded.',
+    },
+    Auth: {
+      None: 'No sign-in. You can add it later in Settings › Sign-in.',
+      Individual: 'People’s accounts are kept in the app’s database.',
+      Entra: 'People sign in with your organization’s Microsoft Entra ID accounts. Set the app’s IDs in Settings › Sign-in afterward.',
+      Oidc: 'People sign in through an OpenID Connect provider, such as Auth0, Okta or Keycloak. Set it up in Settings › Sign-in afterward.',
+    },
+    Nav: { Sidebar: 'Links run down the side and become a drawer on phones.', Top: 'Links run across the top bar and become a menu on phones.' },
+  };
+  const hidden = (n, s) => s['x-hidden'] || n === 'NoRestore' || s['x-option'] === 'name' || s['x-option'] === 'output';
+  const labelOf = (n) => LABELS[n] || S()[n]?.title || n;
+  const choiceTitle = (n, v) => CHOICE[n]?.[v] || v;
+  const defOf = (n) => { const s = S()[n] || {}; return s.type === 'boolean' ? s.default === true || s.default === 'true' : s.default ?? ''; };
+  const val = (n) => (n in E() ? E()[n] : defOf(n));
+  const isKit = () => itemOf()?.kind === 'kit';
+  /** "Standard (36px controls, Blue on Neutral)" in izzy's description: each choice's own words. */
+  const parens = (n) => Object.fromEntries([...String(S()[n]?.description || '').matchAll(/(\w+) \(([^)]+)\)/g)].map((m) => [m[1], m[2]]));
+  const sentence = (t) => (t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}.` : '');
+
+  /** Shown only where it means something: the account options with Individual sign-in, LocalDB with SQL Server. */
+  function shows(n) {
+    const s = S();
+    if (n === 'AllInteractive') { return val('Interactivity') !== 'None'; }
+    if (ACCOUNT.includes(n)) { return !s.Auth || val('Auth') === 'Individual'; }
+    if (n === 'UseLocalDB') { return val('Database') === 'SqlServer' || (val('Database') === 'None' && val('Auth') === 'Individual'); }
+    return true;
+  }
+  const shownNames = () => Object.entries(S()).filter(([n, s]) => !hidden(n, s) && shows(n)).map(([n]) => n);
+
+  /** What's sent: what differs from izzy's default, of the settings shown. */
+  function settingsOut() {
+    const out = {};
+    for (const n of shownNames()) {
+      if (!(n in E())) { continue; }
+      const v = E()[n];
+      if (v === defOf(n) || (n === 'Brand' && !String(v).trim())) { continue; }
+      out[n] = n === 'Brand' ? String(v).trim().toLowerCase() : v;
+    }
+    return out;
+  }
+  const nameOf = () => String(E().Name ?? '').trim();
+  const locationOf = () => String(E().Location ?? view?.location ?? '').trim();
+  const targetOf = () => (nameOf() && locationOf() ? `${locationOf().replace(/[\\/]+$/, '')}${view?.sep || '\\'}${nameOf()}` : '');
+  const keyOf = () => JSON.stringify([item, nameOf(), locationOf(), settingsOut()]);
+
+  // ------------------------------------------------------------ checks before izzy runs, and the gates
+
+  const CSHARP = /^[A-Za-z_][A-Za-z0-9_.]*$/;
+  const NUM = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+  /** A C# name from what was typed: "2nd CRM" → SecondCrm, "my app" → MyApp. */
+  function suggest(v) {
+    const words = String(v).replace(/^(\d)(st|nd|rd|th)\b/i, (_, d) => ({ 1: 'First', 2: 'Second', 3: 'Third' })[d] || `${NUM[d]}th`)
+      .split(/[^A-Za-z0-9_]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + (w === w.toUpperCase() && w.length > 1 ? w.slice(1).toLowerCase() : w.slice(1)));
+    let t = words.join('');
+    if (/^\d/.test(t)) { t = NUM[t[0]] + t.slice(1); }
+    return CSHARP.test(t) ? t : 'MyApp';
+  }
+  function problems() {
+    const p = {};
+    const n = nameOf();
+    if (n && !CSHARP.test(n)) { p.Name = { text: `A C# name starts with a letter or underscore and uses only letters, digits, dots and underscores: try ${suggest(n)}.`, fix: suggest(n) }; }
+    if (!locationOf()) { p.Location = { text: 'Choose where the app goes.' }; }
+    else if (n && command?.key === keyOf() && command.files > 0) { p.Location = { text: `${command.target} already has ${plural(command.files, 'file', 'files')}. Choose another location or name.`, folder: command.target }; }
+    const b = String(E().Brand ?? '').trim();
+    const pat = S().Brand?.pattern;
+    if (b && pat && !new RegExp(pat).test(b.toLowerCase())) { p.Brand = { text: 'Pick a color above, or type a hex color such as #0a7d5a.' }; }
+    return p;
+  }
+  /** A Pro choice picked without Pro: [setting, value]. */
+  const proPick = () => Object.entries(itemOf()?.proChoices || {}).find(([n, vs]) => shownNames().includes(n) && vs.includes(String(val(n))));
+  function gate() {
+    const it = itemOf();
+    if (!it) { return ''; }
+    if (it.tier === 'account' && !signedIn()) { return 'account'; }
+    if (it.tier === 'pro' && !isPro()) { return 'pro'; }
+    if (proPick() && !isPro()) { return 'value'; }
+    return '';
+  }
+  const ready = () => !!detailOf() && !!nameOf() && !Object.keys(problems()).length && gate() !== 'account';
+  const answered = () => { const s = summary[item]; return s && s.key === keyOf() && !s.error && !s.gated; };
+  const canCreate = () => ready() && answered() && !gate() && !making;
+
+  // ------------------------------------------------------------ fields
+
+  const lab = (t, title = '') => `<div class="lab"><span class="ln" ${title ? `title="${esc(title)}"` : ''}>${esc(t)}</span></div>`;
+  const under = (n, help = '') => {
+    const bad = problems()[n];
+    if (bad) { return `<p class="fl bad" id="under-${n}">${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}${bad.folder ? ` <button class="link" data-reveal="${esc(bad.folder)}">Show the Folder</button>` : ''}</span></p>`; }
+    return `<p class="fl help" id="under-${n}" ${help ? '' : 'hidden'}>${md(help)}</p>`;
+  };
+  function seg(n) {
+    const s = S()[n], v = String(val(n)), pros = itemOf()?.proChoices?.[n] || [];
+    return `<div class="seg" role="radiogroup" aria-label="${esc(labelOf(n))}">${s.enum.map((x) => `<button role="radio" data-seg="${esc(n)}" data-v="${esc(x)}" aria-pressed="${v === x}">${esc(choiceTitle(n, x))}${pros.includes(x) && labelPro() ? ` ${pro()}` : ''}</button>`).join('')}</div>`;
+  }
+  const check = (n, label = labelOf(n)) => `<vscode-checkbox data-f="${esc(n)}" label="${esc(label)}" title="${esc(S()[n]?.description || '')}" ${val(n) === true ? 'checked' : ''}></vscode-checkbox>`;
+  /** A setting as the board draws it: a switch for a few choices, a checkbox, a dropdown, a text field. */
+  function field(n, help = '') {
+    const s = S()[n];
+    if (!s) { return ''; }
+    let f;
+    if (s.type === 'boolean') { return `<div class="f" data-field="${esc(n)}">${check(n)}${under(n, help)}</div>`; }
+    if (s.enum && s.enum.length > 1 && s.enum.length <= 5) { f = seg(n); }
+    else if (s.enum) { f = `<vscode-single-select data-f="${esc(n)}" aria-label="${esc(labelOf(n))}">${s.enum.map((x) => `<vscode-option value="${esc(x)}" ${String(val(n)) === x ? 'selected' : ''}>${esc(choiceTitle(n, x))}</vscode-option>`).join('')}</vscode-single-select>`; }
+    else { f = `<vscode-textfield data-f="${esc(n)}" value="${esc(val(n))}" aria-label="${esc(labelOf(n))}"></vscode-textfield>`; }
+    return `<div class="f" data-field="${esc(n)}">${lab(labelOf(n), s.description)}${f}${under(n, help)}${proNote(n)}</div>`;
+  }
+  /** Under a Pro choice picked without Pro: what it is, Get Pro… and the free one instead. */
+  function proNote(n) {
+    const p = proPick();
+    if (!p || p[0] !== n || isPro()) { return ''; }
+    const free = (S()[n].enum || []).find((x) => !(itemOf().proChoices[n] || []).includes(x)) || defOf(n);
+    return `<div class="fl pronote">${icon('lock', 'dim')}<span>${esc(choiceTitle(n, p[1]))} is a Pro ${esc(labelOf(n).toLowerCase())}. Pick another, or get Pro to create the app with it. <button class="link" id="getPro">Get Pro…</button> <button class="link" data-seg="${esc(n)}" data-v="${esc(free)}">Use ${esc(choiceTitle(n, free))}</button></span></div>`;
+  }
+
+  // The notes under the choices that change with them.
+  function dbHint() {
+    const d = val('Database'), ind = val('Auth') === 'Individual';
+    if (d === 'Sqlite') { return 'The data goes in a file beside the app, Data/app.db. You don’t need a server.'; }
+    if (d === 'SqlServer') { return val('UseLocalDB') ? 'The app uses SQL Server LocalDB on this computer (Windows only).' : 'The app connects to SQL Server on this computer with your Windows sign-in. You can change the connection in Settings › Database.'; }
+    if (d === 'Postgres') { return 'Set your server’s connection in Settings › Database afterward.'; }
+    return ind ? 'With Individual sign-in, accounts still go in an SQLite file, Data/app.db.' : 'No database. You can add one later in Settings › Database.';
+  }
+  const brandNames = () => /\^\(([a-z|]+)\)\$/.exec(S().Brand?.pattern || '')?.[1]?.split('|') || [];
+  const BRAND_HEX = { blue: '#2563eb', ink: '#18181b', indigo: '#4f46e5', violet: '#7c3aed', teal: '#0d9488', green: '#16a34a', rose: '#e11d48' };
+  function brandHelp() {
+    const v = String(val('Brand') || '').trim().toLowerCase();
+    if (!v) { return 'The preset picks the color. Buttons, links and selection use it.'; }
+    return `${brandNames().includes(v) ? v.charAt(0).toUpperCase() + v.slice(1) : v}. Buttons, links and selection use it.`;
+  }
+  const whereHelp = () => (!nameOf() || !locationOf() ? '' : `izzy creates ${targetOf()}.${locationOf() === view.location ? ' This is the last location you used.' : ''}`);
+  function brandField() {
+    if (!S().Brand) { return ''; }
+    const v = String(val('Brand') || '').trim().toLowerCase();
+    const names = brandNames();
+    const custom = v && !names.includes(v);
+    const dots = names.map((x) => `<button class="bdot" data-brand="${esc(x)}" aria-pressed="${v === x}" title="${esc(x.charAt(0).toUpperCase() + x.slice(1))}" aria-label="${esc(x)}" style="background:${BRAND_HEX[x] || 'var(--vscode-foreground)'}"></button>`).join('');
+    const help = brandHelp();
+    return `<div class="f" data-field="Brand">${lab('Brand color', S().Brand.description)}<div class="brandrow"><div class="bdots" role="group" aria-label="Brand color">${dots}</div>
+      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
+  }
+
+  function whereHtml() {
+    const help = whereHelp();
+    return `${sec(1, 'Where it goes', 'Checked here, before izzy runs.')}
+      <div class="f" data-field="Name">${lab('Name', 'The project and its namespace take this name.')}<vscode-textfield data-f="Name" value="${esc(E().Name ?? '')}" placeholder="SuperCrm" aria-label="Name"></vscode-textfield>${under('Name', 'The project and its namespace take this name.')}</div>
+      <div class="f" data-field="Location">${lab('Location')}<div class="withbtn"><vscode-textfield data-f="Location" class="mono" value="${esc(locationOf())}" aria-label="Location"></vscode-textfield><vscode-button secondary id="browse">Browse…</vscode-button></div>${under('Location', help)}</div>`;
+  }
+  function howHtml() {
+    const s = S();
+    const any = HOW.some((n) => s[n]);
+    if (!any) { return ''; }
+    const kitFixed = !s.Auth && ACCOUNT.some((n) => s[n]);
+    let h = sec(2, 'How it works', kitFixed ? 'Sign-in is fixed: Individual accounts, in an SQLite database.' : 'Hard to change later: choose now.');
+    if (s.Interactivity) {
+      h += field('Interactivity', HINTS.Interactivity[val('Interactivity')] || '');
+      if (shows('AllInteractive') && s.AllInteractive) { h += field('AllInteractive', val('AllInteractive') ? 'Every page is interactive.' : 'Off: pages are static unless they ask for a render mode.'); }
+    }
+    const acct = ACCOUNT.filter((n) => s[n] && shows(n));
+    if (s.Auth) {
+      h += `<div class="f" data-field="Auth">${lab('Sign-in', s.Auth.description)}${seg('Auth')}${under('Auth', HINTS.Auth[val('Auth')] || '')}${acct.length ? `<div class="cchips">${acct.map((n) => check(n)).join('')}</div>` : ''}</div>`;
+    } else if (acct.length) {
+      h += `<div class="f" data-field="Auth">${lab('Sign-in')}<div class="cchips">${acct.map((n) => check(n)).join('')}</div></div>`;
+    }
+    if (s.Database) { h += field('Database', dbHint()); }
+    if (s.UseLocalDB && shows('UseLocalDB')) { h += field('UseLocalDB'); }
+    if (s.SampleRecords) { h += `<div class="f" data-field="SampleRecords">${lab('Sample data')}${check('SampleRecords')}<p class="fl help">${esc(s.SampleRecords.description || '')}</p></div>`; }
+    return h;
+  }
+  function lookHtml() {
+    const s = S();
+    if (!LOOK.some((n) => s[n])) { return ''; }
+    let h = sec(3, 'Look', 'The same controls as Appearance, where you can change all of them later.');
+    if (s.Preset) { h += field('Preset', sentence(parens('Preset')[val('Preset')])); }
+    h += brandField();
+    if (s.Nav) { h += field('Nav', HINTS.Nav[val('Nav')] || ''); }
+    if (s.Shell) { h += field('Shell', sentence(parens('Shell')[val('Shell')])); }
+    if (s.ContentWidth) { h += field('ContentWidth', 'The width is in rem. Auto is the full width beside a sidebar and 72 rem under a top bar.'); }
+    return h;
+  }
+  const rest = () => shownNames().filter((n) => !HOW.includes(n) && !LOOK.includes(n));
+  /** Details' line: what each is set to, in a few words. */
+  function detailsSum() {
+    const on = (n) => val(n) === true;
+    const s = S();
+    const parts = [];
+    if (s.Mcp) { parts.push(`coding agents ${on('Mcp') ? 'on' : 'off'}`); }
+    if (s.NoEditorFiles) { parts.push(`editor files ${on('NoEditorFiles') ? 'left out' : 'kept'}`); }
+    if (s.Empty) { parts.push(`sample pages ${on('Empty') ? 'left out' : 'kept'}`); }
+    const tech = [s.Framework ? String(val('Framework')) : '', s.NoHttps ? (on('NoHttps') ? 'no HTTPS' : 'HTTPS') : '', s.ExcludeLaunchSettings ? (on('ExcludeLaunchSettings') ? 'no launch settings' : 'launch settings') : '',
+      s.UseProgramMain && on('UseProgramMain') ? 'a Program class' : '', s.LocalhostTld && on('LocalhostTld') ? 'a .dev.localhost address' : ''].filter(Boolean);
+    if (tech.length) { parts.push(tech.join(', ')); }
+    for (const n of rest()) { if (!['Mcp', 'NoEditorFiles', 'Empty', 'Framework', 'NoHttps', 'ExcludeLaunchSettings', 'UseProgramMain', 'LocalhostTld'].includes(n) && n in E() && E()[n] !== defOf(n)) { parts.push(labelOf(n).toLowerCase()); } }
+    const t = parts.join(' · ');
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  function detailsHtml() {
+    const ns = rest();
+    if (!ns.length) { return ''; }
+    const n = LOOK.some((x) => S()[x]) ? 4 : 3;
+    return `<details class="dsec" id="more" ${detailsOpen ? 'open' : ''}><summary><span class="num">${n}</span><span class="dhead"><span class="st">Details</span><span class="dim" id="moreSum">${esc(detailsSum())}</span></span></summary>
+      <div class="dbody"><p class="help dmore">Each has a good default.</p>${ns.map((x) => field(x)).join('')}</div></details>`;
+  }
+  const sec = (n, title, sub) => `<div class="sec"><span class="num">${n}</span><div><h3 class="st">${esc(title)}</h3><p class="dim">${esc(sub)}</p></div></div>`;
+
+  // ------------------------------------------------------------ the item's page
+
+  const srcAttrs = (p, file, file2x) => `src="${esc(file)}"${file2x ? ` srcset="${esc(file)} 1x, ${esc(file2x)} 2x"` : ''}${p.width && p.height ? ` width="${p.width}" height="${p.height}"` : ''}`;
+  const picPair = (p, alt = '') => `<img class="light" ${srcAttrs(p, p.light, p.light2x)} alt="${esc(alt)}"><img class="dark" ${srcAttrs(p, p.dark || p.light, p.dark2x || p.light2x)} alt="${esc(alt)}">`;
+  const shot = {};
+  function shotHtml(it, d) {
+    const screens = d.screens || [];
+    const k = Math.min(shot[it.id] || 0, Math.max(0, screens.length - 1));
+    const pic = screens[k] || d.picture;
+    if (!pic) { return ''; }
+    const thumbs = (sc) => `<img class="light" src="${esc(sc.thumb)}" alt=""><img class="dark" src="${esc(sc.thumbDark)}" alt="">`;
+    return `<figure class="tshot ashot">${picPair(pic, screens[k]?.caption || `${it.name}, as izzy makes it`)}</figure>
+      ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${thumbs(sc)}</button>`).join('')}</div>` : ''}`;
+  }
+
+  function gateCard() {
+    const it = itemOf(), g = gate();
+    if (g === 'account') { return card(`<b>${esc(it.name)} needs a free IzzyBlazor account.</b> Sign in once, in the browser. Nothing is created until you sign in.`, btn('signIn', 'Sign In…') + btn('signUp', 'Create a Free Account…', true), 'lock'); }
+    if (g === 'pro') { return card(`<b>${esc(it.name)} is a Pro ${kindWord(it)}.</b> You can look through it and fill it in; Create App waits for Pro.`, btn('getPro', 'Get Pro…') + (signedIn() ? '' : btn('signIn', 'Sign In…', true)), 'lock'); }
+    return '';
+  }
+
+  function itemPage() {
+    const it = itemOf();
+    if (!it) { return view?.error ? card(`<b>izzy couldn’t list its starters and app kits.</b> ${esc(view.error)}`, btn('output', 'Show Log', true), 'error', 'err') : ''; }
+    const d = details[item];
+    let h = notice?.id === item ? noticeHtml() : '';
+    h += gateCard();
+    h += `<div class="thd"><h2 class="title">${esc(it.name)}</h2><span class="chip">${it.kind === 'kit' ? 'App kit' : 'Starter'}</span>${tierChip(it.tier)}${d?.detail?.docs ? `<button class="link" data-docs="${esc(d.detail.docs)}">Docs ↗</button>` : ''}</div>
+      <p class="sub dim">${esc(it.summary)}</p>`;
+    if (!d) { return h + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy about ${esc(it.name)}…</span></div>`; }
+    if (d.error) { return h + card(`<b>izzy couldn’t describe ${esc(it.name)}.</b> ${esc(d.error)}`, btn('output', 'Show Log', true), 'error', 'err'); }
+    if (d.detail) { h += shotHtml(it, d.detail); }
+    const notes = [...(d.detail?.requires || []).map((t) => ['Needs', t]), ...(d.detail?.considerations || []).map((t) => ['Good to know', t])];
+    if (notes.length) { h += `<div class="anotes">${notes.map(([k, t]) => `<p class="help"><b>${esc(k)}:</b> ${md(t)}</p>`).join('')}</div>`; }
+    // Signed out on an account item: Where it goes only (P2); the rest fills in after signing in.
+    if (gate() === 'account' || d.gated) { return h + `<div class="form" data-form>${whereHtml()}<p class="help after">The settings fill in after you sign in.</p></div>`; }
+    return h + `<div class="form" data-form>${whereHtml()}${howHtml()}${lookHtml()}${detailsHtml()}</div>`;
+  }
+
+  // ------------------------------------------------------------ creating, and the result
+
+  const STEP_TITLES = { write: 'Write the files', restore: 'Restore packages', build: 'Build' };
+  const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const secs = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : clock(ms));
+  function stepDetail(k, st) {
+    if (st.state === 'done') { return k === 'write' ? `${plural(making.files || 0, 'file', 'files')}, ${secs(st.ms)}` : k === 'restore' ? `Restored, ${secs(st.ms)}` : `Built, ${secs(st.ms)}`; }
+    if (st.state === 'running') { const t = clock(Date.now() - st.at); return k === 'restore' ? `${t} so far. The first restore on a computer can take a minute or more.` : k === 'build' ? `${t} so far.` : 'izzy is writing them…'; }
+    if (st.state === 'failed') { return st.error || 'This step failed. The output has the details.'; }
+    if (st.state === 'skipped') { return 'Not run.'; }
+    return k === 'restore' ? 'Gets the NuGet packages the app uses.' : k === 'build' ? 'Checks that it compiles.' : '';
+  }
+  function stepsHtml() {
+    const ic = { done: ['pass', 'okc'], running: ['loading', 'dim', 'spin'], failed: ['error', 'errc'], skipped: ['circle-slash', 'dim'], waiting: ['circle-large-outline', 'dim'] };
+    return `<ol class="msteps">${['write', 'restore', 'build'].map((k) => {
+      const st = making.steps[k] || { state: 'waiting' };
+      const [name, cls, spin] = ic[st.state];
+      return `<li class="mstep is-${st.state}">${icon(name, cls, spin || '')}<div><div class="stt">${STEP_TITLES[k]}</div><div class="dim" id="sd-${k}">${esc(stepDetail(k, st))}</div></div></li>`;
+    }).join('')}</ol>`;
+  }
+  const outHtml = (open) => `<details class="izout" ${open ? 'open' : ''}><summary>Output</summary><pre id="outLines">${esc(making.lines.slice(-300).join('\n'))}</pre></details>`;
+  function phrases(m) {
+    const v = m.settings, s = m.schema || {};
+    const auth = s.Auth ? (v.Auth ?? s.Auth.default) : ACCOUNT.some((n) => s[n]) ? 'Individual' : 'None';
+    const db = s.Database ? (v.Database ?? s.Database.default) : auth === 'Individual' ? 'Sqlite' : 'None';
+    const dbText = db === 'Sqlite' || (db === 'None' && auth === 'Individual') ? 'an SQLite database' : db === 'SqlServer' ? 'a SQL Server database' : db === 'Postgres' ? 'a PostgreSQL database' : '';
+    const authText = auth === 'None' ? '' : `${{ Individual: 'Individual', Entra: 'Entra ID', Oidc: 'OpenID Connect' }[auth] || auth} sign-in`;
+    return { dbText, authText };
+  }
+  function creatingHtml() {
+    const it = itemOf(making.id);
+    const others = making.blocked ? card(`${esc(making.name)} is still being created. Wait for it to finish, or cancel it, before choosing another app.`, '', 'info', 'plain') : '';
+    return `${others}<h2 class="title">Creating ${esc(making.name)}</h2><p class="sub dim">From ${esc(it?.name || '')}, in <span class="mono">${esc(making.target)}</span></p>
+      ${stepsHtml()}${outHtml(true)}
+      <div class="buttons cancelrow">${making.cancelling ? `<span class="dim">Stopping after this step…</span>` : btn('cancel', 'Cancel', true)}<span class="dim">Stops after the current step. The files already written stay; you can delete the folder.</span></div>`;
+  }
+  /** The ways to open it, the default first: a new window while a folder is open here (Open Here would close it). */
+  function openHtml() {
+    const o = view?.open;
+    const ways = o ? [['window', 'Open in New Window', `This window keeps ${o} and this page.`], ['here', 'Open Here', `The app replaces ${o} in this window, and this page closes.`], ['workspace', 'Add to Workspace', `${o} and ${making.name} open side by side in this window.`]]
+      : [['here', 'Open Here', 'Nothing is open in this window, so nothing closes.'], ['window', 'Open in New Window', 'This window stays empty.']];
+    return `<h3 class="next">Open it</h3><div class="ways">${ways.map(([how, t, d], i) => `<div class="way"><vscode-button ${i ? 'secondary' : ''} data-open="${how}">${t}</vscode-button><span class="dim">${esc(d)}</span></div>`).join('')}</div>
+      <p class="help">When it opens, Get Started shows the first steps: Preview with Hot Reload, then Settings and Appearance.</p>`;
+  }
+  function createdHtml() {
+    const { dbText, authText } = phrases(making);
+    const failed = making.failed, cancelled = making.kind === 'cancelled';
+    const has = [authText, dbText ? `${dbText}${/SQLite/.test(dbText) ? ' at Data/app.db' : ''}` : ''].filter(Boolean);
+    let h = `<h2 class="title">${esc(making.name)} ${failed || cancelled ? 'was created' : 'is ready'}</h2><p class="sub mono">${esc(making.target)}</p>`;
+    if (failed || cancelled) {
+      h += stepsHtml();
+      const why = cancelled ? `You stopped before ${making.skipped === 'build' ? 'the build' : 'restoring packages'}. The folder is usable: restore and build it here or after opening it.`
+        : failed === 'restore' ? 'The folder is usable, but packages didn’t restore. This is usually the network or a NuGet source. Fix it, then restore again here or after opening the app.'
+          : 'The folder is usable, but the app didn’t build. The output has the errors; open the app to fix them.';
+      h += card(esc(why), btn('restoreAgain', failed === 'build' ? 'Build Again' : cancelled ? 'Restore and Build' : 'Restore Again', true) + btn('output', 'Show Log', true), 'warning', 'warn');
+      h += outHtml(false);
+    } else {
+      h += card(`izzy wrote ${plural(making.files || 0, 'file', 'files')}, the packages restored, and the app builds.${has.length ? ` The app has ${esc(andList(has))}.` : ''}`, '', 'pass', 'ok');
+    }
+    h += openHtml();
+    h += `<p class="another"><button class="link" id="another">Create Another App</button> <span class="dim">· No Undo here: delete the folder to remove it.</span></p>`;
+    return h;
+  }
+  function noticeHtml() {
+    if (notice.kind === 'stale') { return card(`<b>${esc(notice.target)} changed after izzy checked it.</b> ${notice.files ? `${plural(notice.files, 'file', 'files')} appeared in it, so izzy wrote nothing.` : 'izzy wrote nothing.'} Your settings are kept: create the app somewhere else, or empty the folder and try again.`, `<vscode-button secondary data-reveal="${esc(notice.target)}">Show the Folder</vscode-button>`, 'warning', 'warn'); }
+    if (notice.kind === 'refused') {
+      return card(`<b>izzy couldn’t create the app.</b> ${notice.message ? `“${esc(notice.message)}”` : ''} ${notice.written ? `Some files were written to ${esc(notice.target)}; you can delete the folder.` : 'Nothing was written.'} Your settings are kept.`,
+        btn('output', 'Show Log', true) + btn('tryAgain', 'Try Again', true), 'error', 'err');
+    }
+    return '';
+  }
+
+  // ------------------------------------------------------------ the page
+
+  function listHtml() {
+    const f = listFilter.trim().toLowerCase();
+    const items = (view?.items || []).filter((x) => x.id === item || ((!listTag || x.tags.includes(listTag)) && (!f || x.name.toLowerCase().includes(f))));
+    const group = (kind, title) => { const xs = items.filter((x) => x.kind === kind); return xs.length ? `<div class="grp">${title}</div>${xs.map((x) => `<button class="item" role="option" data-item="${esc(x.id)}" aria-selected="${x.id === item}" title="${esc(x.summary)}">${icon(kind === 'kit' ? 'package' : 'window', 'ic')}<span class="name">${esc(x.name)}</span>${tierChip(x.tier)}</button>`).join('')}` : ''; };
+    const hiddenN = (view?.items?.length || 0) - items.length;
+    return group('starter', 'Starters') + group('kit', 'App kits') + (hiddenN ? `<p class="lnone dim">${plural(hiddenN, 'app', 'apps')} hidden by the filter. <button class="link" id="clearFilter">Show All</button></p>` : '');
+  }
+  const allTags = () => [...new Set((view?.items || []).flatMap((x) => x.tags))].sort((a, b) => a.localeCompare(b));
+  const tagSelect = (id) => (allTags().length ? `<vscode-single-select id="${id}" class="tagsel" aria-label="Filter by tag"><vscode-option value="" ${listTag ? '' : 'selected'}>All tags</vscode-option>${allTags().map((t) => `<vscode-option value="${esc(t)}" ${t === listTag ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>` : '');
+  const picker = () => `<div class="picker"><vscode-single-select id="pick" aria-label="App">${(view?.items || []).map((x) => `<vscode-option value="${esc(x.id)}" ${x.id === item ? 'selected' : ''}>${esc(x.name)}</vscode-option>`).join('')}</vscode-single-select>${tagSelect('pickTag')}</div>`;
+
+  function body() {
+    if (making && making.id === item) { return `<div class="tpl">${making.kind === 'creating' ? creatingHtml() : createdHtml()}</div>`; }
+    return `<div class="tpl">${itemPage()}</div>`;
+  }
+  const showBar = () => !(making && making.id === item) && !!detailOf();
+
+  let drawnAt = '';
+  function render() {
+    const app = $('app');
+    app.removeAttribute('aria-busy');
+    const where = `${item}:${making?.id === item ? making.kind : ''}`;
+    const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
+    app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
+      <div class="pane"><main id="main" class="wide apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main>${showBar() ? barHtml() : ''}</div></div>`;
+    drawnAt = where;
+    const pane = document.querySelector('.pane'), side = document.querySelector('.list');
+    if (pane) { pane.scrollTop = top; }
+    if (side) { side.scrollTop = listTop; }
+    const out = $('outLines');
+    if (out) { out.scrollTop = out.scrollHeight; }
+    after();
+  }
+
+  function barHtml() {
+    return `<div class="bar" id="bar"><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
+      <div class="row">${btn('create', 'Create App', false, canCreate() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(command?.text || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+  }
+  const BAR_KINDS = { info: ['info', 'dim'], error: ['error', 'errc'], warn: ['warning', 'warnc'], busy: ['loading', 'dim'], gate: ['lock', 'dim'] };
+  function barLine() {
+    const el = $('what');
+    if (!el) { return; }
+    const bad = Object.keys(problems());
+    const s = summary[item], g = gate();
+    let t, kind = 'info';
+    if (g === 'account') { t = 'Sign in to create the app.'; kind = 'gate'; }
+    else if (bad.length) { t = bad.length === 1 ? `Fix the ${{ Name: 'name', Location: 'location', Brand: 'brand color' }[bad[0]] || 'setting'} to create the app.` : `Fix ${bad.length} settings to create the app.`; kind = 'error'; }
+    else if (!nameOf()) { t = 'Give the app a name to see what izzy will create.'; }
+    else if (g === 'value') { const p = proPick(); t = `${choiceTitle(p[0], p[1])} needs Pro. Pick another ${labelOf(p[0]).toLowerCase()} or get Pro.`; kind = 'gate'; }
+    else if (!s || s === 'asking' || s.key !== keyOf()) { t = 'izzy is working it out…'; kind = 'busy'; }
+    else if (s.error) { t = s.error; kind = 'error'; }
+    else {
+      const { dbText, authText } = phrases({ settings: settingsOut(), schema: S() });
+      const has = [plural(s.files, 'file', 'files'), dbText, authText].filter(Boolean);
+      t = `izzy creates ${nameOf()} in ${targetOf()}: ${andList(has)}. Then the packages restore and the app builds.`;
+      if (g === 'pro') { t = `Get Pro to create ${nameOf()}. izzy would create ${andList(has)}.`; kind = 'gate'; }
+      if (s.warnings?.length) { t += ` ${s.warnings.join(' ')}`; kind = 'warn'; }
+    }
+    el.textContent = t;
+    const ic = $('whatIc');
+    const [n, cls] = BAR_KINDS[kind];
+    if (ic) { if (ic.getAttribute('name') !== n) { ic.setAttribute('name', n); } ic.setAttribute('class', cls); if (kind === 'busy') { ic.setAttribute('spin', ''); } else { ic.removeAttribute('spin'); } }
+    const c = $('create');
+    if (c) { if (canCreate()) { c.removeAttribute('disabled'); } else { c.setAttribute('disabled', ''); } }
+  }
+
+  let sendTimer;
+  function send() {
+    if (!detailOf()) { barLine(); return; }
+    clearTimeout(sendTimer);
+    const id = item;
+    sendTimer = setTimeout(() => {
+      const ok = ready();
+      if (ok) { summary[id] = 'asking'; }
+      host.postMessage({ type: 'values', id, name: nameOf(), location: locationOf(), settings: settingsOut(), preview: ok });
+      barLine();
+    }, 120);
+    barLine();
+  }
+
+  /** After typing: the lines under the fields and the bar; the fields stay as they are; then izzy is asked. */
+  function refresh() { lines(); send(); }
+  function lines() {
+    const p = problems();
+    for (const n of ['Name', 'Location', 'Brand']) {
+      const u = $('under-' + n);
+      if (!u) { continue; }
+      const help = n === 'Name' ? 'The project and its namespace take this name.' : n === 'Location' ? whereHelp() : brandHelp();
+      const bad = p[n];
+      u.className = `fl ${bad ? 'bad' : 'help'}`;
+      u.hidden = !bad && !help;
+      u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}${bad.folder ? ` <button class="link" data-reveal="${esc(bad.folder)}">Show the Folder</button>` : ''}</span>` : esc(help);
+      const tf = document.querySelector(`vscode-textfield[data-f="${n}"]`);
+      if (tf) { if (bad) { tf.setAttribute('invalid', ''); } else { tf.removeAttribute('invalid'); } }
+    }
+    const ms = $('moreSum'); if (ms) { ms.textContent = detailsSum(); }
+    barLine();
+  }
+  /** Drawn again (a choice that shows or hides others), the focus kept on the control. */
+  function again(sel) { render(); send(); document.querySelector(sel)?.focus(); }
+
+  function choose(id) {
+    if (making?.kind === 'creating' && id !== making.id) { making.blocked = true; item = making.id; render(); return; }
+    item = id; keep();
+    if (making && making.kind !== 'creating' && making.id !== id) { /* the result stays with its own item */ }
+    host.postMessage({ type: 'item', id });
+    render(); send();
+  }
+  function create() {
+    if (!canCreate()) { return; }
+    const m = { type: 'create', id: item, name: nameOf(), location: locationOf(), settings: settingsOut() };
+    notice = null;
+    making = { kind: 'creating', id: item, name: m.name, target: targetOf(), steps: {}, lines: [], settings: m.settings, schema: S(), files: summary[item]?.files || 0 };
+    render();
+    host.postMessage(m);
+  }
+
+  function wireItems() {
+    for (const b of document.querySelectorAll('[data-item]')) {
+      b.addEventListener('click', () => { choose(b.dataset.item); document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.focus({ preventScroll: true }); });
+      b.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { return; }
+        e.preventDefault();
+        const all = [...document.querySelectorAll('[data-item]')];
+        all[(all.indexOf(b) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].click();
+      });
+    }
+    $('clearFilter')?.addEventListener('click', () => { listFilter = ''; listTag = ''; keep(); render(); });
+  }
+
+  function after() {
+    wireItems();
+    $('listFilter')?.addEventListener('input', (e) => { listFilter = String(e.composedPath()[0].value ?? ''); const el = $('items'); if (el) { el.innerHTML = listHtml(); wireItems(); } });
+    for (const id of ['listTag', 'pickTag']) { $(id)?.addEventListener('change', () => { listTag = $(id).value; keep(); render(); }); }
+    $('pick')?.addEventListener('change', () => choose($('pick').value));
+    const main = $('main');
+    main?.addEventListener('input', (e) => {
+      const el = e.target.closest?.('vscode-textfield[data-f]');
+      if (!el) { return; }
+      E()[el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
+      if (el.dataset.f === 'Brand') { for (const d of document.querySelectorAll('[data-brand]')) { d.setAttribute('aria-pressed', 'false'); } }
+      refresh();
+    });
+    main?.addEventListener('change', (e) => {
+      const el = e.target.closest?.('[data-f]');
+      if (!el || el.tagName === 'VSCODE-TEXTFIELD') { return; }
+      E()[el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? el.checked : String(el.value);
+      again(`[data-f="${el.dataset.f}"]`);
+    });
+    main?.addEventListener('click', (e) => {
+      const sg = e.target.closest?.('[data-seg]');
+      if (sg) { E()[sg.dataset.seg] = sg.dataset.v; again(`[data-seg="${sg.dataset.seg}"][data-v="${sg.dataset.v}"]`); return; }
+      const bd = e.target.closest?.('[data-brand]');
+      if (bd) { E().Brand = bd.dataset.brand; again(`[data-brand="${bd.dataset.brand}"]`); return; }
+      const fx = e.target.closest?.('[data-fix]');
+      if (fx) { E()[fx.dataset.fix] = fx.dataset.to; render(); send(); document.querySelector(`[data-f="${fx.dataset.fix}"]`)?.focus(); return; }
+      const rv = e.target.closest?.('[data-reveal]');
+      if (rv) { host.postMessage({ type: 'reveal', path: rv.dataset.reveal }); return; }
+      const th = e.target.closest?.('[data-shot]');
+      if (th) { shot[item] = Number(th.dataset.shot); render(); return; }
+      const op = e.target.closest?.('[data-open]');
+      if (op) { host.postMessage({ type: 'open', how: op.dataset.open }); return; }
+      const dc = e.target.closest?.('[data-docs]');
+      if (dc) { host.postMessage({ type: 'docs', url: dc.dataset.docs }); }
+    });
+    main?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); create(); } }, true);
+    $('more')?.addEventListener('toggle', () => { const was = detailsOpen; detailsOpen = $('more').open; keep(); if (detailsOpen && !was) { render(); document.querySelector('#more > summary')?.focus(); } });
+    $('browse')?.addEventListener('click', () => host.postMessage({ type: 'browse', value: locationOf() }));
+    $('create')?.addEventListener('click', create);
+    $('copy')?.addEventListener('click', () => host.postMessage({ type: 'copy', id: item, name: nameOf(), location: locationOf(), settings: settingsOut() }));
+    $('cancel')?.addEventListener('click', () => { making.cancelling = true; render(); host.postMessage({ type: 'cancel' }); });
+    $('restoreAgain')?.addEventListener('click', () => { making = { ...making, kind: 'creating', failed: undefined, steps: { write: making.steps.write || { state: 'done', ms: 0 } }, cancelling: false }; render(); host.postMessage({ type: 'restoreAgain' }); });
+    $('another')?.addEventListener('click', () => { edits[making.id] = { Location: locationOf() }; making = null; render(); send(); document.querySelector('[data-f="Name"]')?.focus(); });
+    $('tryAgain')?.addEventListener('click', () => { notice = null; render(); send(); });
+    $('output')?.addEventListener('click', () => host.postMessage({ type: 'output' }));
+    $('signIn')?.addEventListener('click', () => host.postMessage({ type: 'signIn' }));
+    $('signUp')?.addEventListener('click', () => host.postMessage({ type: 'signUp' }));
+    for (const b of document.querySelectorAll('#getPro')) { b.addEventListener('click', () => host.postMessage({ type: 'getPro', id: item })); }
+    barLine();
+    if (!making && detailOf() && !nameOf()) { const nf = document.querySelector('[data-f="Name"]'); if (nf && document.activeElement === document.body) { setTimeout(() => nf.focus(), 0); } }
+  }
+
+  // The running step's clock.
+  setInterval(() => {
+    if (making?.kind !== 'creating' || making.id !== item) { return; }
+    for (const k of ['write', 'restore', 'build']) { const st = making.steps[k]; const el = $(`sd-${k}`); if (st?.state === 'running' && el) { el.textContent = stepDetail(k, st); } }
+  }, 1000);
+
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    switch (m.type) {
+      case 'state': {
+        view = m.view;
+        if (!view.items.some((x) => x.id === item) && view.items.length) { item = view.items[0].id; keep(); host.postMessage({ type: 'item', id: item }); }
+        render(); send(); break;
+      }
+      case 'account': if (view) { view.account = m.account; render(); send(); } break;
+      case 'item': if (!(making?.kind === 'creating')) { item = m.id; keep(); render(); send(); } break;
+      case 'detail': details[m.id] = m.detail ? { detail: m.detail } : m.gated ? { gated: true } : { error: m.error }; if (m.id === item) { render(); send(); } break;
+      case 'command': if (m.id === item) { command = m; if ($('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } refresh0(); } break;
+      case 'summary': if (m.key === keyOf()) { summary[m.id] = m; barLine(); } break;
+      case 'browsed': E().Location = m.value; render(); send(); break;
+      case 'creating': break;
+      case 'step': {
+        if (!making) { break; }
+        making.steps[m.step] = { ...m, at: Date.now() };
+        if (m.files) { making.files = m.files; }
+        if (making.id === item) { render(); }
+        break;
+      }
+      case 'line': {
+        if (!making) { break; }
+        making.lines.push(m.text);
+        const out = $('outLines');
+        if (out && making.id === item) { const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4; out.textContent = making.lines.slice(-300).join('\n'); if (atEnd) { out.scrollTop = out.scrollHeight; } }
+        break;
+      }
+      case 'cancelling': break;
+      case 'created': if (making) { Object.assign(making, { kind: 'created', failed: m.failed, error: m.error, files: m.files }); if (m.failed) { const st = making.steps; for (const k of ['restore', 'build']) { if (!st[k] || st[k].state === 'waiting') { st[k] = { state: 'skipped' }; } } } item = making.id; render(); } break;
+      case 'cancelled': if (making) { Object.assign(making, { kind: 'cancelled', skipped: m.skipped, files: m.files }); const st = making.steps; for (const k of ['restore', 'build']) { if (!st[k]) { st[k] = { state: 'skipped' }; } } item = making.id; render(); } break;
+      case 'stale': notice = { kind: 'stale', id: making?.id || item, target: m.target, files: m.files }; making = null; delete summary[item]; render(); send(); break;
+      case 'refused': notice = { kind: 'refused', id: making?.id || item, message: m.message, written: m.written, target: m.target }; making = null; render(); send(); break;
+    }
+  });
+  /** The folder's state came back: the Location line and the bar follow it (izzy isn't asked again). */
+  function refresh0() { lines(); }
+
+  new ResizeObserver(() => { const n = window.innerWidth <= 600; if (n !== narrow) { narrow = n; if (view) { render(); } } }).observe(document.body);
+
+  host.postMessage({ type: 'ready' });
+})();

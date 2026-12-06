@@ -1,0 +1,48 @@
+/* Catalog › Apps, on top of the Add page's styles (configure.css, add.css): the bits only this page has. */
+
+.apps .tshot.ashot { cursor: default; }
+.apps .thd .chip { font-size: .85em; padding: 0 6px; border-radius: 2px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.apps .anotes { margin: 0; }
+.apps .anotes .help { max-width: 90ch; margin: 0 0 4px; }
+.apps .form .f { max-width: 560px; }
+.apps .help.after { margin: 12px 0 0 12px; }
+.apps .dbody .dmore { margin: 0 0 4px 12px; }
+
+/* Sign-in's options as a row of checkboxes under the switch */
+.apps .cchips { margin-top: 4px; }
+
+/* Brand: the named colors as dots, then a hex box for any other */
+.brandrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.bdots { display: flex; gap: 8px; }
+.bdot { width: 22px; height: 22px; border-radius: 50%; padding: 0; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); cursor: pointer; }
+.bdot[aria-pressed="true"] { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.bdot:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.apps .f vscode-textfield.hexin { width: 92px; flex: none; }
+
+/* A Pro choice picked without Pro */
+.fl.pronote { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; }
+.fl.pronote vscode-icon { flex: none; margin-top: 1px; }
+
+/* Creating: the steps, each with its icon, title and what it's doing */
+.msteps { list-style: none; padding: 0; margin: 14px 0 12px; display: flex; flex-direction: column; gap: 10px; }
+.mstep { display: flex; gap: 10px; align-items: flex-start; }
+.mstep vscode-icon { flex: none; margin-top: 1px; }
+.mstep .stt { font-weight: 600; }
+.mstep.is-waiting .stt, .mstep.is-skipped .stt { color: var(--vscode-descriptionForeground); font-weight: 400; }
+.mstep.is-failed .dim { color: var(--vscode-errorForeground); }
+.okc { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
+.errc { color: var(--vscode-errorForeground); }
+details.izout { margin: 8px 0 14px; }
+details.izout summary { cursor: pointer; color: var(--vscode-descriptionForeground); padding: 4px 0; }
+details.izout pre { margin: 6px 0 0; max-height: 260px; overflow: auto; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--vscode-editor-font-family); font-size: .9em; line-height: 1.45;
+  background: var(--vscode-textCodeBlock-background, var(--vscode-editorWidget-background));
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); border-radius: 2px; }
+.cancelrow { align-items: center; }
+
+/* The ways to open it, the default first */
+.ways { display: flex; flex-direction: column; gap: 8px; }
+.way { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; align-items: center; }
+.way vscode-button { justify-self: start; }
+.apps p.another { margin-top: 18px; }
+.narrow .way { grid-template-columns: minmax(0, 1fr); gap: 2px; }

@@ -86,7 +86,7 @@ The **Catalog** view has **Pages**, **Blocks**, **Components** and **Apps**.
 
 - **Pages** and **Blocks** open their list beside each item's page, with izzy's pictures, docs and settings. Filter by name or by izzy's tags.
 - **Components** lists every component, the recent ones first. Each component's page has its picture, its render modes and its full API: options with their types and defaults, events, slots and parts.
-- **Apps** asks which starter or app kit to start a new app from.
+- **Apps** opens the starters and app kits to make a new app from.
 
 **Search Catalog** finds any item by name. Items that need a free account or Pro say so.
 
@@ -94,7 +94,7 @@ The **Catalog** view has **Pages**, **Blocks**, **Components** and **Apps**.
 
 ## Create an app
 
-**New App…** starts from a starter or an app kit. Give the app a name and a folder, choose its settings, and see the files it will create before you create it. The izzy command is there to copy.
+**New App…** opens Catalog › Apps: the starters and app kits with their pictures. Give the app a name and a folder, choose how it works and how it looks, and the page says what izzy will create, with the command to copy. **Create App** writes the files, restores the packages and builds the app in the page, then offers to open it here, in a new window, or beside the folder you have open.
 
 **Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
 
@@ -204,7 +204,6 @@ Reserving the founding price gives you Pro free while Pro is in preview. See [iz
 | `izzyblazor.theme.startApp` | On the Appearance page's **Your app** view, start the app if it isn't running. On by default. |
 | `izzyblazor.theme.saveAfterChange` | Save `App.razor` after each change on the Theme tab, so the running app picks it up. On by default. |
 | `izzyblazor.preview.position` | Where the preview opens: beside (the default), above or below the page you're editing. |
-| `izzyblazor.itemPages.reuseTab` | Show starter and app kit pages in one reused tab. On by default. |
 | `izzyblazor.formStyle` | How the remaining settings forms ask: `auto`, `quickPick` or `panel`. |
 | `izzyblazor.buildAfterApply` | Build the app after applying changes: `ask`, `always` or `never`. |
 | `izzyblazor.cliPath` | Path to the `izzy` command. Leave it as `izzy` to use the app's own or the global tool. |
