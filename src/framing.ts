@@ -206,7 +206,7 @@ export function startRelay(target: string, log: (line: string) => void = () => u
         const out: http.OutgoingHttpHeaders = { ...up.headers };
         if (out['x-frame-options']) {
           delete out['x-frame-options'];
-          if (!told) { told = true; log('Preview: removed X-Frame-Options (added by antiforgery) so pages show in the panel.'); }
+          if (!told) { told = true; log('Preview: removed X-Frame-Options (added by antiforgery) so pages show in the Preview.'); }
         }
         const csp = out['content-security-policy'];
         if (typeof csp === 'string' && /frame-ancestors/i.test(csp)) {
@@ -243,7 +243,7 @@ export function startRelay(target: string, log: (line: string) => void = () => u
     );
     upstream.on('error', (e) => {
       if (!res.headersSent) { res.writeHead(502, { 'content-type': 'text/plain' }); }
-      res.end(`The preview couldn't reach the app at ${to.origin}: ${e.message}`);
+      res.end(`The Preview couldn't reach your app at ${to.origin}: ${e.message.replace(/\.$/, '')}. Check that the app is still running, then reload.`);
     });
     req.pipe(upstream);
   });

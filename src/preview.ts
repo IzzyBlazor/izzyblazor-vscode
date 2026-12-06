@@ -175,9 +175,9 @@ export class Preview implements vscode.Disposable {
       this.relay?.relay.close();
       try {
         this.relay = { target, relay: await startRelay(target, this.log) };
-        this.log(`Preview: showing ${target} through ${this.relay.relay.url}.`);
+        this.log(`Preview: showing ${target} (served at ${this.relay.relay.url}).`);
       } catch (e) {
-        this.log(`Preview: couldn't start the relay (${String(e)}); loading the app directly.`);
+        this.log(`Preview: couldn’t start its local server (${String(e)}). Loading the app directly, so some pages may stay blank.`);
         this.relay = undefined;
         return target;
       }
@@ -218,7 +218,7 @@ export class Preview implements vscode.Disposable {
     const project = this.project;
     const route = project ? matchRoute(this.path, await this.routesOf(project)) : undefined;
     if (!route) {
-      void vscode.window.showInformationMessage(`None of the app's .razor files has a route for ${this.path}. It may come from a package or a library.`);
+      void vscode.window.showInformationMessage(`None of your app’s .razor files has the address ${this.path}. The page may come from a package or a library.`);
       return;
     }
     await this.openFile(route);
@@ -438,8 +438,8 @@ export class Preview implements vscode.Disposable {
     const running = own || !!this.attached;
     const name = own ? this.run!.project.name : this.attached?.project.name;
     this.status.text = running ? `$(${own ? 'flame' : 'globe'}) ${name}` : '';
-    this.status.tooltip = own ? `Running with hot reload${this.run!.url ? ` at ${this.run!.url}` : ''}. Click to show the preview.`
-      : this.attached ? `Showing ${name}, already running at ${this.attached.url}. Click to show the preview.` : undefined;
+    this.status.tooltip = own ? `${name} is running with hot reload${this.run!.url ? ` at ${this.run!.url}` : ''}. Click to show the Preview.`
+      : this.attached ? `${name} is already running at ${this.attached.url}. Click to show the Preview.` : undefined;
     if (running) { this.status.show(); } else { this.status.hide(); }
     setRunning(own ? this.run!.project.root.fsPath : this.attached?.project.root.fsPath, own ? this.run!.url : this.attached?.url);
     if (!this.panel) { this.changedState.fire(); return; }
@@ -450,8 +450,8 @@ export class Preview implements vscode.Disposable {
     void this.panel.webview.postMessage({
       type: 'state', running, starting: running && !base, src: base ? base + this.path : undefined,
       path: this.path, width: this.width, follow: this.follow, landscape: this.landscape,
-      liveTip: own ? `Running with hot reload${this.run!.url ? ` at ${this.run!.url}` : ''}. Changes show when you save.`
-        : this.attached ? `Already running at ${this.attached.url}, started outside VS Code. Changes show when it reloads them.` : undefined,
+      liveTip: own ? `Your app is running with hot reload${this.run!.url ? ` at ${this.run!.url}` : ''}. Changes show when you save.`
+        : this.attached ? `Your app was started outside VS Code and is running at ${this.attached.url}. Changes show when the app reloads them.` : undefined,
       size: (() => { const d = SIZES[this.width]; return d ? (this.landscape ? [d[1], d[0]] : d) : null; })(),
     });
     this.panel.title = `Preview ${this.path}`;
@@ -547,15 +547,15 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   <div class="seg" role="group" aria-label="Size">
     <button type="button" data-width="phone" aria-pressed="false" aria-label="Phone" title="Phone · 390 × 844">${PHONE}</button>
     <button type="button" data-width="tablet" aria-pressed="false" aria-label="Tablet" title="Tablet · 768 × 1024">${TABLET}</button>
-    <button type="button" data-width="desktop" aria-pressed="true" aria-label="Desktop" title="Desktop · the panel's full size">${DESKTOP}</button>
+    <button type="button" data-width="desktop" aria-pressed="true" aria-label="Desktop" title="Desktop · the Preview’s full size">${DESKTOP}</button>
   </div>
   <button type="button" class="ib rotate" data-msg="rotate" aria-label="Rotate" title="Turn to landscape" hidden><i class="codicon codicon-sync" aria-hidden="true"></i></button>
   <span class="dims" aria-live="polite"></span>
   <span class="sep wide" aria-hidden="true"></span>
   <div class="tools wide">
-    <button type="button" class="ib" data-msg="browser" aria-label="Open in Browser" title="Open in Browser. Use this if the preview stays blank."><i class="codicon codicon-link-external" aria-hidden="true"></i></button>
-    <button type="button" class="ib" data-msg="place" aria-label="Where the Preview Opens…" title="Where the Preview opens: beside, above or below the editor"><i class="codicon codicon-editor-layout" aria-hidden="true"></i><i class="codicon codicon-chevron-down" aria-hidden="true"></i></button>
-    <button type="button" class="ib" data-msg="terminal" aria-label="Show the App's Output" title="Show the app's output"><i class="codicon codicon-output" aria-hidden="true"></i></button>
+    <button type="button" class="ib" data-msg="browser" aria-label="Open in Browser" title="Open in Browser. Use this if the Preview stays blank."><i class="codicon codicon-link-external" aria-hidden="true"></i></button>
+    <button type="button" class="ib" data-msg="place" aria-label="Choose Where the Preview Opens…" title="Where the Preview opens: beside, above or below the editor"><i class="codicon codicon-editor-layout" aria-hidden="true"></i><i class="codicon codicon-chevron-down" aria-hidden="true"></i></button>
+    <button type="button" class="ib" data-msg="terminal" aria-label="Show the App’s Output" title="Show the app’s output"><i class="codicon codicon-output" aria-hidden="true"></i></button>
   </div>
   <button type="button" class="ib more" aria-label="More Actions" aria-haspopup="menu" aria-expanded="false" title="More actions"><i class="codicon codicon-ellipsis" aria-hidden="true"></i></button>
   <span class="sep wide live-sep" aria-hidden="true" hidden></span>
@@ -565,11 +565,11 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   </div>
 </div></div>
 <div class="menu" role="menu" aria-label="More actions" hidden>
-  <button type="button" role="menuitem" class="mfile" data-msg="openFile"><i class="codicon codicon-file-code" aria-hidden="true"></i><span>Open This Page's File</span></button>
+  <button type="button" role="menuitem" class="mfile" data-msg="openFile"><i class="codicon codicon-file-code" aria-hidden="true"></i><span>Open This Page’s File</span></button>
   <button type="button" role="menuitem" data-msg="browser"><i class="codicon codicon-link-external" aria-hidden="true"></i><span>Open in Browser</span></button>
   <div class="msep" role="separator"></div>
-  <button type="button" role="menuitem" data-msg="place"><i class="codicon codicon-editor-layout" aria-hidden="true"></i><span>Where the Preview Opens…</span></button>
-  <button type="button" role="menuitem" data-msg="terminal"><i class="codicon codicon-output" aria-hidden="true"></i><span>Show the App's Output</span></button>
+  <button type="button" role="menuitem" data-msg="place"><i class="codicon codicon-editor-layout" aria-hidden="true"></i><span>Choose Where the Preview Opens…</span></button>
+  <button type="button" role="menuitem" data-msg="terminal"><i class="codicon codicon-output" aria-hidden="true"></i><span>Show the App’s Output</span></button>
 </div>
 <div class="stage"><div class="msg" hidden></div><div class="fit" hidden><div class="device"><iframe title="Page preview"></iframe></div></div></div>
 <script nonce="${nonce}">
@@ -593,7 +593,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   new ResizeObserver(layout).observe(stage);
   const setFollow = (on) => {
     follow.classList.toggle('on', on); follow.setAttribute('aria-checked', String(on));
-    follow.title = on ? 'Follow Editor (on): shows the page you’re editing' : 'Follow Editor (off): stays on this page';
+    follow.title = on ? 'Follow Editor is on: the Preview shows the page you’re editing.' : 'Follow Editor is off: the Preview stays on this page.';
   };
   // The ⋯ menu (narrow panels): under its button, closed by a choice, Escape or a click elsewhere.
   const closeMenu = (refocus) => { if (menu.hidden) return; menu.hidden = true; more.setAttribute('aria-expanded', 'false'); if (refocus) more.focus(); };
@@ -679,8 +679,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     } else {
       fit.hidden = true; frame.removeAttribute('src'); msg.hidden = false;
       msg.innerHTML = data.starting
-        ? 'Starting the app with hot reload…<br>The first build can take a little while.'
-        : 'The app isn’t running.<br><vscode-button data-msg="start" icon="flame">Start with Hot Reload</vscode-button>';
+        ? 'Starting your app with hot reload…<br>The first build can take a little while.'
+        : 'Your app isn’t running.<br><vscode-button data-msg="start" icon="flame">Start with Hot Reload</vscode-button>';
     }
     layout();
   });
