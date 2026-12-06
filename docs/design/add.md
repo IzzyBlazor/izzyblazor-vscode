@@ -242,3 +242,5 @@ Links in blocks point at pages the app may not have (privacy, contact, get-start
 **D9, many models (Dec 6, Israel):** the model tabs overflowed with eleven ticked. Up to four stay tabs; more are a dropdown, "Settings for [Workspace ▾]", with "N of M" and ‹ › to step, in the list's order. Built in alpha.182.
 
 **D1's fields table (Dec 6):** a bordered table with headings Field, Type, Link shown by, In the dialog (In the form for Pages), a line under each row, the grip first. Built in alpha.183. Where it differs from the board: long text is in the dialog in izzy's data, so it shows a check with "long text", not "No · long text".
+
+**D4, Details (Dec 6):** the section is its own fold, its line only what differs from the defaults; open, four groups in one column: Words and navigation (Plural and Singular labeled, an icon picker), Search and filters (one Pro label, + Field, Show filters in), Data (the store and the context once), Files (folder, layout, render mode). Built in alpha.184, except the icon picker (a text field until the `list icons` picker), and D4's "or replace that page" under a taken address (izzy refuses it; hand-off 40's answer has no replace).

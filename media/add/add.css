@@ -345,3 +345,18 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 
 .cmp .tparam .lab { font-weight: 600; margin-bottom: 2px; }
 .cmp .tparam .help { margin: 0; }
+/* 3 Details (D4): the section heading is the fold, its line what differs; four groups in one column. */
+details.dsec > summary { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 8px; cursor: pointer; list-style: none; }
+details.dsec > summary::-webkit-details-marker { display: none; }
+details.dsec > summary .num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .85em; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+details.dsec > summary .dhead { display: flex; flex-direction: column; min-width: 0; }
+details.dsec > summary .st { font-size: 1.1em; font-weight: 600; margin-top: 1px; }
+details.dsec > summary .st::after { content: '\25B6'; font-size: .6em; margin-left: 8px; vertical-align: 2px; color: var(--vscode-descriptionForeground); }
+details.dsec[open] > summary .st::after { content: '\25BC'; }
+details.dsec > summary .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.dsec > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.dgrp { font-size: .8em; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); margin: 16px 0 2px 12px; display: flex; gap: 6px; align-items: center; }
+.dbody > .dgrp:first-child { margin-top: 4px; }
+.sublab { display: flex; flex-direction: column; gap: 2px; font-size: .9em; color: var(--vscode-descriptionForeground); }
+.sublab vscode-textfield { color: var(--vscode-foreground); }
+

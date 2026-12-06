@@ -460,7 +460,7 @@
     if (tm) { h += fieldsHtml(tm); }
     if (several() && tm) { h += readOnlyWords(tm); }
     h += `<div class="divider"></div>` + sec(2, 'Pages', 'Choose what gets made and who may use it.') + pagesHtml();
-    h += `<div class="divider"></div>` + sec(3, 'Details', 'Each has a good default.') + detailsHtml();
+    h += `<div class="divider"></div>` + detailsHtml();
     return h;
   }
 
@@ -601,6 +601,25 @@
     return `<div class="f" data-field="Access">${lab('Who may open them')}${seg}<div class="arows">${rows}</div></div>`;
   }
 
+  /** Details' line: only what differs from izzy's defaults (D4), read from what the page sends izzy. */
+  function detailsSum() {
+    const v = crudValues(), tm = tabModel(), out = [];
+    if (v.Plural || v.Singular) { out.push(`${C().Plural ?? cdef('Plural')} / ${C().Singular ?? cdef('Singular')}`); }
+    if (v.Nav === false) { out.push('no link in the navigation'); } else if (v.Icon) { out.push(`icon ${v.Icon}`); }
+    const n = (k) => (tm ? listOf(tm, k).length : 0);
+    if (v.Search) { out.push(n('Search') ? `search ${plural(n('Search'), 'field', 'fields')}` : 'no search'); }
+    if (v.Filters) { out.push(n('Filters') ? plural(n('Filters'), 'filter', 'filters') : 'no filters'); }
+    if (v.FilterStyle) { out.push({ Bar: 'filters in a bar', Header: 'filters in column headers', Both: 'filters in a bar and headers' }[v.FilterStyle] || ''); }
+    if (v.Store) { out.push(STORES[v.Store] || v.Store); }
+    if (v.Context) { out.push(v.Context); }
+    if (v.Connection) { out.push(v.Connection); }
+    if (v.Folder || v.Name) { out.push(folderPath()); }
+    if (v.Layout) { out.push(v.Layout); }
+    if (v.Render) { out.push(`render ${v.Render}`); }
+    return out.filter(Boolean).join(' · ') || 'izzy’s defaults';
+  }
+
+  /** 3 Details (D4): the section is its own fold, its line what differs; inside, four groups in one column. */
   function detailsHtml() {
     const tm = tabModel();
     const mm = modelBy(C().Model);
@@ -608,51 +627,51 @@
     const store = cval('Store');
     const pl = String(C().Plural ?? cdef('Plural') ?? ''), one = String(C().Singular ?? cdef('Singular') ?? '');
     const search = tm ? listOf(tm, 'Search') : [], filters = tm ? listOf(tm, 'Filters') : [];
-    const sum = narrow ? `${STORES[store] || store} · words · navigation · search · folder`
-      : [STORES[store] || store, several() ? '' : `words ${pl}/${one}`, cval('Nav') === false ? 'no link in the navigation' : 'in the navigation', search.length ? `search ${search.join(', ')}` : 'no search', folderPath()].filter(Boolean).join(' · ');
     const can = isPro();
     const stores = (izzyOf('crudGrid').Store?.enum || []).map((x) => [x, `${STORES[x] || x}${proTier('Store', x) && labelPro() ? ' (Pro)' : ''}`]);
     const ctx = (mm?.contexts || []);
-    // "AppDbContext · DefaultConnection (SQLite)": the context the pages use, and the app's connection from database --json.
     const db = view.app?.db || {};
     const ctxNow = String(cval('Context') || ctx[0] || db.context || '');
     const connNow = String(C().Connection || db.connection || '');
-    const storeNote = store === 'Ef' ? [ctxNow, connNow ? `${connNow}${db.provider ? ` (${db.provider})` : ''}` : ''].filter(Boolean).join(' · ') : store === 'Memory' ? 'The data is kept in memory and lost when the app stops.' : '';
     const chipList = (n, list) => list.map((x) => `<span class="chip">${esc(x)}${can ? `<vscode-icon name="close" action-icon size="12" data-unpick="${n}" data-v="${esc(x)}" label="Remove ${esc(x)}"></vscode-icon>` : ''}</span>`).join('');
     const adder = (n, list) => {
       if (!can || !tm) { return ''; }
       const left = choices(tm, n).filter((x) => !list.includes(x));
       if (!left.length) { return ''; }
-      return addingTo === n ? select('', `Add a column to ${n}`, [['', 'Choose a column…'], ...left.map((x) => [x, x])], '', `data-addcol="${n}" class="addsel"`)
-        : `<vscode-button secondary data-adding="${n}">${icon('add')} Column</vscode-button>`;
+      return addingTo === n ? select('', `Add a field to ${n}`, [['', 'Choose a field…'], ...left.map((x) => [x, x])], '', `data-addcol="${n}" class="addsel"`)
+        : `<vscode-button secondary data-adding="${n}">${icon('add')} Field</vscode-button>`;
     };
     const forTab = several() && tm ? ` <span class="dim">for ${esc(tm)}</span>` : '';
-    const searchHtml = `<div class="f" data-field="Search">${lab('Search', `${forTab}${pro()}`)}<div class="chips">${search.length ? chipList('Search', search) : '<span class="dim">No search.</span>'}${adder('Search', search)}
-        ${!can && search.length ? btn('noSearch', 'No Search', true) : ''}${!can && !search.length && tm && usual(tm, 'Search').length ? btn('izzySearch', 'Use izzy’s Search', true) : ''}</div>
-      ${can ? '' : '<p class="help">Picking them is Pro.</p>'}</div>`;
+    const grp = (title, extra = '') => `<div class="dgrp">${esc(title)}${extra}</div>`;
     const styles = [['Bar', 'A bar'], ['Header', 'Column headers'], ['Both', 'Both']];
     const style = cval('FilterStyle') === 'Default' || !cval('FilterStyle') ? (pages ? 'Bar' : 'Header') : cval('FilterStyle');
-    const filtersHtml = `<div class="f" data-field="Filters">${lab('Filters', `${forTab}${pro()}`)}<div class="chips">${filters.length ? chipList('Filters', filters) : '<span class="dim">No filters.</span>'}${adder('Filters', filters)}</div>
-      <div class="segrow"><span class="dim">Where</span><div class="seg" role="radiogroup" aria-label="Where the filters go">${styles.map(([x, t]) => `<button role="radio" data-fstyle="${x}" aria-pressed="${style === x}">${t}</button>`).join('')}</div></div>
-      ${can ? '' : '<p class="help">Picking them is Pro.</p>'}</div>`;
     const layouts = view.app?.layouts || [];
     const conn = ['Dapper', 'Http'].includes(store);
-    // Entity Framework: the connection and the context as one choice ("DefaultConnection · AppDbContext"); Dapper and an
-    // API: the connection's name. In memory needs neither.
-    const pair = (x) => [connNow || db.connection, x].filter(Boolean).join(' · ');
-    const connHtml = store === 'Ef' && (ctx.length || db.context) ? `<div class="f" data-field="Context">${lab('Connection and context')}${select('Context', 'Connection and context', (ctx.length ? ctx : [db.context]).map((x) => [x, pair(x)]), ctxNow)}</div>`
+    // Entity Framework: the context and the app's connection as one choice ("AppDbContext · DefaultConnection (SQLite)");
+    // Dapper and an API: the connection's name. In memory needs neither.
+    const pair = (x) => [x, connNow ? `${connNow}${db.provider ? ` (${db.provider})` : ''}` : ''].filter(Boolean).join(' · ');
+    const connHtml = store === 'Ef' && (ctx.length || db.context) ? `<div class="f" data-field="Context">${lab('Context')}${select('Context', 'Context', (ctx.length ? ctx : [db.context]).map((x) => [x, pair(x)]), ctxNow)}</div>`
       : conn ? `<div class="f" data-field="Connection">${lab('Connection')}${textField('Connection', C().Connection ?? '', 'Connection', db.connection || 'DefaultConnection')}</div>` : '';
     const inner = [
-      `<div class="f" data-field="Store">${lab('Where the data lives')}${select('Store', 'Where the data lives', stores, store)}${storeNote ? `<p class="help">${esc(storeNote)}</p>` : ''}</div>`,
-      several() ? '' : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight">${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</div>
-        <p class="help">The pages use these words, as in “Add a ${esc(one)}” and “3 ${esc(pl)}”.</p></div>`,
-      `<div class="f" data-field="Nav">${lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}${textField('Icon', C().Icon ?? '', 'Icon', String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1]?.replace(/^Lucide\./, '') || ''), 'class="icon"')}</div></div>`,
-      searchHtml, filtersHtml,
-      `<div class="grid2"><div class="f" data-field="FolderPath">${lab('Folder')}${folderField('FolderPath', folderPath(), '')}</div>
-        ${layouts.length > 1 ? `<div class="f" data-field="Layout">${lab('Layout')}${select('Layout', 'Layout', layouts.map((l) => [l, l]), C().Layout || defaultLayout() || layouts[0])}</div>` : '<div></div>'}
-        <div class="f" data-field="Render">${lab('Render mode')}${select('Render', 'Render mode', (izzyOf('crudGrid').Render?.enum || []).map((x) => [x, x]), cval('Render'))}</div>${connHtml}</div>`,
+      several() ? '' : grp('Words and navigation'),
+      several() ? grp('Navigation') : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Plural${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}</label><label class="sublab">Singular${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</label></div>
+        <p class="help">Reads as “Add a ${esc(one)}” and “3 ${esc(pl)}”.</p></div>`,
+      `<div class="f" data-field="Nav">${several() ? '' : lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}<span class="dim">Icon</span>${textField('Icon', C().Icon ?? '', 'Icon', String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1]?.replace(/^Lucide\./, '') || ''), 'class="icon"')}</div></div>`,
+      grp('Search and filters', ` ${pro()}`),
+      `<div class="f" data-field="Search">${lab('Search in', forTab)}<div class="chips">${search.length ? chipList('Search', search) : '<span class="dim">No search.</span>'}${adder('Search', search)}
+        ${!can && search.length ? btn('noSearch', 'No Search', true) : ''}${!can && !search.length && tm && usual(tm, 'Search').length ? btn('izzySearch', 'Use izzy’s Search', true) : ''}</div></div>`,
+      `<div class="f" data-field="Filters">${lab('Filter by', forTab)}<div class="chips">${filters.length ? chipList('Filters', filters) : '<span class="dim">No filters.</span>'}${adder('Filters', filters)}</div></div>`,
+      `<div class="f" data-field="FilterStyle">${lab('Show filters in')}<div class="seg" role="radiogroup" aria-label="Show filters in">${styles.map(([x, t]) => `<button role="radio" data-fstyle="${x}" aria-pressed="${style === x}">${t}</button>`).join('')}</div>
+        ${can ? '' : '<p class="help">These are izzy’s picks for the model. Picking your own is Pro; turning search off is free.</p>'}</div>`,
+      grp('Data'),
+      `<div class="f" data-field="Store">${lab('Where the data lives')}${select('Store', 'Where the data lives', stores, store)}${store === 'Memory' ? '<p class="help">The data is kept in memory and lost when the app stops.</p>' : ''}</div>`,
+      connHtml,
+      grp('Files'),
+      `<div class="f" data-field="FolderPath">${lab('Folder')}${folderField('FolderPath', folderPath(), '')}</div>`,
+      layouts.length > 1 ? `<div class="f" data-field="Layout">${lab('Layout')}${select('Layout', 'Layout', layouts.map((l) => [l, l]), C().Layout || defaultLayout() || layouts[0])}</div>` : '',
+      `<div class="f" data-field="Render">${lab('Render mode')}${select('Render', 'Render mode', (izzyOf('crudGrid').Render?.enum || []).map((x) => [x, x]), cval('Render'))}</div>`,
     ].join('');
-    return `<details class="more" id="more" ${moreOpen.has('crud') ? 'open' : ''}><summary><span class="mt">More settings</span><span class="dim" id="moreSum">${esc(sum)}</span></summary>${inner}</details>`;
+    return `<details class="dsec" id="more" ${moreOpen.has('crud') ? 'open' : ''}><summary><span class="num">3</span><span class="dhead"><span class="st">Details</span><span class="dim" id="moreSum">${esc(detailsSum())}</span></span></summary><div class="dbody">${inner}</div></details>`;
   }
 
   /** "One page at /deals where people who have ViewRecords list, add, edit and delete Deals." */
@@ -1991,7 +2010,7 @@
   /** After typing: the lines under the fields, the placeholders that follow the name, the bar; the fields stay as they are. */
   function refresh() {
     if (!view?.settings?.[item] || phase[K(item)]?.kind && phase[K(item)].kind !== 'undone') { return; }
-    if (isCrud(item)) { send(); crudRouteLine(); return; }
+    if (isCrud(item)) { send(); crudRouteLine(); const ds = $('moreSum'); if (ds) { ds.textContent = detailsSum(); } return; }
     if (isBlk(item)) { blkRefresh(); return; }
     const p = problems();
     const notes = {
