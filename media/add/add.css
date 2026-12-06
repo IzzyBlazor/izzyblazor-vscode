@@ -360,4 +360,6 @@ details.dsec > summary:focus-visible { outline: 1px solid var(--vscode-focusBord
 .dbody > .dgrp:first-child { margin-top: 4px; }
 .sublab { display: flex; flex-direction: column; gap: 2px; font-size: .9em; color: var(--vscode-descriptionForeground); }
 .sublab vscode-textfield { color: var(--vscode-foreground); }
-
+/* Under a block's picture: the picture is one set of choices; the docs have them live. */
+.shotnote { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; }
+.shotnote vscode-icon { flex: none; margin-top: 1px; }

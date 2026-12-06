@@ -69,7 +69,7 @@ Mostly built in a sandbox without VS Code or a real izzy, tested with Node harne
 
 **Not yet seen in VS Code:** live hot reload; the rest of the Theme page (contrast on the new sample, color dragging, Your app); the audit; the shell pickers; New App; drag and drop; Wrap/Unwrap/Extract; most other views. I can't drive VS Code's UI from here: Israel runs the checks and pastes the IzzyBlazor log. SuperCRM isn't under git, so after a check that writes, clean it up (see `docs/test-2026-11-28.md`).
 
-## Where things stand (0.1.0-alpha.185, Dec 6)
+## Where things stand (0.1.0-alpha.186, Dec 6)
 
 0.1.0-alpha.N replaced 0.19.0. Since then: bugs 1 to 4 from `docs/test-2026-11-28.md` fixed; Undo Last Change; Check Setup's F5 row; audit sign-in (stage 4); Maintain â€º Generated removed until stage 5; and alpha.31 made the minimum, with the contract-1 code (the extension writing files through Refactor Preview, version checks, the step-by-step Pages for a Model) deleted.
 

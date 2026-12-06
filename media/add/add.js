@@ -1246,6 +1246,9 @@
     const groups = [['Needs', b.requires || []], ['Yours to finish', kept.filter(isFinish)], ['Good to know', kept.filter((c) => !isFinish(c))]].filter(([, xs]) => xs.length);
     if (groups.length) { h += `<dl class="bnotes">${groups.map(([t, xs]) => `<dt>${esc(t)}</dt><dd>${xs.map((x) => `<p>${md(x)}</p>`).join('')}</dd>`).join('')}</dl>`; }
     h += shotHtml(b);
+    // The picture is one set of choices; picking others doesn't change it, so say where to see them (Israel, Dec 6).
+    const looks = Object.values(b.settings || {}).some((x) => !x['x-hidden'] && (Array.isArray(x.enum) || x.type === 'boolean'));
+    if (b.docs && looks) { h += `<p class="help shotnote">${icon('info', 'dim')}<span>This picture shows the default choices and doesn’t change as you pick others. The docs have a live demo you can try. <button class="link" data-docs="${esc(b.docs)}">Try the Live Demo ↗</button></span></p>`; }
     const off = gate === 'account' || gate === 'pro';
     h += `<div class="form ${off ? 'dimmed' : ''}" data-form>${blkForm(b)}${placeHtml(b)}</div>`;
     return h;
