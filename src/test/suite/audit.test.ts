@@ -24,12 +24,12 @@ suite('Accessibility audit and sign-in', () => {
 
     await shownMessage(CHECKED, 300_000);
     const runs = izzyRuns.filter((a) => a[0] === 'audit');
-    assert.ok(runs.length >= 2 && !runs[0].includes('--sign-in'), `The first audit should be signed out: ${JSON.stringify(runs[0])}`);
-    assert.ok(runs[1].join(' ').includes('--sign-in sample'), `The second should sign in as the sample user: ${JSON.stringify(runs[1])}\nShown:\n${shownText()}`);
-    assert.ok(fs.existsSync(file('.izzy/sign-in.json')), 'izzy should keep the sign-in for later audits.');
+    assert.ok(runs.length >= 2 && !runs[0].includes('--login'), `The first audit should be signed out: ${JSON.stringify(runs[0])}`);
+    assert.ok(runs[1].join(' ').includes('--login sample'), `The second should sign in as the sample user: ${JSON.stringify(runs[1])}\nShown:\n${shownText()}`);
+    assert.ok(fs.existsSync(file('.izzy/login.json')), 'izzy should keep the sign-in for later audits.');
 
     await vscode.commands.executeCommand('izzy.audit.signOut');
     await shownMessage(/^izzy no longer signs in to /, 60_000);
-    assert.ok(!fs.existsSync(file('.izzy/sign-in.json')), 'Sign Out should delete the kept sign-in.');
+    assert.ok(!fs.existsSync(file('.izzy/login.json')), 'Sign Out should delete the kept sign-in.');
   });
 });

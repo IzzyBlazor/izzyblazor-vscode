@@ -147,7 +147,18 @@
   }
   const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
   const unreadable = (id) => view.errors?.[id] && status('err', 'error', `<b>izzy couldn’t read this.</b> ${esc(view.errors[id])}`);
-  const warnList = (ws) => (ws?.length ? `<ul class="warnings">${ws.map((w) => `<li>${icon('warning')}<span>${esc(w)}</span></li>`).join('')}</ul>` : '');
+  /** izzy's detail for a warning (`warningsDetail`): its id, the fix as an izzy command, a docs link. */
+  const detailOf = (state, w) => (state?.warningsDetail || []).find((d) => d.message === w);
+  const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'in', 'on', 'for', 'and', 'or', 'with']);
+  /** izzy's fix label as a button: Title Case, an ellipsis for the review that follows ("Change Them to AppTitle…"). */
+  const fixLabel = (l) => `${String(l).split(' ').map((w, i) => (i && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ')}…`;
+  const fixBtn = (d) => (d?.fix && d.id ? `<button class="link" data-fix="${esc(d.id)}">${esc(fixLabel(d.fix.label))}</button>` : '');
+  const docsBtn = (d) => (d?.docs ? `<button class="link" data-link="${esc(d.docs)}">Learn More</button>` : '');
+  /**
+   * izzy's warnings, each with its fix and docs link when izzy gives them (`state`: the tab's state, for
+   * `warningsDetail`; an entry the page reworded is `{ text, d }`).
+   */
+  const warnList = (ws, state) => (ws?.length ? `<ul class="warnings">${ws.map((x) => { const w = typeof x === 'string' ? x : x.text; const d = typeof x === 'string' ? detailOf(state, x) : x.d; return `<li>${icon('warning')}<span>${esc(w)}${d?.fix || d?.docs ? ` ${fixBtn(d)} ${docsBtn(d)}` : ''}</span></li>`; }).join('')}</ul>` : '');
 
   // ------------------------------------------------------------ review, in place of the tab
 
@@ -252,16 +263,8 @@
     From: { label: 'From address', placeholder: 'noreply@example.com', help: 'Use an address your email service lets you send from.' },
     FromName: { label: 'From name', placeholder: 'Your app’s name' },
   };
-  // The extension's own list until izzy gives one (hand-off 46).
-  const PRESETS = [
-    { id: 'mailpit', title: 'Mailpit on this machine', values: { Host: 'localhost', Port: '1025', Security: 'none', UserName: '' },
-      note: 'Mailpit is a test inbox on this machine: email is caught, never sent. Start it with docker run -p 8025:8025 -p 1025:1025 axllent/mailpit, then open http://localhost:8025.' },
-    { id: 'resend', title: 'Resend', values: { Host: 'smtp.resend.com', Port: '587', Security: 'starttls', UserName: 'resend' },
-      note: 'Put an API key from resend.com in Password. The From address must be on a domain you verified there.' },
-    { id: 'sendgrid', title: 'SendGrid', values: { Host: 'smtp.sendgrid.net', Port: '587', Security: 'starttls', UserName: 'apikey' },
-      note: 'Put an API key from SendGrid in Password. The From address must be a sender you verified there.' },
-    { id: 'other', title: 'Other server', values: { Host: '', Port: '587', Security: 'auto', UserName: '' }, note: 'Fill in your email service’s SMTP settings: its server, port and sign-in.' },
-  ];
+  /** izzy's starting points for email (`x-presets`): a service's server, port and security; the password stays the person's. */
+  const presetsOf = () => view.email?.settings?.['x-presets'] || [];
 
   function emailHtml() {
     const e = view.email;
@@ -298,10 +301,13 @@
     const card = chk ? (chk.check?.ok
       ? `<div class="card ok"><div class="head">${icon('pass')}Connected</div>izzy signed in to ${esc(host)}. Nothing was sent.</div>`
       : `<div class="card err"><div class="head">${icon('error')}${esc(checkTitle(chk, host))}</div>${esc(chk.check?.error?.message || chk.error || '')}</div>`) : '';
-    const left = `<section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(e.warnings)}${card}</section>`;
+    const left = `<section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(e.warnings, e)}${card}</section>`;
     // Settings: izzy's, in its order, Port beside Security.
-    const f = (n) => (p[n] ? field('email', n, p[n], n === 'Password' ? { ...EMAIL[n], has: !!e.password?.set } : EMAIL[n]) : '');
-    const presets = set ? '' : `<vscode-label>Start from</vscode-label><div class="seg" role="group" aria-label="Start from">${PRESETS.map((x) => `<button data-preset="${x.id}" aria-pressed="${preset === x.id}">${esc(x.title)}</button>`).join('')}</div>${preset ? `<p class="preset">${esc(PRESETS.find((x) => x.id === preset).note)}</p>` : ''}`;
+    const picked = set ? undefined : presetsOf().find((x) => x.id === preset);
+    // A preset's password hint replaces the field's own line.
+    const f = (n) => (p[n] ? field('email', n, p[n], n === 'Password' ? { ...EMAIL[n], has: !!e.password?.set, ...(picked?.passwordHint ? { help: picked.passwordHint } : {}) } : EMAIL[n]) : '');
+    const list = presetsOf();
+    const presets = set || !list.length ? '' : `<vscode-label>Start from</vscode-label><div class="seg" role="group" aria-label="Start from">${list.map((x) => `<button data-preset="${esc(x.id)}" aria-pressed="${preset === x.id}">${esc(x.title)}</button>`).join('')}</div>${picked ? `<p class="preset">${esc(picked.description)}${picked.docs ? ` <button class="link" data-link="${esc(picked.docs)}">Learn More</button>` : ''}</p>` : ''}`;
     const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up Email'}</h2>${presets}
       ${f('Host')}<div class="row2">${f('Port')}${f('Security')}</div>${f('UserName')}${f('Password')}${f('From')}${f('FromName')}
       ${emailBar()}</section>`;
@@ -404,7 +410,7 @@
     } else if (chk) {
       card = `<div class="card err"><div class="head">${icon('error')}Couldn’t open the database</div>${esc(c?.error?.message || chk.error || '')}</div>`;
     }
-    const left = `<section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(d.warnings)}${card}</section>`;
+    const left = `<section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(d.warnings, d)}${card}</section>`;
 
     const picked = dbKind();
     const kinds = `<div class="f ${modified('database', 'Provider', p.Provider) ? 'mod' : ''}" data-field="Provider"><vscode-label id="kindLabel">Kind</vscode-label>
@@ -595,16 +601,17 @@
     const w = signInWay();
     const i = a.individual;
     const missing = ws.filter((x) => x.has && x.noSecret);
-    // Forwarded headers: izzy says so as a field too, so the status line says it with its fix, the why folded under it
-    // (hand-off 48 for the rest). It's about deploying, not this machine: one line, not a card.
-    const proxy = a.forwardedHeaders === false && i;
-    const rest = proxy ? a.warnings.filter((x) => !/UseForwardedHeaders/.test(x)) : a.warnings;
+    // Forwarded headers (izzy's `forwarded-headers` warning): the status line says it with izzy's fix, the why folded
+    // under it. It's about deploying, not this machine: one line, not a card.
+    const proxyD = (a.warningsDetail || []).find((d) => d.id === 'forwarded-headers');
+    const proxy = !!proxyD;
+    const rest = proxy ? a.warnings.filter((x) => x !== proxyD.message) : a.warnings;
     const who = `People sign in with ${esc(andList(a.providers.map((p) => p.title)))}`;
     const why = proxy ? ` <button class="link" id="proxyWhy" aria-expanded="${proxyWhy}" aria-controls="proxyMore">Why?</button>
       <div class="more" id="proxyMore" ${proxyWhy ? '' : 'hidden'}><p>Behind Fly, Cloudflare or a load balancer, your app sees the proxy’s http request instead of the browser’s https one, so sign-in’s redirect addresses are wrong. On this machine nothing is wrong.</p>
-      <p>The fix has Program.cs read the real address from the proxy’s X-Forwarded headers. It trusts those headers from anyone, so the app must be reachable only through the proxy. <button class="link" data-link="https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer">Learn More</button></p></div>` : '';
+      <p>The fix has Program.cs read the real address from the proxy’s X-Forwarded headers. It trusts those headers from anyone, so the app must be reachable only through the proxy. ${docsBtn(proxyD)}</p></div>` : '';
     const proxyLine = proxy ? ' Signing in will fail behind a proxy until Program.cs reads its headers.' : '';
-    const fix = proxy ? btn('fixProxy', 'Add to Program.cs…') : '';
+    const fix = proxy && proxyD.fix ? `<vscode-button data-fix="forwarded-headers">${esc(fixLabel(proxyD.fix.label))}</vscode-button>` : '';
     const st = !a.providers.length
       ? status('none', 'account', '<b>Nobody signs in to your app.</b> Pick a way to add: accounts kept in its database (with Google, Microsoft or GitHub logins on top), or one way instead of them.')
       : missing.length
@@ -616,7 +623,7 @@
       const rows = ws.filter((x) => x.group === g);
       return rows.length ? `<div class="grp">${label}</div>${rows.map((x) => `<button class="item ${x.blocked ? 'blocked' : ''}" data-way="${esc(x.id)}" aria-selected="${x.id === way}"><span class="name">${esc(x.title)}</span><span class="rule">${x.has ? icon(x.noSecret ? 'warning' : 'pass', 'st') : ''}${esc(wayState(x))}</span></button>`).join('')}` : '';
     }).join('');
-    return st + warnList(rest) + `<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div>`;
+    return st + warnList(rest, a) + `<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div>`;
   }
 
   function wayHtml(w) {
@@ -731,18 +738,23 @@
       <h3>Also checked in <span class="dim">${p.parts.length}</span></h3>${p.parts.length ? uses(cut('parts', p.parts), (u) => `<span>${esc(u.path)}</span><span class="addr">line ${u.line}</span>`) + more('parts', p.parts) : '<p class="dim">No other file checks it.</p>'}`;
   }
 
+  /** izzy's settings for `policy add` in this app: the CRM kit's have no Authenticated or Claim. */
+  const policyProps = () => view.policies?.desc?.parameters?.properties || {};
+
   function policyForm(pv) {
     const d = newPolicy || {};
-    const roles = (pv?.roles || []).map((r) => `<vscode-checkbox data-role="${esc(r)}" label="${esc(r)}" ${(d.Roles || []).includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
+    const props = policyProps();
+    const known = props.Role?.items?.['x-suggestions'] || pv?.roles || [];
+    const roles = known.map((r) => `<vscode-checkbox data-role="${esc(r)}" label="${esc(r)}" ${(d.Roles || []).includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
     return `<h2 class="title">New Policy</h2><p class="sub">The policy goes in ${esc(pv?.file || 'Security/Policies.cs')}. A page that names it lets in only the people below.</p>
-      <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">The name starts with a capital letter, then letters and digits.</p><p class="bad" id="pNameBad" hidden></p></div>
+      <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">The name starts with a capital letter and uses only letters, digits and underscores.</p><p class="bad" id="pNameBad" hidden></p></div>
       <div class="f"><vscode-label>What it allows</vscode-label><vscode-textfield id="pDesc" placeholder="Editing invoices" value="${esc(d.Description || '')}"></vscode-textfield></div>
       <h3>Who gets in</h3>
       <div class="f"><vscode-label>Roles</vscode-label>${roles ? `<div class="checks">${roles}</div>` : ''}
         <vscode-textfield id="pMore" placeholder="${roles ? 'Other roles, separated by commas' : 'Admin, Billing'}" value="${esc(d.more || '')}"></vscode-textfield></div>
-      <div class="f"><vscode-label>Claims</vscode-label><vscode-textfield id="pClaims" placeholder="department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
-        <p class="help">Use type=value, or a type alone, separated by commas.</p></div>
-      <div class="f"><vscode-checkbox id="pAuth" label="Anyone signed in" ${d.Authenticated ? 'checked' : ''}></vscode-checkbox></div>
+      ${props.Claim ? `<div class="f"><vscode-label>Claims</vscode-label><vscode-textfield id="pClaims" placeholder="department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
+        <p class="help">Use type=value, or a type alone, separated by commas.</p></div>` : ''}
+      ${props.Authenticated ? `<div class="f"><vscode-checkbox id="pAuth" label="Anyone signed in" ${d.Authenticated ? 'checked' : ''}></vscode-checkbox></div>` : ''}
       <p class="bad" id="pWhoBad" hidden></p>
       <div class="bar"><div class="line"><span class="what">izzy shows the files it changes before anything is written.</span>${btn('pReview', 'Review Changes')}${(pv?.policies || []).length ? btn('pCancel', 'Cancel', true) : ''}</div>
         <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands.policies || '')}</span><vscode-icon name="copy" action-icon id="pCopy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
@@ -753,10 +765,11 @@
     newPolicy = {
       Name: $('pName').value.trim(), Description: $('pDesc').value.trim(),
       Roles: [...document.querySelectorAll('[data-role]')].filter((c) => c.checked).map((c) => c.dataset.role),
-      more: $('pMore').value, Authenticated: $('pAuth').checked, claims: $('pClaims').value,
+      more: $('pMore').value, Authenticated: !!$('pAuth')?.checked, claims: $('pClaims')?.value || '',
     };
   }
-  const policyValues = (d) => ({ Name: d.Name, Roles: [...new Set([...(d.Roles || []), ...split(d.more)])], Authenticated: d.Authenticated, Claims: split(d.claims), Description: d.Description });
+  /** What `policy add` takes, by izzy's setting names. */
+  const policyValues = (d) => ({ Name: d.Name, Role: [...new Set([...(d.Roles || []), ...split(d.more)])], Authenticated: d.Authenticated, Claim: split(d.claims), Description: d.Description });
   let policyTimer;
   /** The command for what's typed, a moment after typing stops. */
   function askPolicyCommand() {
@@ -766,14 +779,17 @@
   function submitPolicy() {
     readPolicy();
     const d = newPolicy, all = view.policies?.policies || [];
-    const why = !d.Name ? 'Name the policy.' : !/^[A-Z][A-Za-z0-9]*$/.test(d.Name) ? 'Start the name with a capital letter, then use only letters and digits.'
+    const pattern = new RegExp(policyProps().Name?.pattern || '^[A-Z][A-Za-z0-9_]*$');
+    const why = !d.Name ? 'Name the policy.' : !pattern.test(d.Name) ? 'Start the name with a capital letter, then use only letters, digits and underscores.'
       : all.some((p) => p.name.toLowerCase() === d.Name.toLowerCase()) ? `Your app has a policy named ${d.Name} already.` : '';
     $('pNameBad').hidden = !why; $('pNameBad').textContent = why;
     const roles = [...new Set([...d.Roles, ...split(d.more)])], claims = split(d.claims);
     const none = !roles.length && !claims.length && !d.Authenticated;
-    $('pWhoBad').hidden = !none; $('pWhoBad').textContent = none ? 'Choose who gets in: a role, a claim or anyone signed in.' : '';
+    const props = policyProps();
+    const ask = props.Claim && props.Authenticated ? 'a role, a claim or anyone signed in' : props.Claim ? 'a role or a claim' : props.Authenticated ? 'a role or anyone signed in' : 'a role';
+    $('pWhoBad').hidden = !none; $('pWhoBad').textContent = none ? `Choose who gets in: ${ask}.` : '';
     if (why || none) { return; }
-    host.postMessage({ type: 'addPolicy', values: { ...policyValues(d), Roles: roles, Claims: claims } });
+    host.postMessage({ type: 'addPolicy', values: policyValues(d) });
   }
 
   // ------------------------------------------------------------ App
@@ -816,11 +832,16 @@
       let m;
       if (/AppName/.test(w) || /no description/.test(w)) { continue; }
       if ((m = /^(.+?):(\d+)'s AppBrand says "(.+?)"/.exec(w))) { (brands[m[1]] ??= []).push({ line: m[2], says: m[3] }); continue; }
-      if ((m = /^(\d+) pages? uses? <PageTitle>/.exec(w))) { add('NameInTitle', `${plural(Number(m[1]), 'page sets its', 'pages set their')} own title with &lt;PageTitle&gt;, which leaves the name off. <button class="link" id="appTitles">Change Them to AppTitle…</button>`); continue; }
+      const d = detailOf(a, w);
+      if (d?.id === 'page-titles') {
+        const n = Number(/^(\d+) pages?/.exec(w)?.[1] || 0);
+        add('NameInTitle', `${n ? plural(n, 'page sets its', 'pages set their') : 'Some pages set their'} own title with &lt;PageTitle&gt;, which leaves the name off. ${fixBtn(d)}`);
+        continue;
+      }
       if (/180px PNG/.test(w)) { sizes.push('180 px for an iPhone’s home screen'); continue; }
       if (/192 and 512px PNG/.test(w)) { sizes.push('192 and 512 px for Android and installed apps'); continue; }
       if ((m = /og:image is (\S+?),/.exec(w))) { add('SocialImage', `In production, link previews need the whole address (https://your-site${esc(m[1])}). izzy can only write the path.`); continue; }
-      top.push(w.replace(/\s*izzy app set\b.*?\bsets it\./, ''));
+      top.push({ text: w.replace(/\s*izzy app set\b.*?\bsets it\./, ''), d });
     }
     if (sizes.length) { add('Icons', `Add these PNG sizes: ${esc(sizes.join('; '))}.`); }
     // One line for the header, however many places in a layout say another name.
@@ -865,7 +886,7 @@
         : '<div class="social empty"><vscode-button secondary data-browse="SocialImage">Choose an Image…</vscode-button></div>'}
       <p class="help">Sites show this image when someone shares a link to the app. 1200 × 630 is usual.</p>${social ? notes.html.SocialImage || '' : ''}</div>`;
     const right = `<section><h2>Icons and link preview</h2>${iconsField}${f('BrandIcon')}${socialField}${f('SocialTitle', { placeholder: shownName })}</section>`;
-    return st + warnList(notes.top) + `<div class="appcols" data-barhost>${left}${right}${appBar()}</div>`;
+    return st + warnList(notes.top, a) + `<div class="appcols" data-barhost>${left}${right}${appBar()}</div>`;
   }
 
   function appBar() {
@@ -952,7 +973,9 @@
     for (const b of document.querySelectorAll('[data-preset]')) {
       b.addEventListener('click', () => {
         preset = b.dataset.preset;
-        Object.assign(edits.email, PRESETS.find((x) => x.id === preset).values);
+        // izzy's values as the fields hold them (Port is a number in izzy's list).
+        const values = presetsOf().find((x) => x.id === preset)?.values || {};
+        Object.assign(edits.email, Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v)])));
         render();
         askCommand();
       });
@@ -998,7 +1021,6 @@
       const value = s.type === 'array' ? shownList(tab, b.dataset.browse, s).slice(-1)[0] : shownValue(tab, b.dataset.browse, s);
       b.addEventListener('click', () => host.postMessage({ type: 'browse', tab, field: b.dataset.browse, value, ...(accept ? { accept } : {}), ...(s.type === 'array' ? { many: true } : {}) }));
     }
-    $('appTitles')?.addEventListener('click', () => host.postMessage({ type: 'appTitles' }));
     // The App tab: a site icon taken out of the list, the link preview image taken out.
     for (const b of document.querySelectorAll('[data-unicon]')) {
       b.addEventListener('click', () => {
@@ -1021,7 +1043,7 @@
     for (const b of document.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
     wireRoles();
     $('proxyWhy')?.addEventListener('click', () => { proxyWhy = !proxyWhy; $('proxyMore').hidden = !proxyWhy; $('proxyWhy').setAttribute('aria-expanded', String(proxyWhy)); });
-    $('fixProxy')?.addEventListener('click', () => host.postMessage({ type: 'fix', id: 'forwardedHeaders' }));
+    for (const b of document.querySelectorAll('[data-fix]')) { b.addEventListener('click', () => host.postMessage({ type: 'fix', tab, id: b.dataset.fix })); }
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }
     for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }
     for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }

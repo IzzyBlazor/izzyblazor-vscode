@@ -11,6 +11,16 @@ export const CONFIG_NAMES: Record<ConfigId, string> = { email: 'Email', database
 
 interface Schema { type: 'object'; properties: Record<string, SettingSchema>; required?: string[] }
 
+/** One of izzy's warnings with what it knows about it (`warningsDetail`, beside `warnings` in the same order). */
+export interface WarningDetail {
+  /** Stable across releases (`forwarded-headers`, `page-titles`); null for a sentence izzy doesn't classify yet. */
+  id: string | null;
+  message: string;
+  /** An izzy command that fixes it, without --project, to preview with --dry-run --json. */
+  fix?: { args: string[]; label: string };
+  docs?: string;
+}
+
 /** `<email|database> check --json`'s `check`, also on stdout when it exits 1. */
 export interface ConfigCheck {
   ok: boolean;
@@ -30,6 +40,7 @@ export interface EmailState {
   password: { set: boolean; key: string; inSettings: boolean };
   settings: Schema;
   warnings: string[];
+  warningsDetail?: WarningDetail[];
   check?: ConfigCheck;
 }
 
@@ -42,6 +53,7 @@ export interface DatabaseState {
   migrations: { folder: string; ids: string[]; provider: string } | null;
   settings: Schema;
   warnings: string[];
+  warningsDetail?: WarningDetail[];
   check?: ConfigCheck;
 }
 
@@ -82,7 +94,10 @@ export interface AuthState {
   policies: Policy[] | null;
   policiesFile: { path: string } | null;
   settings: { properties: Record<string, SettingSchema | ProviderSchema> };
+  /** The roles `user set --role` takes: Security/Roles.cs's, the CRM kit's, else the ones the policies ask for. */
+  roles?: { name: string; source: string; path?: string | null }[];
   warnings: string[];
+  warningsDetail?: WarningDetail[];
 }
 
 /** One of `izzy app --json`'s `icons`: a site icon linked in App.razor's head, read from its file. */
@@ -95,6 +110,7 @@ export interface AppState {
   settings: Schema;
   icons: AppIcon[];
   warnings: string[];
+  warningsDetail?: WarningDetail[];
 }
 
 export type ConfigState = EmailState | DatabaseState | AuthState | AppState;
@@ -372,7 +388,7 @@ export function signInView(a: AuthState): { ways: SignInWay[]; roles: string[] }
       registerAt: where ? { url, text: url ? where.replace(url, '').replace(/^[\s,]+/, '') : where } : undefined,
     };
   });
-  return { ways, roles: policyRoles(a) };
+  return { ways, roles: appRoles(a) };
 }
 
 const isSecretLike = (s: SettingSchema) => !!s.writeOnly || !!s['x-secret'] || s['x-format'] === 'password';
@@ -388,9 +404,9 @@ export function policyRule(p: Policy): string {
   return parts.join('; ') || 'anyone';
 }
 
-/** The roles the app's policies ask for: what `user set --role` takes when the app has no Users page. */
-export function policyRoles(a: AuthState): string[] {
-  return [...new Set((a.policies ?? []).flatMap((p) => p.roles))];
+/** The app's roles as izzy lists them: what `user set --role` and `policy add --role` take. */
+export function appRoles(a: AuthState): string[] {
+  return (a.roles ?? []).map((r) => r.name);
 }
 
 /** A file that names a policy: a page behind it (its `@attribute [Authorize(Policy = …)]`), or a part checked in code. */
@@ -455,16 +471,22 @@ export function appArgs(state: AppState, values: Record<string, unknown>): strin
   return out;
 }
 
-/** `policy add <Name> --role … --authenticated --claim … --description …`. */
-export function policyArgs(v: Record<string, unknown>): string[] {
-  const list = (x: unknown) => (Array.isArray(x) ? x.map((e) => String(e).trim()).filter(Boolean) : []);
-  return [
-    'policy', 'add', String(v.Name ?? '').trim(),
-    ...list(v.Roles).flatMap((r) => ['--role', r]),
-    ...(v.Authenticated === true || v.Authenticated === 'true' ? ['--authenticated'] : []),
-    ...list(v.Claims).flatMap((c) => ['--claim', c]),
-    ...(typeof v.Description === 'string' && v.Description.trim() ? ['--description', v.Description.trim()] : []),
-  ];
+/**
+ * `policy add <Name> …` from izzy's own schema (`policy add --help --json`): the name as its word, then each setting
+ * the app's schema has (the CRM kit's has no Authenticated or Claim), lists with no empty entries, a false or empty one
+ * left out.
+ */
+export function policyArgs(desc: ItemDescription, v: Record<string, unknown>): string[] {
+  const out = ['policy', 'add', String(v.Name ?? '').trim()];
+  for (const [name, s] of Object.entries(desc.parameters.properties)) {
+    if (s['x-positional'] || !(name in v)) { continue; }
+    const flag = `--${s['x-option'] || name.toLowerCase()}`;
+    const x = v[name];
+    if (Array.isArray(x)) { for (const e of x) { if (String(e).trim()) { out.push(flag, String(e).trim()); } } continue; }
+    if (x === true || x === 'true') { out.push(flag); continue; } // --authenticated alone
+    if (typeof x === 'string' && x.trim()) { out.push(flag, x.trim()); }
+  }
+  return out;
 }
 
 /** A column of a table, as `database tables --json` gives it. */

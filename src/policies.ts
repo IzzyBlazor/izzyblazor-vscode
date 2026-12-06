@@ -3,7 +3,8 @@
 // (hand-off 45).
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { AuthState, policyRoles, policyRule, policyUses } from './configure';
+import type { ItemDescription } from './cli';
+import { appRoles, AuthState, policyRule, policyUses } from './configure';
 import { pageTitle, plainAddress } from './pages';
 import { ProjectInfo } from './project';
 
@@ -13,6 +14,8 @@ export interface PoliciesView {
   file?: string;
   signIn: boolean;
   roles: string[];
+  /** izzy's `policy add --help --json`: New Policy's settings (the CRM kit's has no Authenticated or Claim). */
+  desc?: ItemDescription;
   policies: {
     name: string; summary?: string; rule: string; roles: string[]; claims: string[]; authenticated: boolean; path?: string; line?: number;
     pages: { title: string; address?: string; path: string; line: number }[];
@@ -20,7 +23,7 @@ export interface PoliciesView {
   }[];
 }
 
-export async function policiesViewOf(project: ProjectInfo, a: AuthState): Promise<PoliciesView> {
+export async function policiesViewOf(project: ProjectInfo, a: AuthState, desc?: ItemDescription): Promise<PoliciesView> {
   const policies = a.policies ?? [];
   const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.{razor,cs}'), '**/{bin,obj,node_modules}/**', 5000);
   const files = await Promise.all(found.map(async (u) => ({
@@ -33,7 +36,8 @@ export async function policiesViewOf(project: ProjectInfo, a: AuthState): Promis
     app: project.name,
     file: own,
     signIn: a.providers.length > 0,
-    roles: policyRoles(a),
+    roles: appRoles(a),
+    desc,
     policies: policies.map((p) => ({
       name: p.name, summary: p.summary ?? undefined, rule: policyRule(p), roles: p.roles, claims: p.claims, authenticated: p.authenticated,
       path: p.path, line: p.line,

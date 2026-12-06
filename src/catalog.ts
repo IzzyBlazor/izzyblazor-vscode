@@ -10,8 +10,6 @@ const KIND_GROUPS: { label: string; kinds: Kind[]; icon: string }[] = [
   { label: 'Blocks', kinds: ['block', 'section'], icon: 'layout' },
   { label: 'Components', kinds: ['component'], icon: 'code' },
 ];
-// No Recipes group: izzy's one recipe, Email (SMTP), is `izzy email add smtp` now, set up in Project › Configure.
-// Search Catalog still finds it, and its page's Set Up… opens Configure (hand-off 43).
 
 /** izzy's blank page (`page`) and component (`razor`): in Project › Add, so not in the Catalog view. */
 const GENERIC = new Set(['page', 'razor']);
@@ -51,7 +49,7 @@ export class CatalogProvider implements vscode.TreeDataProvider<Node> {
   constructor(private readonly izzy: Izzy) {}
 
   /**
-   * With an app open, what goes into it comes first (Pages, Blocks, Recipes) and Starters and App kits wait in
+   * With an app open, what goes into it comes first (Pages, Blocks) and Starters and App kits wait in
    * one closed "New apps" section at the bottom. With no app, starting one is the first thing, so they lead.
    */
   private hasProject = false;

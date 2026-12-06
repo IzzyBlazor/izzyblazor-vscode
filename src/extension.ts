@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
+import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, appRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
@@ -603,8 +603,6 @@ function addItemOf(item: ListItem): AddItemId | undefined {
 async function addItem(item?: ListItem, at?: { file: string; line: number; uri?: vscode.Uri }) {
   item ??= await searchCatalog(catalog);
   if (!item) { return; }
-  // A recipe (Email) is set up with its own commands, as Project › Configure does.
-  if (item.kind === 'recipe' && (CONFIG_IDS as string[]).includes(item.id)) { return configurePage(item.id as ConfigId); }
   // Blocks and page templates: the Add page on the item, which shows its own gates; from + or a drop, at the line.
   const onPage = addItemOf(item);
   if (onPage) {
@@ -1252,6 +1250,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     undo: () => undoLastChange(false),
     build: (p) => buildApp(p.root),
     giveRoles: (p, v) => giveRoles({ project: p, ...v, page: true }),
+    policyDesc,
     addPolicy: (p, values, page) => addPolicy(p, values, page),
     tables: (p) => izzy.json<DbTables>(['database', 'tables', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }),
     pull: async (p, args, page) => {
@@ -1267,9 +1266,14 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
   await showConfigure(project, host, area, areas);
 }
 
-/** `policy add`: the extension's form (izzy has no schema for it yet, hand-off 44), then the change reviewed. */
+/** izzy's settings for `policy add` in this app (its roles as suggestions; the CRM kit's has no Authenticated or Claim). */
+function policyDesc(project: ProjectInfo): Promise<ItemDescription> {
+  return izzy.kept<ItemDescription>(['policy', 'add', '--help', '--json', '--project', project.csproj.fsPath], project.root.fsPath);
+}
+
+/** `policy add` from the Policies tab's New Policy, with izzy's settings, then the change reviewed. */
 async function addPolicy(project: ProjectInfo, values: Record<string, unknown>, page?: ReviewPage): Promise<boolean> {
-  const result = await dryRunAndReview([...policyArgs(values), '--project', project.csproj.fsPath], project, `the ${String(values.Name)} policy`, { page, build: !page });
+  const result = await dryRunAndReview([...policyArgs(await policyDesc(project), values), '--project', project.csproj.fsPath], project, `the ${String(values.Name)} policy`, { page, build: !page });
   if (result === 'applied') { izzy.forget(); changed(); }
   return result === 'applied';
 }
@@ -1357,7 +1361,7 @@ async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: stri
   if (!roles) {
     const CONFIRM = 'Confirm their email';
     const picked = await vscode.window.showQuickPick([
-      ...policyRoles(state).map((r) => ({ label: r, description: (state.policies ?? []).filter((p) => p.roles.includes(r)).map((p) => p.name).join(', ') })),
+      ...appRoles(state).map((r) => ({ label: r, description: (state.policies ?? []).filter((p) => p.roles.includes(r)).map((p) => p.name).join(', ') })),
       { label: '', kind: vscode.QuickPickItemKind.Separator },
       { label: CONFIRM, description: 'Lets them sign in without the confirmation email' },
     ], { title: `Give ${email.trim()} Roles`, canPickMany: true, placeHolder: 'The roles to give (the ones the app’s policies ask for)', ignoreFocusOut: true });

@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 4, izzy 0.1.0-alpha.33) ----
+// ---- The contract as built (contract 5, izzy 0.1.0-alpha.34) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
@@ -80,6 +80,8 @@ export interface SettingSchema {
   description?: string;
   pattern?: string;
   'x-option'?: string;
+  /** Given as a word, not an option (`policy add <Name>`). */
+  'x-positional'?: boolean;
   'x-priority'?: 'important';
   'x-hidden'?: boolean;
   // Components only:
@@ -238,8 +240,6 @@ export function itemCommand(item: Pick<ListItem, 'id' | 'kind'>): string[] {
   if (item.kind === 'starter' || item.kind === 'kit') { return ['new', item.kind, item.id]; }
   if (item.kind === 'component') { return ['add', 'component', item.id, '--tag', '--at', '<file>:<line>:<col>']; }
   if (item.id === 'crud') { return ['add', 'crud', '<Model>']; }
-  // A recipe is set up by its own command group (Project › Configure), not `add`.
-  if (item.kind === 'recipe' && item.id === 'email') { return ['email', 'add', 'smtp']; }
   if (item.id === 'razor' || item.id === 'page') { return ['add', item.id, '--name', '<Name>']; }
   return ['add', ...itemWords(item)];
 }
@@ -280,8 +280,8 @@ export class CliError extends Error {
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with: the latest release (contract 4). */
-export const MIN_CLI = '0.1.0-alpha.33';
+/** The oldest izzy this extension works with: the latest release (contract 5). */
+export const MIN_CLI = '0.1.0-alpha.34';
 
 // ---- Running it ----
 

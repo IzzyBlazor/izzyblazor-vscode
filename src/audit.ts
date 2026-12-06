@@ -35,13 +35,13 @@ export interface AuditPage {
   accessDenied?: boolean;
   signInCommand?: string;
 }
-/** How the run was signed in: `as` is null after --sign-in (a window), a name with --sign-in sample. */
+/** How the run was signed in: `as` is null after --login (a window), a name with --login sample. */
 export interface AuditSignIn { as?: string | null; at?: string; kept?: boolean; }
 export interface AuditResult {
   version?: string; at?: string; widths?: number[]; schemes?: string[]; pages?: AuditPage[];
   landed?: unknown;
   signIn?: AuditSignIn;
-  /** The command izzy suggests for signing in: `izzy audit /deals --run --sign-in sample` when the app has a sample user. */
+  /** The command izzy suggests for signing in: `izzy audit /deals --run --login sample` when the app has a sample user. */
   signInCommand?: string;
   warnings?: string[];
   baseline?: { file?: string; at?: string; new?: unknown; fixed?: unknown };
@@ -682,19 +682,19 @@ export class Audit implements vscode.Disposable {
   }
 
   /**
-   * Whether the app's kit has a sample user (izzy's suggested command says `--sign-in sample`, or
-   * `.izzy/items.json` names the CRM kit), and whether izzy keeps a sign-in for it (`.izzy/sign-in.json`).
+   * Whether the app's kit has a sample user (izzy's suggested command says `--login sample`, or
+   * `.izzy/items.json` names the CRM kit), and whether izzy keeps a sign-in for it (`.izzy/login.json`).
    */
   private async refreshSignIn(project: ProjectInfo, result?: AuditResult) {
     const commands = [result?.signInCommand, ...(result?.pages ?? []).map((p) => p.signInCommand)].filter(Boolean) as string[];
-    let sample = commands.some((c) => /--sign-in\s+sample\b/.test(c));
+    let sample = commands.some((c) => /--login\s+sample\b/.test(c));
     if (!sample) {
       try {
         const items = JSON.parse((await readText(vscode.Uri.joinPath(project.root, '.izzy', 'items.json'))).replace(/^﻿/, '')) as { items?: { id?: string }[] };
         sample = (items.items ?? []).some((i) => i.id === 'crm');
       } catch { /* no record of items */ }
     }
-    const kept = await vscode.workspace.fs.stat(vscode.Uri.joinPath(project.root, '.izzy', 'sign-in.json')).then(() => true, () => false);
+    const kept = await vscode.workspace.fs.stat(vscode.Uri.joinPath(project.root, '.izzy', 'login.json')).then(() => true, () => false);
     this.signInState = { sample, kept };
     void vscode.commands.executeCommand('setContext', 'izzy.audit.signedIn', kept);
     this.tree.refresh();
@@ -713,7 +713,7 @@ export class Audit implements vscode.Disposable {
   async signOut() {
     const project = this.project ?? (await pickProject({ requireIzzy: true }));
     if (!project) { return; }
-    const captured = await this.izzy.capture(['audit', '--sign-out'], { cwd: project.root.fsPath });
+    const captured = await this.izzy.capture(['audit', '--logout'], { cwd: project.root.fsPath });
     await this.refreshSignIn(project);
     if (captured.code !== 0) {
       const c = await vscode.window.showErrorMessage('izzy couldn’t sign out. The log has the details.', 'Show Log');
@@ -746,7 +746,7 @@ export class Audit implements vscode.Disposable {
     const what = site ? 'the whole app' : paths.join(', ');
     // --json alone writes no files: --out names the folder for report.md, results.json and tasks.md.
     const out = path.join(project.root.fsPath, '.izzy', 'audit', new Date().toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z'));
-    const signInArgs = signIn === 'sample' ? ['--sign-in', 'sample'] : signIn ? ['--sign-in'] : [];
+    const signInArgs = signIn === 'sample' ? ['--login', 'sample'] : signIn ? ['--login'] : [];
     const args = ['audit', ...paths, '--run', ...(site ? ['--site'] : []), ...signInArgs, '--project', project.csproj.fsPath, '--json', '--out', out];
     // report.html has a picture of each element.
     const baseline = this.scopes[scope] ? ['--baseline', this.scopes[scope]] : [];

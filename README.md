@@ -16,7 +16,7 @@ Changes to your files are shown for review before they're written, and every cha
 ## Requirements
 
 - **.NET 10 SDK** or later.
-- **The `izzy` tool, 0.1.0-alpha.33 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
+- **The `izzy` tool, 0.1.0-alpha.34 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
 
   ```
   dotnet tool install -g IzzyBlazor.Cli --prerelease

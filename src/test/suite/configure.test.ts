@@ -5,7 +5,6 @@ import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import { hasPro, labelsPro } from '../../account';
 import { tierLabel } from '../../catalog';
-import { itemCommand } from '../../cli';
 import { behindText, policyArgs, pullArgs } from '../../configure';
 import { pageAccess } from '../../pages';
 import { findProjects } from '../../project';
@@ -147,7 +146,11 @@ suite('Configure', () => {
 
   test('Email in the page: review beside it, Apply, Undo; Discard writes nothing', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'email' });
-    await until(() => lastState());
+    const st = await until(() => lastState());
+    // izzy's presets reach the page (Start from), each with the settings it fills.
+    const presets = (st.view.email!.settings as unknown as { 'x-presets'?: { id: string; values: Record<string, unknown> }[] })['x-presets'] ?? [];
+    assert.deepStrictEqual(presets.map((p) => p.id), ['mailpit', 'resend', 'sendgrid', 'other']);
+    assert.strictEqual(presets[0].values.Host, 'localhost');
     // The command shown as the settings are typed.
     posted.length = 0;
     await fromPage({ type: 'command', tab: 'email', values: { Host: 'smtp.example.com', From: 'noreply@example.com' } });
@@ -242,7 +245,7 @@ suite('Configure', () => {
     closeConfigure();
   });
 
-  test('Change Them to AppTitle: reviewed in the page, only the tag names change, then undone', async () => {
+  test('Change Them to AppTitle: izzy’s fix for its page-titles warning, reviewed in the page, then undone', async () => {
     // The app's .razor files on disk (open documents may be stale after reset()).
     const razors = (dir = file('')): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? (/^(bin|obj|node_modules|wwwroot)$/.test(e.name) ? [] : razors(path.join(dir, e.name))) : e.name.endsWith('.razor') ? [path.join(dir, e.name)] : []);
@@ -253,12 +256,16 @@ suite('Configure', () => {
     }
     const before = read();
     const using = [...before].filter(([, t]) => /<PageTitle\b/.test(t)).map(([f]) => f);
+    // izzy asked again now that the pages changed: its warning carries the fix.
+    await vscode.commands.executeCommand('izzy.refresh');
     posted.length = 0;
     await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
-    await until(() => lastState());
+    const st = await until(() => lastState());
+    const detail = st.view.app!.warningsDetail?.find((d) => d.id === 'page-titles');
+    assert.deepStrictEqual(detail?.fix?.args, ['app', 'set', '--titles', 'app'], JSON.stringify(st.view.app!.warningsDetail));
     const review = async () => {
       posted.length = 0;
-      const done = fromPage({ type: 'appTitles' });
+      const done = fromPage({ type: 'fix', tab: 'app', id: 'page-titles' });
       const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined);
       return { r, done };
     };
@@ -277,6 +284,7 @@ suite('Configure', () => {
     assert.ok(posted.some((m) => (m as { type: string }).type === 'applied'));
     const now = read();
     for (const [f, t] of before) { assert.strictEqual(now.get(f), t.replace(/<(\/?)PageTitle\b/g, '<$1AppTitle'), f); }
+    assert.ok(izzyRuns.some((a) => bare(a).slice(0, 4).join(' ') === 'app set --titles app' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join(' | '));
     await fromPage({ type: 'undo' });
     same('Undo should leave the pages as they were');
     closeConfigure();
@@ -316,14 +324,17 @@ suite('Configure', () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
     const st = await until(() => lastState());
     assert.strictEqual((st.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders, false, 'SuperCRM has no UseForwardedHeaders.');
+    const detail = st.view.auth!.warningsDetail?.find((d) => d.id === 'forwarded-headers');
+    assert.deepStrictEqual(detail?.fix?.args, ['auth', 'set', '--forwarded-headers'], JSON.stringify(st.view.auth!.warningsDetail));
+    assert.ok(detail?.docs?.startsWith('https://'), 'izzy gives a docs link.');
     posted.length = 0;
-    const done = fromPage({ type: 'fix', id: 'forwardedHeaders' });
+    const done = fromPage({ type: 'fix', tab: 'auth', id: 'forwarded-headers' });
     const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
     assert.deepStrictEqual(r.files.map((f) => f.path), ['Program.cs'], 'Only Program.cs changes.');
     await fromPage({ type: 'decide', apply: true });
     await done;
     assert.ok(/UseForwardedHeaders\(\)/.test(fs.readFileSync(file('Program.cs'), 'utf8')), 'Program.cs should call UseForwardedHeaders.');
-    assert.ok(izzyRuns.some((a) => a[0] === 'auth' && a[1] === 'add' && a[2] === 'individual' && a.includes('--expect')));
+    assert.ok(izzyRuns.some((a) => bare(a).slice(0, 3).join(' ') === 'auth set --forwarded-headers' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join(' | '));
     // Read again after the change: izzy no longer warns.
     const after = await until(() => { const s = lastState(); return s && (s.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders === true ? s : undefined; });
     assert.ok(!after.view.auth!.warnings.some((w) => /UseForwardedHeaders/.test(w)));
@@ -409,12 +420,22 @@ suite('Configure', () => {
     closeConfigure();
   });
 
-  test('New Policy: policy add with its roles, written with --expect, then undone', async () => {
-    // What the page sends: the roles picked and typed, no empty entries.
-    assert.deepStrictEqual(policyArgs({ Name: 'X', Roles: [], Authenticated: true, Claims: ['department=Sales'] }), ['policy', 'add', 'X', '--authenticated', '--claim', 'department=Sales']);
+  test('New Policy: policy add from izzy’s settings, with its roles, written with --expect, then undone', async () => {
+    // izzy's settings for policy add in this app: its roles as suggestions; a CRM kit app's leave out Authenticated and Claim.
+    await vscode.commands.executeCommand('izzy.configure', { id: 'policies' });
+    const st = await until(() => { const s = lastState(); return s?.view.policies?.desc ? s : undefined; });
+    const desc = st.view.policies!.desc!;
+    const props = desc.parameters.properties;
+    assert.deepStrictEqual(props.Role.items?.['x-suggestions'], ['Admin', 'Manager', 'Viewer']);
+    assert.strictEqual(props.Name['x-positional'], true);
+    assert.ok(!props.Authenticated && !props.Claim, 'The CRM kit’s policies are by role only.');
+    assert.deepStrictEqual(st.view.policies!.roles, ['Admin', 'Manager', 'Viewer'], 'izzy’s roles.');
+    closeConfigure();
+    // What the page sends: the roles picked and typed, no empty entries; a setting the schema lacks is left out.
+    assert.deepStrictEqual(policyArgs(desc, { Name: 'X', Role: ['Admin', ''], Authenticated: true, Claim: ['department=Sales'], Description: ' ' }), ['policy', 'add', 'X', '--role', 'Admin']);
     let applied: string[] = [];
     answer(...ALONG, [APPLY, 'Apply'], [DONE, () => { applied = differences(); return 'Undo'; }]);
-    await vscode.commands.executeCommand('izzy.addPolicy', { values: { Name: 'ViewBilling', Roles: ['Admin', 'Manager', ''], Authenticated: false, Claims: [] } });
+    await vscode.commands.executeCommand('izzy.addPolicy', { values: { Name: 'ViewBilling', Role: ['Admin', 'Manager', ''], Authenticated: false, Claim: [] } });
     assert.ok(izzyRuns.some((a) => bare(a).slice(0, 7).join(' ') === 'policy add ViewBilling --role Admin --role Manager'), izzyRuns.map((a) => a.join(' ')).join(' | '));
     await shownMessage(UNDID);
     assert.ok(applied.includes('changed Security/Policies.cs'), `The policy should be added. Differences: ${applied.join(', ')}`);
@@ -556,9 +577,5 @@ suite('Configure', () => {
       'Product’s CRUD pages don’t show Sku, new in the database.',
       'Product’s CRUD pages use Code and Old, which the database no longer has. They won’t build until they’re taken out of them.',
     ]);
-  });
-
-  test('the catalog’s Email recipe shows izzy’s real command', () => {
-    assert.deepStrictEqual(itemCommand({ id: 'email', kind: 'recipe' }), ['email', 'add', 'smtp']);
   });
 });

@@ -8,7 +8,7 @@
 // through the messages below. This side runs izzy, opens files and diffs, and keeps nothing the page can work out.
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ChangeSet, CliError, commandLine, jsonIn } from './cli';
+import { ChangeSet, CliError, commandLine, ItemDescription, jsonIn } from './cli';
 import { copyText } from './copy';
 import { appArgs, AppState, DbTables, policyArgs, PullChoice, pullArgs } from './configure';
 import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SettingsArea, SettingsAreaId, settingsAreas, settingsTabsHtml, SignInWay, signInView } from './configure';
@@ -16,7 +16,7 @@ import { elementsHead } from './elements';
 import { tabIcon } from './icons';
 import { PoliciesView, policiesViewOf } from './policies';
 import { ProjectInfo } from './project';
-import { PageReview, reviewChanges } from './review';
+import { PageReview } from './review';
 
 export type ConfigTab = ConfigId | 'policies';
 
@@ -76,28 +76,21 @@ export type PageMessage =
   /** `accept`: the file types it takes (`.png`). */
   /** `many`: a list's Browse (the site icons) takes several files at once. */
   | { type: 'browse'; tab: ConfigId; field: string; value?: string; accept?: string[]; many?: boolean }
-  /** The App tab's pages on <PageTitle>, changed to <AppTitle> by the extension (Israel, Dec 4: no izzy command yet). */
-  | { type: 'appTitles' }
   /** The App tab's pictures (site icons, link preview image): written at once, with Undo, no review (Israel: you either apply or not). `what` is the page's sentence for it. */
   | { type: 'image'; values: Record<string, unknown>; what: string }
   /** Shows a file or folder of the app in the IDE's file tree. */
   | { type: 'reveal'; path: string }
   /** Copies a command that isn't izzy's (dotnet ef database update). */
   | { type: 'copyText'; text: string }
-  /** A warning's fix, by its id (`FIXES`): izzy's command, reviewed in the page. */
-  | { type: 'fix'; id: keyof typeof FIXES }
+  /** A warning's fix, by izzy's id for the warning (`warningsDetail`): izzy's command, reviewed in the page. */
+  | { type: 'fix'; tab: ConfigTab; id: string }
   /** The database's tables, read (again). */
   | { type: 'tables' }
   /** Make Models / Bring Models Up to Date: `database pull`, reviewed in the page. `command`: only the command shown; `copy`: copied. */
   | { type: 'pull'; pull: PullChoice; command?: boolean; copy?: boolean };
 
-/**
- * The warnings the page offers a fix for, and izzy's command for each. Until izzy's warnings carry their own
- * (hand-off 48), the extension knows them: forwarded headers from `auth --json`'s `forwardedHeaders: false`.
- */
-const FIXES = {
-  forwardedHeaders: { tab: 'auth' as ConfigId, args: ['auth', 'add', 'individual'], label: 'the forwarded headers' },
-};
+/** What a fix changes, for Undo Last Change and the page's "Changed …" line; else izzy's own label. */
+const FIX_LABELS: Record<string, string> = { 'forwarded-headers': 'the forwarded headers', 'authentication-order': 'the sign-in order', 'page-titles': 'the page titles' };
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface ConfigureHost {
@@ -113,6 +106,8 @@ export interface ConfigureHost {
   build: (project: ProjectInfo) => Promise<void>;
   /** `user set`: what changed ("jamie@… has Viewer"), izzy's refusal, or nothing when the person said no. */
   giveRoles: (project: ProjectInfo, values: { email: string; roles: string[]; confirmEmail: boolean }) => Promise<{ done?: string; error?: string } | undefined>;
+  /** izzy's `policy add --help --json` for the app (kept). */
+  policyDesc: (project: ProjectInfo) => Promise<ItemDescription>;
   addPolicy: (project: ProjectInfo, values: Record<string, unknown>, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
   /** `database tables --json`; izzy's JSON when it exits 1 with it. */
   tables: (project: ProjectInfo) => Promise<DbTables>;
@@ -199,7 +194,7 @@ async function load() {
   const [email, database, auth, app] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth'), read<AppState>('app')]);
   const images = app ? await appImages(c.project, app) : {};
   if (current !== c) { return; }
-  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, areas: settingsAreas({ email, database, auth, app }), policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
+  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, areas: settingsAreas({ email, database, auth, app }), policies: auth ? await policiesViewOf(c.project, auth, auth.providers.length ? await c.host.policyDesc(c.project).catch(() => undefined) : undefined).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });
 }
 
@@ -220,7 +215,9 @@ async function onMessage(m: PageMessage) {
       if (m.tab === 'policies') {
         // No name yet: no command to show.
         if (!String(m.values.Name ?? '').trim()) { if (m.type === 'command') { post({ type: 'command', tab: m.tab, text: '' }); } return; }
-        a = { args: policyArgs(m.values), hide: [] };
+        const desc = c.view.policies?.desc;
+        if (!desc) { return; }
+        a = { args: policyArgs(desc, m.values), hide: [] };
       } else {
         const s = state(m.tab);
         if (!s) { return; }
@@ -312,7 +309,6 @@ async function onMessage(m: PageMessage) {
       post({ type: 'browsed', tab: m.tab, field: m.field, value: files[0].value, image: files[0].image, files });
       return;
     }
-    case 'appTitles': if (!c.review) { await appTitles(c); } return;
     case 'image': {
       const s = state('app');
       if (!s || c.review) { return; }
@@ -325,12 +321,15 @@ async function onMessage(m: PageMessage) {
     case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
     case 'copyText': await copyText(m.text); return;
     case 'fix': {
-      const fix = FIXES[m.id];
+      // izzy's command for the warning, from the tab's state (the Policies tab's warnings are Sign-in's).
+      const s = state(m.tab === 'policies' ? 'auth' : m.tab);
+      const fix = s?.warningsDetail?.find((d) => d.id === m.id)?.fix;
       if (!fix || c.review) { return; }
-      post({ type: 'preparing', tab: fix.tab });
-      const applied = await c.host.change(c.project, [...fix.args, '--project', c.project.csproj.fsPath], fix.label, undefined, pageReview(c, fix.tab)).catch(() => false);
+      post({ type: 'preparing', tab: m.tab });
+      const label = FIX_LABELS[m.id] ?? fix.label;
+      const applied = await c.host.change(c.project, [...fix.args, '--project', c.project.csproj.fsPath], label, undefined, pageReview(c, m.tab)).catch(() => false);
       c.review = undefined;
-      if (!applied) { post({ type: 'reviewEnd', tab: fix.tab }); }
+      if (!applied) { post({ type: 'reviewEnd', tab: m.tab }); }
       await load();
       return;
     }
@@ -361,53 +360,6 @@ async function readTables(c: NonNullable<typeof current>) {
 }
 
 const LABELS: Record<ConfigId, string> = { email: 'the email settings', database: 'the database settings', auth: 'sign-in', app: 'the app’s settings' };
-
-/**
- * The app's pages from <PageTitle> to <AppTitle>, so their titles end with the app's name: only the tag names change,
- * the title inside stays. An exception to "izzy is the only source of changes" (Israel, Dec 4), until izzy has a
- * command (hand-off 50). Made as a change set and reviewed in the page like izzy's (the files, each diff beside it,
- * Apply or Discard, then Undo); Apply writes it, refusing a file that changed since the review.
- */
-async function appTitles(c: NonNullable<typeof current>) {
-  const found = await vscode.workspace.findFiles(new vscode.RelativePattern(c.project.root, '**/*.razor'), '**/{bin,obj,node_modules,wwwroot}/**');
-  const cs: ChangeSet = { written: false, creates: [], inserts: [], packages: [], conflicts: [], warnings: [], settings: {} };
-  const before = new Map<string, string>();
-  for (const uri of found) {
-    const text = (await vscode.workspace.openTextDocument(uri)).getText();
-    const file = path.relative(c.project.root.fsPath, uri.fsPath).split(path.sep).join('/');
-    for (const m of text.matchAll(/<(\/?)PageTitle\b/g)) {
-      cs.inserts.push({ path: file, offset: m.index! + 1 + m[1].length, length: 'PageTitle'.length, text: 'AppTitle', originalHash: '' });
-      before.set(file, text);
-    }
-  }
-  if (!cs.inserts.length) { void vscode.window.showInformationMessage('No page uses <PageTitle> any more.'); return; }
-  post({ type: 'preparing', tab: 'app' });
-  const result = await reviewChanges(cs, {
-    root: c.project.root, label: 'the page titles', build: false, page: pageReview(c, 'app'),
-    rerunWithOverwrite: async () => cs,
-    apply: async () => {
-      const read = async (file: string) => {
-        const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(c.project.root, ...file.split('/')));
-        const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-        return { bom, text: Buffer.from(bom ? bytes.subarray(3) : bytes).toString('utf8') };
-      };
-      const now = await Promise.all([...before.keys()].map(async (f) => ({ f, ...(await read(f)) })));
-      // A file edited since the review: nothing written, the review again.
-      if (now.some((x) => x.text !== before.get(x.f))) { return 'stale'; }
-      for (const x of now) {
-        let text = x.text;
-        for (const ins of cs.inserts.filter((i) => i.path === x.f).sort((a, b) => b.offset - a.offset)) {
-          text = text.slice(0, ins.offset) + ins.text + text.slice(ins.offset + ins.length);
-        }
-        await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(c.project.root, ...x.f.split('/')), Buffer.concat([Buffer.from(x.bom ? [0xef, 0xbb, 0xbf] : []), Buffer.from(text, 'utf8')]));
-      }
-      return 'written';
-    },
-  }).catch(() => 'cancelled' as const);
-  c.review = undefined;
-  if (result !== 'applied') { post({ type: 'reviewEnd', tab: 'app' }); }
-  await load();
-}
 
 const IMAGE_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 /** A picture as a data: address (the page is shared with other IDEs, so no webview addresses), or none past 4 MB. */
