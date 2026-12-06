@@ -240,3 +240,5 @@ Links in blocks point at pages the app may not have (privacy, contact, get-start
 **D1 redrawn (Dec 6):** the model list is names only, with a label just where a model can't be used the normal way (Pages only with Pro, or izzy's reason with Open). Built in alpha.181: the fields and links move to the row's tooltip, and the picked model's own note from izzy to the line under the list.
 
 **D9, many models (Dec 6, Israel):** the model tabs overflowed with eleven ticked. Up to four stay tabs; more are a dropdown, "Settings for [Workspace ▾]", with "N of M" and ‹ › to step, in the list's order. Built in alpha.182.
+
+**D1's fields table (Dec 6):** a bordered table with headings Field, Type, Link shown by, In the dialog (In the form for Pages), a line under each row, the grip first. Built in alpha.183. Where it differs from the board: long text is in the dialog in izzy's data, so it shows a check with "long text", not "No · long text".

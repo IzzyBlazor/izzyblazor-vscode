@@ -524,26 +524,31 @@
   function fieldsHtml(m) {
     const can = isPro() && signedIn();
     const pages = modeOf() === 'Pages';
+    const where = pages ? 'form' : 'dialog';
     const key = keyOf(m);
     const by = Object.fromEntries(colsOf(m).map((c) => [c.name, c]));
     const order = orderOf(m), on = columnsOn(m), need = needed(m);
+    // A table as D1 draws it (Dec 6): grip, shown, Field, Type, Link shown by, In the dialog (the form for Pages).
+    const td = (h, cls = '') => `<td${cls ? ` class="${cls}"` : ''}>${h}</td>`;
     const rows = order.map((n) => {
       const c = by[n], r = refOf(m, c), locked = need.includes(n);
       const type = r ? `→ ${r.target}` : c.type || c.kind;
       const choicesD = r?.displayChoices || [];
-      const note = r ? (can && choicesD.length ? `<span class="shownby"><span class="dim">display</span>${select('', `${c.name}: display`, choicesD.map((x) => [x, x]), displayOf(m, c), `data-display="${esc(r.target)}"`)}</span>` : displayOf(m, c) ? `display ${esc(displayOf(m, c))}` : '')
-        : c.readOnly ? `The app sets this, so it isn’t in the ${pages ? 'form' : 'dialog'}` : c.kind === 'longtext' ? 'Long text' : '';
-      const box = can ? `<vscode-checkbox data-col="${esc(n)}" aria-label="Show ${esc(n)}" ${on.includes(n) ? 'checked' : ''} ${locked ? `disabled title="The ${pages ? 'form' : 'dialog'} needs it while people add or edit."` : ''}></vscode-checkbox>`
+      const shownBy = !r ? '' : can && choicesD.length ? select('', `${c.name}: link shown by`, choicesD.map((x) => [x, x]), displayOf(m, c), `data-display="${esc(r.target)}"`) : esc(displayOf(m, c) || '');
+      // Only what izzy's data says: set by the app (readOnly) isn't in the dialog; long text is, in a bigger box.
+      const inIt = c.readOnly ? `<span class="note">No · set by the app</span>` : `${icon('check', 'dim')}${c.kind === 'longtext' ? ' <span class="note">long text</span>' : ''}`;
+      const box = can ? `<vscode-checkbox data-col="${esc(n)}" aria-label="Show ${esc(n)}" ${on.includes(n) ? 'checked' : ''} ${locked ? `disabled title="The ${where} needs it while people add or edit."` : ''}></vscode-checkbox>`
         : `<span class="cbx on fixed" aria-hidden="true">${icon('check')}</span>`;
-      return `<div class="frow ${can ? 'drag' : ''}" data-row="${esc(n)}" ${can ? 'draggable="true"' : ''}>${box}<span>${esc(n)}</span><span class="mono dim">${esc(type)}</span><span class="note">${note}</span>${can ? icon('gripper', 'grip') : '<span></span>'}</div>`;
+      return `<tr class="frow ${can ? 'drag' : ''}" data-row="${esc(n)}" ${can ? 'draggable="true"' : ''}>${td(can ? icon('gripper', 'grip') : '', 'g')}${td(box, 'b')}${td(esc(n))}${td(esc(type), 'mono dim')}${td(shownBy)}${td(inIt)}</tr>`;
     });
     const cut = narrow && !showAllFields && rows.length > 6;
-    const keyRow = key ? `<div class="frow">${icon('key', 'dim')}<span>${esc(key.name)}</span><span class="mono dim">${esc(key.type || '')}</span><span class="note">The key isn’t a column</span><span></span></div>` : '';
+    const keyRow = key ? `<tr>${td('', 'g')}${td(icon('key', 'dim'), 'b')}${td(esc(key.name))}${td(esc(key.type || ''), 'mono dim')}${td('')}${td('<span class="note">Key</span>')}</tr>` : '';
     const note = can ? `Ticked fields are the ${pages ? 'list’s' : 'grid’s'} columns, in this order: untick or drag to change.`
-      : `The ${pages ? 'list' : 'grid'} shows ${plural(colsOf(m).length, 'column', 'columns')}: every field but the key. Picking, ordering and what a link displays are Pro.`;
+      : `The ${pages ? 'list' : 'grid'} shows ${plural(colsOf(m).length, 'column', 'columns')}: every field but the key. Picking, ordering and the field a link is shown by are Pro.`;
     return `<div class="f" data-field="Fields">${lab(`${m}’s fields`)}
-      <div class="ftable"><div class="frow fhead dim"><span></span><span>Field</span><span>Type</span><span></span><span></span></div>${keyRow}${(cut ? rows.slice(0, 6) : rows).join('')}
-      ${cut ? `<div class="frow"><span></span><button class="link" id="allFields">${rows.length - 6} more fields</button></div>` : ''}</div>
+      <div class="ftbox"><table class="ftbl"><thead><tr><th class="g"></th><th class="b"></th><th>Field</th><th>Type</th><th>Link shown by</th><th>In the ${where}</th></tr></thead>
+      <tbody>${keyRow}${(cut ? rows.slice(0, 6) : rows).join('')}
+      ${cut ? `<tr><td class="g"></td><td class="b"></td><td colspan="4"><button class="link" id="allFields">${rows.length - 6} more fields</button></td></tr>` : ''}</tbody></table></div>
       <p class="help">${esc(note)}</p></div>`;
   }
 
