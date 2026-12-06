@@ -804,12 +804,12 @@
     const a = accts.add;
     const picks = a.picks || [];
     const who = /@/.test(a.email) ? nameOf(a.email.trim()) : '';
-    const gets = who ? `${esc(who)} gets an account${picks.length ? ` with ${esc(andList(picks))}` : ''}. ` : '';
+
     return `<div class="card addp"><div class="head"><span>Add a Person</span></div>
       <p class="dim">izzy makes an account in your app’s database, with its email confirmed. Use this when nobody can sign in yet.</p>
       <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="addEmail" placeholder="morgan@example.com" value="${esc(a.email)}"></vscode-textfield><p class="help">Their email is their user name, and izzy marks it confirmed.</p></div>
       ${roleNames(u).length ? `<div class="f"><vscode-label>Roles</vscode-label><div class="rolechecks">${roleNames(u).map((r) => `<vscode-checkbox data-addrole="${esc(r)}" label="${esc(r)}" ${picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>` : ''}
-      <p class="note rownote">${gets}Changes go straight to the database, and there’s no Undo.</p>
+      <p class="note rownote">${addPersonLine(who, picks)}</p>
       <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : 'Add the Person', false, accts.busy || !who ? 'disabled' : '')}${btn('addCancel', 'Cancel', true)}</div></div>`;
   }
 
@@ -822,16 +822,20 @@
   function wireAccounts(alone) {
     const box = $('accts');
     if (!box) { return; }
-    // Elements' checkbox change doesn't bubble: heard on the way down.
-    box.addEventListener('change', (e) => {
+    // Elements' checkbox change doesn't bubble: heard on the way down. #accts outlives its redraws: listened to once.
+    if (!box.izzyWired) box.addEventListener('change', (e) => {
       const r = e.target.closest?.('[data-acctrole]'), a = e.target.closest?.('[data-addrole]');
       if (r) { accts.picks = r.checked ? [...new Set([...accts.picks, r.dataset.acctrole])] : accts.picks.filter((x) => x !== r.dataset.acctrole); }
       else if (a) { accts.add.picks = a.checked ? [...new Set([...(accts.add.picks || []), a.dataset.addrole])] : accts.add.picks.filter((x) => x !== a.dataset.addrole); }
       else { return; }
       redrawAccounts();
     }, true);
-    $('acctFilter')?.addEventListener('input', (e) => { setTimeout(() => { accts.filter = String(e.composedPath()[0].value ?? ''); redrawAccounts('acctFilter'); }); });
-    $('addEmail')?.addEventListener('input', (e) => { setTimeout(() => { accts.add.email = String(e.composedPath()[0].value ?? ''); redrawAccounts('addEmail'); }); });
+    box.izzyWired = true;
+    // The inner input, taken while the event is going on: composedPath() is empty once it's done.
+    const typed = (e) => e.composedPath()[0] || e.target;
+    $('acctFilter')?.addEventListener('input', (e) => { const t = typed(e); setTimeout(() => { accts.filter = String(t.value ?? ''); redrawAccounts('acctFilter'); }); });
+    // Email: kept as typed, and only the line and the button follow (a redraw would move the caret).
+    $('addEmail')?.addEventListener('input', (e) => { const t = typed(e); setTimeout(() => { accts.add.email = String(t.value ?? ''); addPersonBar(); }); });
     for (const b of box.querySelectorAll('[data-acctroles]')) { b.addEventListener('click', () => openAcct(b.dataset.acctroles, false)); }
     for (const b of box.querySelectorAll('[data-acctconfirm]')) { b.addEventListener('click', () => openAcct(b.dataset.acctconfirm, true)); }
     $('acctCancel')?.addEventListener('click', () => { accts.open = null; redrawAccounts(); });
@@ -853,6 +857,15 @@
     for (const b of box.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
     for (const b of box.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
   }
+
+  /** Add a Person's line and button, from what's typed. */
+  function addPersonBar() {
+    const a = accts.add, who = /@/.test(a?.email || '') ? nameOf(a.email.trim()) : '';
+    const note = $('accts')?.querySelector('.addp .rownote'), go = $('addGo');
+    if (note) { note.innerHTML = addPersonLine(who, a.picks || []); }
+    if (go) { go.disabled = accts.busy || !who; }
+  }
+  const addPersonLine = (who, picks) => `${who ? `${esc(who)} gets an account${picks.length ? ` with ${esc(andList(picks))}` : ''}. ` : ''}Changes go straight to the database, and there’s no Undo.`;
 
   function openAcct(email, confirm) { accts.open = email; accts.picks = []; accts.confirm = confirm; accts.add = null; accts.result = null; redrawAccounts(); }
 
