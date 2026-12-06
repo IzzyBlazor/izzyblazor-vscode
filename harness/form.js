@@ -23,7 +23,7 @@ const { formFor } = require(path.join(repo, 'out/configure.js'));
 const t = fs.readFileSync(stateFile, 'utf8');
 const state = JSON.parse(t.slice(t.indexOf('{')));
 const form = formFor(id, state);
-let html = formHtml({ asWebviewUri: (u) => u, cspSource: '' }, 'n', form.desc, { title: form.title, subtitle: form.subtitle, plan: 'pro', args: () => form.words, dryRun: async () => ({}) });
+let html = formHtml({ asWebviewUri: (u) => u, cspSource: '' }, 'n', form.desc, { title: form.desc.name, plan: 'pro', args: () => form.words, dryRun: async () => ({}) });
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '').replace(/ nonce="n"/g, '');
 const vars = `--vscode-foreground:#cccccc;--vscode-descriptionForeground:#9d9d9d;--vscode-editor-background:#1f1f1f;--vscode-widget-border:#313131;
   --vscode-button-background:#0078d4;--vscode-button-foreground:#ffffff;--vscode-button-secondaryBackground:#313131;--vscode-button-secondaryForeground:#cccccc;

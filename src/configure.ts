@@ -104,6 +104,62 @@ export function isSetUp(state: ConfigState): boolean {
   return 'providers' in state ? state.providers.length > 0 : 'icons' in state ? true : !!state.provider;
 }
 
+/**
+ * The Settings page's areas, in its tabs' order: the app first (it needs nothing else), then each building on the one
+ * before. Appearance is its own page (Project › Appearance): its Theme, Colors and Icons tabs would be tabs in tabs here.
+ */
+export type SettingsAreaId = 'app' | 'database' | 'auth' | 'policies' | 'email';
+export const SETTINGS_AREAS: SettingsAreaId[] = ['app', 'database', 'auth', 'policies', 'email'];
+/** One of the Settings page's tabs: its name, what the app has ("SQLite · Data/app.db"), izzy's warnings, whether it's set up. */
+export interface SettingsArea { id: SettingsAreaId; label: string; state: string; warnings: number; notSetUp: boolean; count?: number }
+
+/** The tabs from izzy's state of each (missing: izzy couldn't say, or hasn't yet). */
+export function settingsAreas(s: Partial<Record<ConfigId, ConfigState | null | undefined>>): SettingsArea[] {
+  return SETTINGS_AREAS.map((id): SettingsArea => {
+    if (id === 'policies') {
+      const a = s.auth as AuthState | null | undefined;
+      const n = a?.policies?.length ?? 0;
+      return { id, label: 'Policies', warnings: 0, notSetUp: false, ...(a?.providers.length && n ? { count: n } : {}),
+        state: !a ? '' : !a.providers.length ? 'Needs sign-in' : n ? `${n} ${n === 1 ? 'policy' : 'policies'}` : 'None' };
+    }
+    const state = s[id];
+    if (!state) { return { id, label: CONFIG_NAMES[id], state: '', warnings: 0, notSetUp: false }; }
+    return { id, label: CONFIG_NAMES[id], state: summary(id, state).description, warnings: state.warnings?.length ?? 0, notSetUp: !isSetUp(state) };
+  });
+}
+
+/** The area the Settings page opens on: the first that needs a look (a warning, or not set up), else the one viewed last. */
+export function openingArea(areas: SettingsArea[], last?: SettingsAreaId): SettingsAreaId {
+  return areas.find((a) => a.warnings || a.notSetUp)?.id ?? (last && SETTINGS_AREAS.includes(last) ? last : 'app');
+}
+
+/** Each area's icon on its tab (the board's codicons). */
+const AREA_ICONS: Record<SettingsAreaId, string> = { app: 'project', database: 'database', auth: 'account', policies: 'shield', email: 'mail' };
+
+/**
+ * The Settings page's tab strip, drawn into the page's first HTML so it's there from the first paint, then again by
+ * configure.js from its own data. A tab carries only short state: a warning icon in place of its own when izzy has a
+ * warning, and the count of policies. The longer state is its tooltip and the area's status line.
+ */
+export function settingsTabsHtml(areas: SettingsArea[], current: SettingsAreaId): string {
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return areas.map((a) => {
+    const on = a.id === current;
+    const tip = [a.state, a.warnings ? `${a.warnings} ${a.warnings === 1 ? 'warning' : 'warnings'}` : ''].filter(Boolean).join(' · ');
+    const ic = a.warnings ? '<span class="codicon codicon-warning warn" aria-hidden="true"></span>' : `<span class="codicon codicon-${AREA_ICONS[a.id]}" aria-hidden="true"></span>`;
+    const count = a.count !== undefined ? `<span class="count">${a.count}</span>` : '';
+    return `<button role="tab" class="stab" id="tab-${a.id}" data-area="${a.id}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${tip ? ` title="${esc(tip)}"` : ''}>${ic}<span>${esc(a.label)}</span>${count}</button>`;
+  }).join('');
+}
+
+/** The Settings row's description: what needs a look, "Email not set up · 1 warning"; empty when nothing does. */
+export function settingsNote(areas: SettingsArea[]): string {
+  const missing = areas.filter((a) => a.notSetUp).map((a) => a.label);
+  const warnings = areas.reduce((n, a) => n + a.warnings, 0);
+  return [missing.length ? `${joinAll(missing)} not set up` : '', warnings ? `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}` : ''].filter(Boolean).join(' · ');
+}
+const joinAll = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
 const PROVIDERS: Record<string, string> = { sqlite: 'SQLite', sqlserver: 'SQL Server', postgres: 'PostgreSQL', smtp: 'SMTP' };
 /** A provider as people name it: sqlite → SQLite. */
 export const providerName = (p: string) => PROVIDERS[p] ?? p;
@@ -122,7 +178,7 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
       tooltip: [
         name ? `${name}${value(a.settings, 'ShortName') ? ` (${value(a.settings, 'ShortName')} on a home screen)` : ''}.` : 'The app has no name: page titles don’t end with one.',
         description ?? '',
-        a.icons.length ? `${a.icons.length} ${a.icons.length === 1 ? 'site icon' : 'site icons'}: ${a.icons.map((i) => i.path).join(', ')}.` : 'No site icon.',
+        a.icons.length ? `The app has ${a.icons.length} ${a.icons.length === 1 ? 'site icon' : 'site icons'}: ${a.icons.map((i) => i.path).join(', ')}.` : 'The app has no site icon.',
         ...a.warnings,
       ].filter(Boolean),
     };
@@ -130,7 +186,7 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
   if (id === 'email') {
     const e = state as EmailState;
     if (!e.provider) {
-      return { label: 'Email', description: 'Not set up', tooltip: ['The app sends no email.', 'Set it up to send through an SMTP server, with Identity’s emails (confirming an address, resetting a password) when the app has accounts.'] };
+      return { label: 'Email', description: 'Not set up', tooltip: ['The app sends no email.', 'Set it up to send through an SMTP server, along with the account emails (confirming an address, resetting a password) when the app has accounts.'] };
     }
     const host = value(e.settings, 'Host');
     return {
@@ -139,7 +195,7 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
       tooltip: [
         host ? `Email is sent through ${host}${value(e.settings, 'Port') ? `:${value(e.settings, 'Port')}` : ''}${value(e.settings, 'From') ? `, from ${value(e.settings, 'From')}` : ''}.`
           : 'No server is set: in Development each email is written to the log, and elsewhere sending fails.',
-        e.identity.throughEmailSender ? 'Identity’s emails go through it.' : '',
+        e.identity.throughEmailSender ? 'Account emails go through it too.' : '',
         host && value(e.settings, 'UserName') ? (e.password.set ? 'The password is kept in user secrets on this machine.' : 'No password is set on this machine.') : '',
         ...e.warnings,
       ].filter(Boolean),
@@ -156,8 +212,8 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
     label: 'Database',
     description: [providerName(d.provider), where].filter(Boolean).join(' · '),
     tooltip: [
-      `${providerName(d.provider)}${d.context ? `, through ${d.context.name}` : ''}${d.connection ? ` (connection ${d.connection.name}, from ${d.connection.source})` : ''}.`,
-      d.migrations ? `${d.migrations.ids.length} ${d.migrations.ids.length === 1 ? 'migration' : 'migrations'} in ${d.migrations.folder}.` : '',
+      `The app uses ${providerName(d.provider)}${d.context ? `, through ${d.context.name}` : ''}${d.connection ? ` (connection ${d.connection.name}, from ${d.connection.source})` : ''}.`,
+      d.migrations ? `The app has ${d.migrations.ids.length} ${d.migrations.ids.length === 1 ? 'migration' : 'migrations'} in ${d.migrations.folder}.` : '',
       ...d.warnings,
     ].filter(Boolean),
   };
@@ -184,22 +240,16 @@ export function formFor(id: 'email' | 'database', state: EmailState | DatabaseSt
   if (id === 'email') {
     return {
       desc, words: set ? ['email', 'set'] : ['email', 'add', 'smtp'],
-      title: set ? 'Email' : 'Set Up Email',
-      subtitle: set ? 'The SMTP server the app sends through. A password goes to user secrets on this machine, never into appsettings.json.'
-        : 'Sends the app’s email through an SMTP server, with Identity’s emails when the app has accounts. Without a server, Development writes each email to the log.',
       label: set ? 'email settings' : 'email',
     };
   }
   return {
     desc, words: set ? ['database', 'set'] : ['database', 'add'],
-    title: set ? 'Database' : 'Set Up a Database',
-    subtitle: set ? 'Where the app keeps its data. Another provider changes Program.cs, the package and the starter’s migrations; the data isn’t moved. A password goes to user secrets on this machine.'
-      : 'Gives the app a database with Entity Framework Core: a context, its registration in Program.cs, the provider’s package and the connection string.',
     label: set ? 'database settings' : 'database',
   };
 }
 
-export interface ConfigForm { desc: ItemDescription; words: string[]; title: string; subtitle: string; label: string }
+export interface ConfigForm { desc: ItemDescription; words: string[]; label: string }
 
 // ---------------------------------------------------------------- Sign-in
 
@@ -258,10 +308,9 @@ export function authForm(a: AuthState, id: string): ConfigForm {
   if (id === 'individual' && a.individual) { for (const [k, v] of Object.entries(a.individual)) { now[k.toLowerCase()] = v; } }
   for (const [k, v] of Object.entries(have?.settings ?? {})) { now[k.toLowerCase()] = v; }
   const props: Record<string, SettingSchema> = {};
-  const fixed: string[] = [];
   for (const [k, s] of Object.entries(schema?.properties ?? {})) {
     if (s.readOnly) { continue; }
-    if (have && (s as { 'x-fixed'?: boolean })['x-fixed']) { fixed.push(s.title ?? k); continue; }
+    if (have && (s as { 'x-fixed'?: boolean })['x-fixed']) { continue; }
     const p: SettingSchema = { ...s };
     // How izzy reads it from a terminal isn't the form's business: the form sends it that way itself.
     if (p.description) { p.description = p.description.replace(/;\s*--[a-z-]+-stdin reads it/, ''); }
@@ -272,18 +321,9 @@ export function authForm(a: AuthState, id: string): ConfigForm {
     p['x-priority'] = 'important'; // a few settings each: all shown
     props[k] = p;
   }
-  const uris = schema?.['x-redirect-uris'] ?? have?.redirectUris ?? [];
-  const where = schema?.['x-register-at'];
-  const register = where ? `Register the app at ${where}${uris.length ? `, with the redirect URI ${uris.join(' and ')}` : ''}. ` : '';
-  const subtitle = id === 'individual'
-    ? (have ? `Accounts kept in the app’s database, with Identity’s pages drawn with IzzyBlazor.${fixed.length ? ` ${joinAnd(fixed)} ${fixed.length > 1 ? 'were' : 'was'} chosen when the accounts were added, so ${fixed.length > 1 ? 'they aren’t' : 'it isn’t'} here.` : ''}`
-      : 'Accounts kept in the app’s database: Identity’s pages drawn with IzzyBlazor, passkeys, the account menu and the accounts’ tables.')
-    : `${register}The client secret goes to user secrets on this machine, never into appsettings.json.`;
   return {
     desc: { id: `auth-${id}`, name: title, kind: 'recipe', tier: 'free', tags: [], summary: '', parameters: { type: 'object', properties: props } } as unknown as ItemDescription,
     words: ['auth', 'add', id],
-    title: have ? title : id === 'individual' ? 'Set Up Accounts' : `Add ${title} Sign-in`,
-    subtitle,
     label: `${title} sign-in`,
   };
 }
@@ -336,7 +376,6 @@ export function signInView(a: AuthState): { ways: SignInWay[]; roles: string[] }
 }
 
 const isSecretLike = (s: SettingSchema) => !!s.writeOnly || !!s['x-secret'] || s['x-format'] === 'password';
-const joinAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 // ---------------------------------------------------------------- Policies
 

@@ -5,9 +5,9 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
+import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, policyRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
-import { checkFrom, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, showConfigure, tablesKnown } from './configurePage';
+import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
@@ -16,9 +16,8 @@ import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMove
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
-import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, readItems, reportBug, showGetStartedAgain, status } from './sidebar';
+import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, readItems, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
 import { keepPreview, refreshItemPages, showItemPage } from './itemPage';
-import { GeneratedEntry, showGenerated } from './generatedPage';
 import { findModelClasses, findProjects, hasNavigation, inCodeBlock, pickProject, ProjectInfo } from './project';
 import { buildApp, lastChangeLabel, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
 import { Upgrades } from './upgrade';
@@ -117,10 +116,18 @@ export async function activate(context: vscode.ExtensionContext) {
   initSidebarState(context);
   const getStarted = new GetStartedProvider();
   const getStartedView = vscode.window.createTreeView('izzy.getStartedView', { treeDataProvider: getStarted });
-  const appProvider = new AppProvider(() => catalog.all(), (project, id) => readConfig(project, id));
+  const appProvider = new AppProvider((project, id) => readConfig(project, id));
+  // Project's rows show their state as a badge on the right (a count, ↑), drawn as a file decoration.
+  context.subscriptions.push(vscode.window.registerFileDecorationProvider(rowBadges));
+  // Preview with Hot Reload is the title bar's ▶ (■ while the app runs); the view's description says it's running.
+  const appView = vscode.window.createTreeView('izzy.app', { treeDataProvider: appProvider });
+  const runningText = () => { appView.description = status.running ? (status.runningUrl ? 'Running' : 'Starting…') : undefined; };
+  context.subscriptions.push(sidebarChanged(runningText));
+  // Settings opens on the area that needs a look, else the one viewed last.
+  context.subscriptions.push(onDidShowArea(({ tab }) => void context.workspaceState.update('izzy.settings.area', tab)));
   context.subscriptions.push(
     getStartedView, bindGetStarted(getStartedView, getStarted),
-    vscode.window.createTreeView('izzy.app', { treeDataProvider: appProvider }),
+    appView,
     vscode.window.createTreeView('izzy.help', { treeDataProvider: new HelpProvider() }),
     account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = !labelsPro(a.plan); catalog.redraw(); changed(); }),
   );
@@ -253,7 +260,6 @@ export async function activate(context: vscode.ExtensionContext) {
     lastOpen = { id: item.id, at: now };
     return openItem(item, twice);
   });
-  cmd('izzy.showGenerated', (entry: GeneratedEntry) => showGenerated(entry));
   cmd('izzy.keepItemOpen', () => keepPreview());
   cmd('izzy.addItem', (arg?: unknown) => addItem(asItem(arg)));
   cmd('izzy.addAtCursor', addAtCursor);
@@ -269,6 +275,8 @@ export async function activate(context: vscode.ExtensionContext) {
   previewRef = preview;
   context.subscriptions.push(preview);
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
+  // The Project view's ▶: the same, with the view's own icon (the editor's title bar keeps the preview icon).
+  cmd('izzy.app.preview', () => preview.show());
   cmd('izzy.stopPreview', () => preview.stop());
   // The Pages group's preview button: the row's page, asking for a {parameter} with no value yet.
   cmd('izzy.previewPage', (node?: { route?: Route }) => node?.route && preview.showPage(node.route));
@@ -286,7 +294,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, tokenHelp);
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
-  cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons' }) => themeEditor.open(arg?.tab));
+  cmd('izzy.editTheme', (arg?: { tab?: 'theme' | 'colors' | 'icons'; project?: ProjectInfo }) => themeEditor.open(arg?.tab, false, arg?.project));
   // Project › Add…: the Add page, on the item it was last on; its own list is where to pick (Israel, Dec 5).
   cmd('izzy.add', (arg?: unknown) => addPage(lastAddItem(), arg));
   // The Catalog view (Israel, Dec 5): izzy's page templates, blocks and components on the Add page with their list,
@@ -305,7 +313,9 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.agent', agentFiles);
   // Project › Configure: email, the database and sign-in, from izzy's state and its settings; policies and roles.
   // The rows open the Configure page on their tab.
-  cmd('izzy.configure', (arg?: { id?: ConfigTab; project?: ProjectInfo }) => configurePage(arg?.id, arg?.project));
+  cmd('izzy.configure', (arg?: { id?: ConfigTab; project?: ProjectInfo }) => configurePage(arg?.id ?? 'app', arg?.project));
+  // Project › Settings: the page on the area that needs a look, else the one viewed last.
+  cmd('izzy.settings', (arg?: { project?: ProjectInfo }) => configurePage(undefined, arg?.project));
   cmd('izzy.policies', (arg?: { project?: ProjectInfo }) => configurePage('policies', arg?.project));
   // With values (the tests), `policy add` reviewed at once; else the Configure page's Policies tab.
   cmd('izzy.addPolicy', async (arg?: { project?: ProjectInfo; values?: Values }) => {
@@ -370,7 +380,7 @@ export async function activate(context: vscode.ExtensionContext) {
   await checkCli();
   await account.refresh();
   // The automated tests (src/test) reach the izzy this window runs; nothing else gets an API.
-  return process.env.IZZY_TEST ? { izzy, appProvider, preview, pages } : undefined;
+  return process.env.IZZY_TEST ? { izzy, appProvider, preview, pages, theme: themeEditor } : undefined;
 }
 
 export function deactivate() {}
@@ -1191,9 +1201,22 @@ async function readConfig(project: ProjectInfo, id: ConfigId): Promise<ConfigSta
  * The Configure page, on a tab: what the app has, its settings in place, the review in the page (configurePage.ts,
  * media/configure). This side runs izzy for it and opens files and diffs.
  */
+/** The Settings list's areas for an app, from izzy's state of each (kept, so cheap after the first read). */
+async function settingsAreasOf(project: ProjectInfo): Promise<SettingsArea[]> {
+  const ids: ConfigId[] = ['app', 'database', 'auth', 'email'];
+  const states = await Promise.all(ids.map((id) => readConfig(project, id).catch(() => null)));
+  return settingsAreas(Object.fromEntries(ids.map((id, n) => [id, states[n]])));
+}
+
+/**
+ * The Settings page on an area; none: the first that needs a look, else the one viewed last. */
 async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
   project ??= await pickProject({ requireIzzy: true });
   if (!project) { return; }
+  // izzy's answers are kept, so this is quick; the page draws the list from them in its first paint.
+  const areas = await busy(settingsAreasOf(project));
+  tab ??= openingArea(areas, extContext.workspaceState.get<SettingsAreaId>('izzy.settings.area'));
+  const area: ConfigTab = tab;
   const host: ConfigureHost = {
     read: readConfig,
     args: (p, id, state, v, way) => {
@@ -1232,7 +1255,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     },
     pro: () => !labelsPro(account.state.plan),
   };
-  await showConfigure(project, host, tab ?? 'app');
+  await showConfigure(project, host, area, areas);
 }
 
 /** `policy add`: the extension's form (izzy has no schema for it yet, hand-off 44), then the change reviewed. */
@@ -1316,7 +1339,7 @@ async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: stri
   let state: AuthState;
   try { state = await busy(readConfig(project, 'auth')) as AuthState; } catch (e) { await handleCliError(account, e); return; }
   const email = arg?.email ?? await vscode.window.showInputBox({
-    title: 'Give a User Roles', prompt: 'The account’s email address. It must exist: register it in the app first.', placeHolder: 'name@example.com',
+    title: 'Give a User Roles', prompt: 'Type the account’s email address. The account must exist: register it in the app first.', placeHolder: 'name@example.com',
     validateInput: (v) => (/^\S+@\S+$/.test(v.trim()) ? undefined : 'Enter an email address, like name@example.com.'),
   });
   if (!email?.trim()) { return; }
@@ -1327,7 +1350,7 @@ async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: stri
     const picked = await vscode.window.showQuickPick([
       ...policyRoles(state).map((r) => ({ label: r, description: (state.policies ?? []).filter((p) => p.roles.includes(r)).map((p) => p.name).join(', ') })),
       { label: '', kind: vscode.QuickPickItemKind.Separator },
-      { label: CONFIRM, description: 'So they can sign in without the email' },
+      { label: CONFIRM, description: 'Lets them sign in without the confirmation email' },
     ], { title: `Give ${email.trim()} Roles`, canPickMany: true, placeHolder: 'The roles to give (the ones the app’s policies ask for)', ignoreFocusOut: true });
     if (!picked?.length) { return; }
     roles = picked.filter((p) => p.label !== CONFIRM).map((p) => p.label);
@@ -1350,14 +1373,14 @@ async function giveRoles(arg?: GiveRoles): Promise<{ done?: string; error?: stri
     confirm && !plan.emailConfirmedBefore ? 'confirm their email' : '',
   ].filter(Boolean);
   if (!what.length) {
-    const done = `${plan.user.email} already has that. Nothing to change.`;
+    const done = `${plan.user.email} already has that, so nothing changes.`;
     if (arg?.page) { return { done }; }
     void vscode.window.showInformationMessage(done);
     return;
   }
   const sentence = what.join(' and ');
   const ok = await vscode.window.showInformationMessage(`${sentence[0].toUpperCase()}${sentence.slice(1)}?`,
-    { modal: true, detail: 'This changes the app’s database, as the app reads it here. Undo can’t take it back.' }, 'Change');
+    { modal: true, detail: 'This changes the database your app uses on this machine. Undo can’t take it back.' }, 'Change');
   if (ok !== 'Change') { return; }
   try {
     await izzy.run(args, { cwd: project.root.fsPath });

@@ -11,7 +11,7 @@ import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, jsonIn } from './cli';
 import { copyText } from './copy';
 import { appArgs, AppState, DbTables, policyArgs, PullChoice, pullArgs } from './configure';
-import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SignInWay, signInView } from './configure';
+import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SettingsArea, SettingsAreaId, settingsAreas, settingsTabsHtml, SignInWay, signInView } from './configure';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
 import { PoliciesView, policiesViewOf } from './policies';
@@ -19,6 +19,15 @@ import { ProjectInfo } from './project';
 import { PageReview, reviewChanges } from './review';
 
 export type ConfigTab = ConfigId | 'policies';
+
+/** The area the page shows changed (opened, a pick in its list, a link): remembered, to open on next time. */
+const shown = new vscode.EventEmitter<{ project: ProjectInfo; tab: ConfigTab }>();
+export const onDidShowArea = shown.event;
+/** The Settings page: one editor tab, "Settings · SuperCRM", with its areas in a list beside the one shown. */
+function showArea(c: { project: ProjectInfo; tab: ConfigTab }) {
+  if (panel) { panel.title = `Settings · ${c.project.name}`; }
+  shown.fire({ project: c.project, tab: c.tab });
+}
 
 /** What the page shows, sent whole: izzy's own answers, as it gave them. */
 export interface ConfigureView {
@@ -40,6 +49,8 @@ export interface ConfigureView {
   /** The person has Pro: Make Models says "Pro" only without it. */
   pro?: boolean;
   errors: Partial<Record<ConfigId, string>>;
+  /** The list beside the area shown: every area with what the app has and izzy's warnings. */
+  areas?: SettingsArea[];
 }
 
 /** What the page can ask for. */
@@ -131,7 +142,7 @@ export const closeConfigure = () => panel?.dispose();
 
 export function initConfigurePage(extensionUri: vscode.Uri) { media = vscode.Uri.joinPath(extensionUri, 'media'); }
 
-export async function showConfigure(project: ProjectInfo, host: ConfigureHost, tab: ConfigTab = 'app') {
+export async function showConfigure(project: ProjectInfo, host: ConfigureHost, tab: ConfigTab = 'app', areas: SettingsArea[] = []) {
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.configure', 'Configure', vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
@@ -140,17 +151,18 @@ export async function showConfigure(project: ProjectInfo, host: ConfigureHost, t
     panel.iconPath = tabIcon();
     panel.onDidDispose(() => { current?.review?.decide(false); panel = undefined; current = undefined; watcher?.dispose(); watcher = undefined; });
     panel.webview.onDidReceiveMessage((m: PageMessage) => void onMessage(m));
+    panel.onDidChangeViewState((e) => { if (e.webviewPanel.active && current) { showArea(current); } });
   }
   const again = current?.project.root.fsPath === project.root.fsPath;
   if (!again) {
     current = { project, host, tab, ready: false, queue: [], view: { name: project.name, checks: checks.get(project.root.fsPath) ?? {}, tables: tablesRead.get(project.root.fsPath), errors: {} } };
-    panel.title = `Configure · ${project.name}`;
-    panel.webview.html = html(panel.webview);
+    panel.webview.html = html(panel.webview, areas, tab);
     watch(project);
   } else {
     current!.tab = tab;
     post({ type: 'tab', tab });
   }
+  showArea(current!);
   panel.reveal();
   await load();
 }
@@ -187,7 +199,7 @@ async function load() {
   const [email, database, auth, app] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth'), read<AppState>('app')]);
   const images = app ? await appImages(c.project, app) : {};
   if (current !== c) { return; }
-  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
+  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, areas: settingsAreas({ email, database, auth, app }), policies: auth ? await policiesViewOf(c.project, auth).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });
 }
 
@@ -202,7 +214,7 @@ async function onMessage(m: PageMessage) {
       c.queue = [];
       return;
     }
-    case 'tab': c.tab = m.tab; return;
+    case 'tab': c.tab = m.tab; showArea(c); return;
     case 'command': case 'copy': {
       let a: { args: string[]; hide: string[] };
       if (m.tab === 'policies') {
@@ -440,7 +452,15 @@ export function checkFrom(e: unknown): { check?: ConfigCheck; error?: string } {
 
 export type { ChangeSet };
 
-function html(webview: vscode.Webview): string {
+/** The page as configure.js will draw it, the tab strip included, with izzy's answers still to come. */
+function firstPaint(areas: SettingsArea[], tab: ConfigTab): string {
+  const loading = '<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Reading your app’s settings…</span></div>';
+  // The page's frame: the tabs and the area (#app, drawn by configure.js).
+  return `<div class="settings" id="settings"><div role="tablist" class="stabs" id="areas" aria-label="Settings">${settingsTabsHtml(areas, tab as SettingsAreaId)}</div>`
+    + `<div id="app" role="tabpanel" aria-labelledby="tab-${tab}" aria-busy="true"><main id="main" tabindex="-1">${loading}</main></div></div>`;
+}
+
+function html(webview: vscode.Webview, areas: SettingsArea[] = [], tab: ConfigTab = 'app'): string {
   const nonce = Math.random().toString(36).slice(2);
   const asset = (f: string) => (media ? webview.asWebviewUri(vscode.Uri.joinPath(media, 'configure', f)).toString() : f);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -448,7 +468,7 @@ ${elementsHead(webview, nonce)}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('configure.css')}">
 </head><body>
-<div id="app" aria-busy="true"><header class="top"><h1>Configure</h1></header><div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Reading your app’s settings…</span></div></div>
+${firstPaint(areas, tab)}
 <script nonce="${nonce}" src="${asset('configure.js')}"></script>
 </body></html>`;
 }

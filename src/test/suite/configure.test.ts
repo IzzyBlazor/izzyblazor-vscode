@@ -8,8 +8,9 @@ import { tierLabel } from '../../catalog';
 import { itemCommand } from '../../cli';
 import { behindText, policyArgs, pullArgs } from '../../configure';
 import { pageAccess } from '../../pages';
+import { findProjects } from '../../project';
 import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
-import { CatalogViewProvider, status } from '../../sidebar';
+import { CatalogViewProvider, rowBadges, status } from '../../sidebar';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -34,26 +35,39 @@ Shown:
 ${shownText()}`); } await wait(100); }
 }
 const label = (t: vscode.TreeItem) => (typeof t.label === 'string' ? t.label : t.label?.label ?? '');
-const byLabel = (rows: Row[], name: string) => rows.find((r) => label(r.tree) === name)!;
 
-async function configureRows(): Promise<Row[]> {
+/** Project's Settings row, once izzy's state is in: it's drawn at once and filled in the background. */
+async function settingsRow(): Promise<Row> {
   const { appProvider } = await extension();
-  const kids = async (node?: unknown) => Promise.all(((await appProvider.getChildren(node as never)) ?? []).map(async (n) => ({ node: n, tree: await appProvider.getTreeItem(n) })));
-  const group = (await kids()).find((r) => label(r.tree) === 'Configure');
-  assert.ok(group, 'Project should have a Configure group.');
-  return kids(group.node);
+  return until(async () => {
+    const top = await Promise.all(((await appProvider.getChildren()) ?? []).map(async (n) => ({ node: n, tree: await appProvider.getTreeItem(n) })));
+    const row = top.find((r) => label(r.tree) === 'Settings');
+    return row && rowBadges.get(row.tree.resourceUri) ? row : undefined;
+  });
 }
+/** The editor tabs of a webview kind (izzy.configure: Settings; izzy.theme: Appearance). */
+const webviewTabs = (kind = 'configure') => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith(`izzy.${kind}`));
+const settingsTabs = () => webviewTabs();
 
 suite('Configure', () => {
   suiteSetup(async function () { this.timeout(300_000); await extension(); });
   setup(() => { posted.length = 0; return reset(); });
   teardown(() => reset());
 
-  test('Configure comes before Add, with your own things; the Catalog view has izzy’s; Pro labels unless the plan is Pro', async () => {
+  test('Project is Settings, Appearance, Tools and Add with your own things; the Catalog view has izzy’s; Pro labels unless the plan is Pro', async () => {
     const { appProvider } = await extension();
     const top = await Promise.all(((await appProvider.getChildren()) ?? []).map(async (n) => ({ node: n, tree: await appProvider.getTreeItem(n) })));
-    const order = top.map((r) => label(r.tree)).filter((l) => ['Configure', 'Add', 'Check', 'Maintain', 'Catalog'].includes(l));
-    assert.deepStrictEqual(order, ['Configure', 'Add', 'Check', 'Maintain']);
+    // No Configure, Check or Maintain groups, and no Preview row (it's the title bar's button); Undo comes and goes.
+    assert.deepStrictEqual(top.map((r) => label(r.tree)).filter((l) => l !== 'Undo Last Change'),
+      ['Settings', 'Appearance', 'Tools', 'Add']);
+    assert.strictEqual(top.find((r) => label(r.tree) === 'Appearance')!.tree.command?.command, 'izzy.editTheme', 'Appearance is its own page.');
+    const tools = top.find((r) => label(r.tree) === 'Tools')!;
+    assert.strictEqual(tools.tree.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed, 'The tooling starts closed.');
+    // Names only: state is a badge on the right, the version is in the tooltip.
+    assert.ok(top.every((r) => r.tree.description === undefined), 'No descriptions on Project’s rows.');
+    assert.match(String(tools.tree.tooltip), /^IzzyBlazor \S+/);
+    const tooling = await Promise.all(((await appProvider.getChildren(tools.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
+    assert.deepStrictEqual(tooling.map(label).filter((l) => !/^Update the App/.test(l)), ['Update IzzyBlazor…', 'Update izzy CLI', 'Check Setup', 'Agent Files']);
     const rowsOf = async (name: string) => Promise.all(((await appProvider.getChildren(top.find((r) => label(r.tree) === name)!.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
     // Add: each row opens its item's page directly.
     const add = await rowsOf('Add');
@@ -69,56 +83,65 @@ suite('Configure', () => {
     assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'Pro');
   });
 
-  test('the rows say what the app has, in the order each builds on the one before', async () => {
-    const rows = await configureRows();
+  test('the Settings list says what the app has, in the order each builds on the one before', async () => {
+    await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
+    const state = await until(() => lastState());
     // The app's name, or "No name": SuperCRM's copies may have one.
     const appName = /AppName = "([^"]+)"/.exec(fs.readFileSync(file('Program.cs'), 'utf8'))?.[1] ?? 'No name';
-    assert.deepStrictEqual(rows.map((r) => [label(r.tree), r.tree.description]), [
+    assert.deepStrictEqual(state.view.areas?.map((a) => [a.label, a.state]), [
       ['App', appName],
       ['Database', 'SQLite · Data/app.db'],
       ['Sign-in', 'Individual accounts'],
       ['Policies', '4 policies'],
       ['Email', 'Not set up'],
     ]);
-    const [app, database, signIn, policies, email] = rows.map((r) => r.tree);
-    assert.strictEqual(app.contextValue, undefined, 'The App row has no check.');
-    // Only one that's set up has a check; sign-in with accounts gives a user roles; policies take another.
-    assert.strictEqual(database.contextValue, 'configCheck');
-    assert.strictEqual(signIn.contextValue, 'signIn');
-    assert.strictEqual(policies.contextValue, 'policies');
-    assert.strictEqual(email.contextValue, undefined);
-    assert.strictEqual(email.command?.command, 'izzy.configure');
-    // Policies is one row, opening its tab.
-    assert.strictEqual(policies.collapsibleState, vscode.TreeItemCollapsibleState.None);
-    assert.strictEqual(policies.command?.command, 'izzy.policies');
+    // SuperCRM has accounts and no UseForwardedHeaders: Sign-in has a warning; Email isn't set up.
+    const by = (id: string) => state.view.areas!.find((a) => a.id === id)!;
+    assert.ok(by('auth').warnings > 0 && by('email').notSetUp && !by('database').notSetUp);
+    closeConfigure();
   });
 
-  test('the closed Configure row counts izzy’s warnings, named in its tooltip', async () => {
-    const { appProvider } = await extension();
-    // Read in the background: the count shows a moment after the first draw.
-    const group = await until(async () => {
-      const top = await Promise.all(((await appProvider.getChildren()) ?? []).map((n) => appProvider.getTreeItem(n)));
-      const g = top.find((r) => label(r) === 'Configure');
-      return g?.description ? g : undefined;
-    });
-    // SuperCRM has accounts and no UseForwardedHeaders.
-    assert.match(String(group.description), /^\d+ things? to look at$/);
-    assert.match(String(group.tooltip), /^Sign-in: Program\.cs has no UseForwardedHeaders/m);
-  });
-
-  test('a row opens the Configure page on its tab, with izzy’s state of all four', async () => {
-    const rows = await configureRows();
+  test('the Settings row says what needs a look, and opens the page there', async () => {
+    const row = (await settingsRow()).tree;
+    const badge = rowBadges.get(row.resourceUri)!;
+    assert.match(String(badge.badge), /^(\d|9\+)$/, 'A count of what needs a look.');
+    assert.match(String(badge.tooltip), /^Email not set up · \d+ warnings?$/);
+    assert.ok(badge.color, 'In the warning color.');
+    assert.strictEqual((row.iconPath as vscode.ThemeIcon).id, 'settings-gear');
+    assert.match((row.tooltip as vscode.MarkdownString).value, /\*\*Sign-in\*\*: Individual accounts · \d+ warnings?/);
+    // The first area that needs a look: App when izzy warns about it, else Sign-in.
     posted.length = 0;
-    await vscode.commands.executeCommand(byLabel(rows, 'Database').tree.command!.command, ...(byLabel(rows, 'Database').tree.command!.arguments ?? []));
+    await vscode.commands.executeCommand(row.command!.command, ...(row.command!.arguments ?? []));
+    const state = await until(() => lastState());
+    const first = state.view.areas!.find((a) => a.warnings || a.notSetUp)!;
+    assert.strictEqual(state.tab, first.id);
+    closeConfigure();
+  });
+
+  test('one editor tab, “Settings · app”, for every area; Appearance its own page', async function () {
+    this.timeout(120_000);
+    await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     const state = await until(() => lastState());
     assert.strictEqual(state.tab, 'database');
     assert.strictEqual(state.view.email?.provider ?? null, null, 'SuperCRM has no email.');
     assert.strictEqual(state.view.database?.provider, 'sqlite');
     assert.ok(state.view.auth?.individual, 'Individual accounts.');
     assert.strictEqual(state.view.policies?.policies.length, 4);
-    // Opening it again moves the same page to another tab.
+    assert.ok(!state.view.areas?.some((a) => (a.id as string) === 'appearance'), 'Appearance isn’t a Settings tab.');
+    const name = (await findProjects()).find((p) => p.izzyVersion)!.name;
+    assert.deepStrictEqual(settingsTabs().map((t) => t.label), [`Settings · ${name}`]);
+    // Another area, by its command or a pick in the tabs, moves the same page.
     await vscode.commands.executeCommand('izzy.policies');
     assert.ok(posted.some((m) => (m as { type: string; tab?: string }).type === 'tab' && (m as { tab: string }).tab === 'policies'));
+    await fromPage({ type: 'tab', tab: 'email' });
+    assert.strictEqual(settingsTabs().length, 1);
+    // Appearance: its own editor tab beside Settings', opened again rather than twice.
+    await vscode.commands.executeCommand('izzy.editTheme', { tab: 'colors' });
+    await until(() => (webviewTabs('theme').length ? true : undefined), 30_000);
+    await vscode.commands.executeCommand('izzy.editTheme', { tab: 'theme' });
+    assert.deepStrictEqual(webviewTabs('theme').map((t) => t.label), [`Appearance · ${name}`]);
+    assert.strictEqual(settingsTabs().length, 1, 'Settings stays open.');
+    for (const t of webviewTabs('theme')) { await vscode.window.tabGroups.close(t); }
     closeConfigure();
   });
 
@@ -444,9 +467,8 @@ suite('Configure', () => {
   });
 
   test('Check the Connection on Database: izzy opens it and counts the migrations', async () => {
-    const rows = await configureRows();
     answer([/^The database answered/, () => undefined]);
-    await vscode.commands.executeCommand('izzy.configureCheck', byLabel(rows, 'Database').node);
+    await vscode.commands.executeCommand('izzy.configureCheck', { command: { arguments: [{ id: 'database' }] } });
     const m = await shownMessage(/^The database answered/);
     assert.match(m.message, /Every migration is applied\.$/);
   });

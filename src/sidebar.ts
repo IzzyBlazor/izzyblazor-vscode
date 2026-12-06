@@ -2,10 +2,9 @@
 // open IzzyBlazor app and what to do with it) and Help and Feedback.
 import { release } from 'node:os';
 import * as vscode from 'vscode';
-import { AuthState, CONFIG_IDS, CONFIG_NAMES, ConfigId, ConfigState, isSetUp, policyRule, summary } from './configure';
+import { CONFIG_IDS, ConfigId, ConfigState, settingsAreas, settingsNote } from './configure';
 import { tierLabel } from './catalog';
-import { isOlder, ListItem } from './cli';
-import { splitParameter } from './form';
+import { isOlder } from './cli';
 import { findProjects, ProjectInfo } from './project';
 
 // ---------------------------------------------------------------- shared state
@@ -27,11 +26,12 @@ export const status = {
   renames: undefined as number | undefined,
 };
 
-/** The Preview started or stopped an app: the Project view shows it on Preview with Hot Reload. */
+/** The Preview started or stopped an app: the Project view's title bar shows Stop, and its description says so. */
 export function setRunning(root: string | undefined, url: string | undefined) {
   if (status.running === root && status.runningUrl === url) { return; }
   status.running = root;
   status.runningUrl = url;
+  void vscode.commands.executeCommand('setContext', 'izzy.previewRunning', !!root);
   changed();
 }
 
@@ -130,26 +130,49 @@ export async function showGetStartedAgain() {
 
 // ---------------------------------------------------------------- Project (was Your App)
 
-const CONFIG_ICONS: Record<ConfigId, string> = { email: 'mail', database: 'database', auth: 'account', app: 'browser' };
+/**
+ * A row's state as a small badge on its right ("3", "↑"), as the Explorer marks a file with problems (the side bar
+ * doc, Dec 5: rows carry names, not messages; the details are in the tooltip). VS Code draws a badge only for a
+ * file decoration, so each row with one gets an address of its own (`izzy-row:`) and this provider answers for it.
+ */
+export class RowBadges implements vscode.FileDecorationProvider {
+  static readonly scheme = 'izzy-row';
+  private readonly emitter = new vscode.EventEmitter<vscode.Uri[]>();
+  readonly onDidChangeFileDecorations = this.emitter.event;
+  private readonly badges = new Map<string, vscode.FileDecoration>();
+  static uri(project: ProjectInfo, row: string) { return vscode.Uri.from({ scheme: RowBadges.scheme, path: `/${row}`, query: project.csproj.fsPath }); }
+  set(uri: vscode.Uri, badge: RowBadge | undefined) {
+    const key = uri.toString();
+    const old = this.badges.get(key);
+    if (!badge ? !old : old && old.badge === badge.text && old.tooltip === badge.tip && !!old.color === !!badge.warn) { return; }
+    if (badge) {
+      this.badges.set(key, new vscode.FileDecoration(badge.text, badge.tip, badge.warn ? new vscode.ThemeColor('list.warningForeground') : undefined));
+    } else { this.badges.delete(key); }
+    this.emitter.fire([uri]);
+  }
+  get(uri: vscode.Uri | undefined) { return uri && this.badges.get(uri.toString()); }
+  provideFileDecoration(uri: vscode.Uri) { return uri.scheme === RowBadges.scheme ? this.badges.get(uri.toString()) : undefined; }
+}
+export const rowBadges = new RowBadges();
+/** A badge: at most two characters ("3", "9+", "↑"), what it means on hover, and the warning color for a count of things to look at. */
+interface RowBadge { text: string; tip: string; warn?: boolean }
+const count = (n: number) => (n > 9 ? '9+' : String(n));
 
 type AppNode =
   | { type: 'app'; project: ProjectInfo; single: boolean }
-  | { type: 'group'; label: string; icon: string; project: ProjectInfo; description?: string; tooltip?: string }
-  | { type: 'action'; label: string; icon: string; command: vscode.Command; description?: string; tooltip?: string | vscode.MarkdownString; context?: string }
-  | { type: 'fact'; label: string; value: string; icon: string; tooltip?: string }
-  | { type: 'generatedList'; project: ProjectInfo; items: GeneratedItem[] }
-  | { type: 'generated'; project: ProjectInfo; item: GeneratedItem; catalog?: ListItem; file?: vscode.Uri };
+  | { type: 'group'; label: string; icon: string; project: ProjectInfo; tooltip?: string; badge?: RowBadge }
+  | { type: 'action'; label: string; icon: string; command: vscode.Command; description?: string; tooltip?: string | vscode.MarkdownString; context?: string; project?: ProjectInfo; badge?: RowBadge };
+
 
 export class AppProvider implements vscode.TreeDataProvider<AppNode> {
   private readonly emitter = new vscode.EventEmitter<AppNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   private projects: Promise<ProjectInfo[]> | undefined;
-  /** `catalog` is izzy's list, for the names of generated items. */
-  constructor(private readonly catalog: () => Promise<ListItem[]> = async () => [],
-    /** izzy's state of the app's email or database (Configure's rows). */
+  constructor(
+    /** izzy's state of each area (the area rows). */
     private readonly config?: (project: ProjectInfo, id: ConfigId) => Promise<ConfigState>) {
     sidebarChanged(() => this.refresh());
-    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.csproj,.izzy/items.json,.izzy/audit/*/results.json}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*.csproj');
     watcher.onDidChange(() => this.refresh());
     watcher.onDidCreate(() => this.refresh());
     watcher.onDidDelete(() => this.refresh());
@@ -160,27 +183,30 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     this.emitter.fire(undefined);
   }
 
-  /** izzy's warnings about the app's database, sign-in and email, last read; Configure's row counts them. */
-  private readonly configWarnings = new Map<string, string[]>();
-  private readonly configAsking = new Set<string>();
   /**
-   * The warnings as last read, asked again in the background (izzy's answers are kept, so it's cheap) and the view
-   * drawn again only when they changed. Never waits: the row's count shows a moment after the first draw.
+   * izzy's state of each area (App, Database, Sign-in, Email), as last read. The rows draw from it at once and ask
+   * again in the background (izzy's answers are kept, so it's cheap), drawing again only when something changed:
+   * the top level never waits for izzy.
    */
-  private warningsOf(project: ProjectInfo): string[] | undefined {
+  private readonly configStates = new Map<string, (ConfigState | undefined)[]>();
+  private readonly configAsking = new Set<string>();
+  private statesOf(project: ProjectInfo): (ConfigState | undefined)[] | undefined {
     const key = project.csproj.fsPath;
     if (this.config && !this.configAsking.has(key)) {
       this.configAsking.add(key);
-      void Promise.all(CONFIG_IDS.map((id) => this.config!(project, id).then((s) => (s.warnings ?? []).map((w) => `${CONFIG_NAMES[id]}: ${w}`), () => [] as string[])))
+      void Promise.all(CONFIG_IDS.map((id) => this.config!(project, id).catch(() => undefined)))
         .then((all) => {
-          const lines = all.flat();
-          const old = this.configWarnings.get(key);
-          this.configWarnings.set(key, lines);
-          if (old?.join('\n') !== lines.join('\n')) { this.emitter.fire(undefined); }
+          const old = this.configStates.get(key);
+          this.configStates.set(key, all);
+          if (JSON.stringify(old) === JSON.stringify(all)) { return; }
+          // Only the Settings row draws from it: redraw that row alone. Redrawing the whole tree here raced VS Code
+          // opening Add, which then lost its rows ("No tree item with id …#Add#6").
+          const row = this.settingsNodes.get(key);
+          if (row) { Object.assign(row, this.settingsFields(project, all)); this.emitter.fire(row); } else { this.emitter.fire(undefined); }
         })
         .finally(() => this.configAsking.delete(key));
     }
-    return this.configWarnings.get(key);
+    return this.configStates.get(key);
   }
 
   private apps(): Promise<ProjectInfo[]> {
@@ -197,18 +223,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     }
     if (node.type === 'app') { return this.details(node.project); }
     if (node.type === 'group') { return this.actions(node.label, node.project); }
-    if (node.type === 'generatedList') { return this.generated(node.project, node.items); }
     return [];
-  }
-
-  /** One row per item in .izzy/items.json, named as the catalog names it, each opening its page (`generatedPage.ts`). */
-  private async generated(project: ProjectInfo, items: GeneratedItem[]): Promise<AppNode[]> {
-    const catalog = await this.catalog().catch(() => [] as ListItem[]);
-    return Promise.all(items.map(async (item): Promise<AppNode> => ({
-      type: 'generated', project, item,
-      catalog: catalog.find((c) => c.id === item.id),
-      file: await mainFile(project, item),
-    })));
   }
 
   /**
@@ -231,128 +246,105 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
           act('CRUD Pages…', 'table', 'izzy.addCrudPages', [arg], tierLabel({ tier: 'pro', kind: 'page' }), 'Makes a list page, a page for each record and a form page. Use it for a model with many fields.'),
         ];
       }
-      case 'Configure': {
-        if (!this.config) { return []; }
-        // One row each, with izzy's state; a row izzy couldn't read still opens its form, which says why.
-        const states = await Promise.all(CONFIG_IDS.map((id) => this.config!(project, id).catch(() => undefined)));
-        const rows = CONFIG_IDS.map((id, n): AppNode => {
-          const state = states[n];
-          const s = state ? summary(id, state) : { label: CONFIG_NAMES[id], description: '', tooltip: [] as string[] };
-          const tip = new vscode.MarkdownString(s.tooltip.join('\n\n'));
-          // Email and database have a check; sign-in with accounts gives a user roles.
-          const context = !state || !isSetUp(state) || id === 'app' ? undefined : id !== 'auth' ? 'configCheck'
-            : (state as AuthState).individual ? 'signIn' : undefined;
-          return { type: 'action', label: s.label, icon: CONFIG_ICONS[id], description: s.description,
-            tooltip: tip, context, command: { command: 'izzy.configure', title: s.label, arguments: [{ id, project }] } };
-        });
-        // Policies right after sign-in, from the same state.
-        rows.splice(CONFIG_IDS.indexOf('auth') + 1, 0, this.policiesRow(project, states[CONFIG_IDS.indexOf('auth')] as AuthState | undefined));
-        return rows;
-      }
-      case 'Check': return [
-        act('Check Accessibility\u2026', 'eye', 'izzy.audit', [arg], undefined, 'Check a page, or the whole app with Pro, for accessibility problems.'),
-        act('Past Audits', 'history', 'izzy.audit.pastAudits', [], undefined, 'Earlier accessibility checks of this app: show one, open its reports or delete it.'),
-      ];
-      case 'Maintain': {
-        const items = await readItems(project);
+      case 'Tools': {
+        // The tooling, not the app: its versions, updates and setup.
         return [
           act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : 'Pro',
             'What moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, files that need you (global.json, Docker, CI) and the names to change. Then the update, reviewed before it’s written.'),
-          act('Update izzy CLI', 'cloud-download', 'izzy.installCli', [], status.cli === 'outdated' ? `${status.cliVersion ?? ''} \u00b7 too old for this extension`.trim() : status.cliVersion,
-            'Updates the izzy tool to its newest version: this app\u2019s own when it pins one in .config/dotnet-tools.json, else the global one.'),
+          act('Update izzy CLI', 'cloud-download', 'izzy.installCli', [], undefined,
+            [status.cliVersion ? `izzy is ${status.cliVersion}${status.cli === 'outdated' ? ', which is too old for this extension' : ''}.` : '',
+              'This updates izzy to its newest version: the app\u2019s own copy when the app pins one in .config/dotnet-tools.json, else the global one.'].filter(Boolean).join(' ')),
           // The app's package behind izzy: move it to izzy's version (they ship together).
           ...(status.cliVersion && project.izzyVersion && /^\d/.test(project.izzyVersion) && isOlder(project.izzyVersion, status.cliVersion)
             ? [act('Update the App to izzy\u2019s Version', 'package', 'izzy.doctor.updatePackage', [project.csproj.fsPath, status.cliVersion],
-              `${project.izzyVersion} \u2192 ${status.cliVersion}`, 'Moves the app\u2019s IzzyBlazor package, and its own izzy, to izzy\u2019s version. You review the change first. Names the releases in between renamed show in the Problems panel.')]
+              undefined, `This moves the app\u2019s IzzyBlazor package, and its own izzy, from ${project.izzyVersion} to ${status.cliVersion}, izzy\u2019s version. You review the change first. Names the releases in between renamed show in the Problems panel.`)]
             : []),
           // Changed IzzyBlazor names aren't a row: izzy check runs on start and on save, its warnings are in the
-          // Problems panel, and the group's description counts them. Check for Changed IzzyBlazor Names is in the palette.
-          act('Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Writes the IzzyBlazor skill and MCP settings for coding agents.'),
+          // Problems panel, and Tools' badge counts them. Check for Changed IzzyBlazor Names is in the palette.
           act('Check Setup', 'pulse', 'izzy.checkSetup', [], undefined, '.NET, izzy, the app\u2019s versions, your account and the audit\u2019s browser.'),
-          // What izzy made here (.izzy/items.json). Update on each item waits for izzy (hand-off item 30).
-          { type: 'generatedList', project, items },
+          act('Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Writes the IzzyBlazor skill and MCP settings for coding agents.'),
         ];
       }
     }
     return [];
   }
 
+  /**
+   * Four rows (Israel, Dec 5, the side bar doc): Settings, opening the Settings page; Appearance, its own page; Tools,
+   * closed; Add. Names only: state is a badge, the details are in the tooltip. Preview with Hot Reload is the view's
+   * title bar button; accessibility is its own view.
+   */
   private async details(project: ProjectInfo): Promise<AppNode[]> {
     const version = project.izzyVersion === 'source' ? 'Project reference (source)' : project.izzyVersion === 'unknown' ? 'Version not found' : project.izzyVersion!;
-    const nodes: AppNode[] = [
-      { type: 'fact', label: 'IzzyBlazor', value: version, icon: 'package', tooltip: vscode.workspace.asRelativePath(project.csproj) },
-    ];
-    if (status.cliVersion && project.izzyVersion && /^\d/.test(project.izzyVersion) && status.cliVersion !== project.izzyVersion) {
-      nodes.push({ type: 'fact', label: 'izzy', value: `${status.cliVersion} (the app uses ${project.izzyVersion})`, icon: 'warning',
-        tooltip: 'izzy and the app use different IzzyBlazor versions. Options and examples follow the app when it has been restored.' });
-    }
-    // The everyday ones at the top, without a group of their own.
-    const running = status.running === project.root.fsPath;
-    nodes.push({ type: 'action', label: 'Preview with Hot Reload', icon: 'flame', context: running ? 'previewRunning' : undefined,
-      description: running ? (status.runningUrl ? 'Running' : 'Starting\u2026') : undefined,
-      tooltip: running ? `Running with hot reload${status.runningUrl ? ` at ${status.runningUrl}` : ''}. Click to show the page; the stop button ends the app.`
-        : 'Runs the app with dotnet watch and shows the page you\u2019re editing beside the code, at phone, tablet or desktop width.',
-      command: { command: 'izzy.preview', title: 'Preview with Hot Reload' } });
-    nodes.push({ type: 'action', label: 'Appearance', icon: 'symbol-color',
-      tooltip: 'How the app looks: its theme (brand color, grays, shape, density and fonts, shown in light and dark with contrast checked), its own colors, and its icons.',
-      command: { command: 'izzy.editTheme', title: 'Appearance' } });
+    const behind = status.cli === 'outdated'
+      || (!!status.cliVersion && !!project.izzyVersion && /^\d/.test(project.izzyVersion) && isOlder(project.izzyVersion, status.cliVersion));
+    const differ = !!status.cliVersion && !!project.izzyVersion && /^\d/.test(project.izzyVersion) && status.cliVersion !== project.izzyVersion;
+    const tools: AppNode = {
+      type: 'group', label: 'Tools', icon: 'tools', project,
+      // The app's renamed names first (they're in the Problems panel), else ↑ when there's an update.
+      badge: status.renames ? { text: count(status.renames), warn: true, tip: `${status.renames} ${status.renames === 1 ? 'use' : 'uses'} of renamed IzzyBlazor names` }
+        : behind ? { text: '\u2191', tip: 'An update is available' } : undefined,
+      tooltip: [
+        `IzzyBlazor ${version} (${vscode.workspace.asRelativePath(project.csproj)}).`,
+        behind && status.cli !== 'outdated' ? `izzy is ${status.cliVersion}, so an update is available. Update the App to izzy\u2019s Version moves the app to that version.` : '',
+        status.cli === 'outdated' ? 'izzy is older than this extension needs. Update it with Update izzy CLI.'
+          : differ ? `izzy is ${status.cliVersion}. Once the app’s packages are restored, options follow the app’s version.` : '',
+        status.renames ? 'The app uses names IzzyBlazor renamed or removed. They’re in the Problems panel.' : '',
+      ].filter(Boolean).join('\n\n'),
+    };
+    const nodes: AppNode[] = [];
+    // Appearance is its own page, not a Settings tab: its Theme, Colors and Icons tabs would be tabs in tabs (Israel, Dec 5).
+    nodes.push(this.settingsRow(project), {
+      type: 'action', label: 'Appearance', icon: 'symbol-color',
+      tooltip: 'How your app looks: the theme, your own colors and the icons.',
+      command: { command: 'izzy.editTheme', title: 'Appearance', arguments: [{ project }] } }, tools);
     if (status.undo) {
-      nodes.push({ type: 'action', label: 'Undo Last Change', icon: 'discard', description: status.undo,
+      nodes.push({ type: 'action', label: 'Undo Last Change', icon: 'discard',
         tooltip: `Takes back ${status.undo}: removes the files it made and puts back the files it changed. Files you edited since are kept unless you say otherwise.`,
         command: { command: 'izzy.undoLastChange', title: 'Undo Last Change' } });
     }
-    // What the app is (Appearance above, Configure), then what goes in it, then checking and upkeep. Add sits
-    // under the closed Configure so the groups opened less often never push it down.
-    // Closed, so it says when something in it needs a look (the proxy warning, a password missing here).
-    const warns = this.warningsOf(project) ?? [];
-    nodes.push({ type: 'group', label: 'Configure', icon: 'settings', project,
-      description: warns.length ? `${warns.length} ${warns.length === 1 ? 'thing' : 'things'} to look at` : undefined,
-      tooltip: warns.length ? warns.join('\n\n') : 'What the app is set up with: its email, its database, how people sign in and who may open each page.' });
     // Your own things to add; izzy's designs are in the Catalog view (Israel, Dec 5).
-    nodes.push({ type: 'group', label: 'Add', icon: 'add', project, tooltip: 'Add new pages, components and CRUD pages to your app.' });
-    // Closed groups say why to open them.
-    const audit = await latestAudit(project);
-    nodes.push({ type: 'group', label: 'Check', icon: 'checklist', project,
-      description: audit ? `${audit.problems ? `${audit.problems} ${audit.problems === 1 ? 'problem' : 'problems'}` : 'No problems'} \u00b7 ${audit.at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : undefined,
-      tooltip: audit ? `The last accessibility check found ${audit.problems || 'no'} ${audit.problems === 1 ? 'problem' : 'problems'} (${audit.at.toLocaleString()}).` : undefined });
-    const behind = status.cli === 'outdated'
-      || (!!status.cliVersion && !!project.izzyVersion && /^\d/.test(project.izzyVersion) && isOlder(project.izzyVersion, status.cliVersion));
-    nodes.push({ type: 'group', label: 'Maintain', icon: 'tools', project,
-      description: behind ? 'Update available' : status.renames ? `${status.renames} changed IzzyBlazor ${status.renames === 1 ? 'name' : 'names'}` : undefined,
-      tooltip: behind ? (status.cli === 'outdated' ? 'izzy is older than this extension needs.' : `The app uses IzzyBlazor ${project.izzyVersion}; izzy is ${status.cliVersion}.`)
-        : status.renames ? 'The app uses names IzzyBlazor renamed or removed. They’re in the Problems panel.' : undefined });
+    nodes.push({ type: 'group', label: 'Add', icon: 'add', project, tooltip: 'Add pages, components and CRUD Pages to your app.' });
     return nodes;
   }
 
-  /** Policies: how many, opening the Policies page (or sign-in, when the app has none). */
-  private policiesRow(project: ProjectInfo, auth?: AuthState): AppNode {
-    const all = auth?.policies ?? [];
-    const signIn = !!auth?.providers.length;
-    const tip = new vscode.MarkdownString(['Named rules for who may open a page: a role, a claim or being signed in.',
-      ...all.map((p) => `**${p.name}**: ${policyRule(p)}`), auth?.policiesFile ? `In ${auth.policiesFile.path}.` : '',
-      auth && !signIn ? 'Set up sign-in first.' : ''].filter(Boolean).join('\n\n'));
-    return { type: 'action', label: 'Policies', icon: 'shield', tooltip: tip, context: signIn ? 'policies' : undefined,
-      description: !auth ? '' : !signIn ? 'Needs sign-in' : all.length ? `${all.length} ${all.length === 1 ? 'policy' : 'policies'}` : 'None',
-      command: auth && !signIn ? { command: 'izzy.configure', title: 'Sign-in', arguments: [{ id: 'auth', project }] }
-        : { command: 'izzy.policies', title: 'Policies', arguments: [{ project }] } };
+  /**
+   * Settings: one row opening the Settings page (App, Database, Sign-in, Policies and Email as its tabs).
+   * Its badge counts what needs a look (an area not set up, each warning), from izzy's state as last read; the tooltip says what.
+   */
+  private readonly settingsNodes = new Map<string, AppNode>();
+  private settingsRow(project: ProjectInfo): AppNode {
+    const row = this.settingsFields(project, this.statesOf(project));
+    this.settingsNodes.set(project.csproj.fsPath, row);
+    return row;
+  }
+  private settingsFields(project: ProjectInfo, states: (ConfigState | undefined)[] | undefined): AppNode {
+    const areas = states ? settingsAreas(Object.fromEntries(CONFIG_IDS.map((id, n) => [id, states[n]]))) : [];
+    const looks = areas.reduce((n, a) => n + a.warnings + (a.notSetUp ? 1 : 0), 0);
+    const tip = new vscode.MarkdownString(['Your app’s settings: name and icons, database, sign-in, policies and email.',
+      ...areas.filter((a) => a.state || a.warnings).map((a) => `**${a.label}**: ${[a.state, a.warnings ? `${a.warnings} ${a.warnings === 1 ? 'warning' : 'warnings'}` : ''].filter(Boolean).join(' · ')}`)].join('\n\n'));
+    return { type: 'action', label: 'Settings', icon: 'settings-gear', tooltip: tip, project,
+      badge: looks ? { text: count(looks), warn: true, tip: settingsNote(areas) } : undefined,
+      command: { command: 'izzy.settings', title: 'Settings', arguments: [{ project }] } };
   }
 
   getTreeItem(node: AppNode): vscode.TreeItem {
     switch (node.type) {
       case 'app': {
         const t = new vscode.TreeItem(node.project.name, vscode.TreeItemCollapsibleState.Expanded);
-        t.description = node.project.izzyVersion;
+        t.id = `${node.project.root.fsPath}#app`;
+        t.tooltip = `IzzyBlazor ${node.project.izzyVersion}`;
         t.iconPath = new vscode.ThemeIcon('folder');
         t.contextValue = 'app';
         return t;
       }
       case 'group': {
-        // Add is the everyday one; the others start closed and say when they need a look.
+        // Add is the everyday one; Tools starts closed and says when it needs a look.
         const open = node.label === 'Add';
         const t = new vscode.TreeItem(node.label, open ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
-        t.id = `${node.project.root.fsPath}#${node.label}#5`;
-        t.description = node.description;
+        t.id = `${node.project.root.fsPath}#${node.label}#6`;
         t.tooltip = node.tooltip;
+        badgeOf(t, node.project, node.label, node.badge);
         t.iconPath = new vscode.ThemeIcon(node.icon, new vscode.ThemeColor('icon.foreground'));
         return t;
       }
@@ -363,49 +355,20 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         t.description = node.description;
         t.tooltip = node.tooltip;
         t.contextValue = node.context;
-        return t;
-      }
-      case 'fact': {
-        const t = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.None);
-        t.description = node.value;
-        t.tooltip = node.tooltip;
-        t.iconPath = new vscode.ThemeIcon(node.icon, new vscode.ThemeColor('icon.foreground'));
-        return t;
-      }
-      case 'generatedList': {
-        const n = node.items.length;
-        const t = new vscode.TreeItem('Generated', n ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
-        t.id = `${node.project.root.fsPath}#Generated`;
-        t.description = n ? `${n} ${n === 1 ? 'item' : 'items'}` : 'Nothing yet';
-        t.tooltip = 'The app, pages, components and blocks izzy made in this app, with the version and settings each was made with.';
-        t.iconPath = new vscode.ThemeIcon('history', new vscode.ThemeColor('icon.foreground'));
-        return t;
-      }
-      case 'generated': {
-        const row = generatedRow(node.item, node.catalog);
-        const t = new vscode.TreeItem(row.label, vscode.TreeItemCollapsibleState.None);
-        t.description = row.description;
-        const md = new vscode.MarkdownString();
-        md.appendMarkdown('**').appendText(row.label).appendMarkdown('**');
-        if (node.catalog && node.catalog.name !== row.label) { md.appendText(` \u00b7 ${node.catalog.name}`); }
-        const facts = [
-          node.item.version ? `Made with IzzyBlazor ${node.item.version}.` : '',
-          node.file ? `Main file: ${vscode.workspace.asRelativePath(node.file)}` : '',
-        ].filter(Boolean);
-        if (facts.length) { md.appendMarkdown('\n\n').appendText(facts.join(' ')); }
-        if (row.settings.length) { md.appendMarkdown('\n'); }
-        for (const [k, v] of row.settings) { md.appendMarkdown('\n- ').appendText(`${k}: ${v}`); }
-        t.tooltip = md;
-        t.iconPath = new vscode.ThemeIcon(KIND_ICON[node.catalog?.kind ?? ''] ?? 'symbol-misc', new vscode.ThemeColor('icon.foreground'));
-        // Every row opens its page: what it was made with, and what can be done with it.
-        t.command = { command: 'izzy.showGenerated', title: 'Show Details', arguments: [node] };
+        if (node.project) { badgeOf(t, node.project, node.label, node.badge); }
         return t;
       }
     }
   }
 }
 
-// ---------------------------------------------------------------- Generated (.izzy/items.json)
+/** The row's badge, through its `izzy-row:` address (none: the badge is taken off). */
+function badgeOf(t: vscode.TreeItem, project: ProjectInfo, row: string, badge: RowBadge | undefined) {
+  t.resourceUri = RowBadges.uri(project, row);
+  rowBadges.set(t.resourceUri, badge);
+}
+
+// ---------------------------------------------------------------- What izzy made (.izzy/items.json), for the Add page
 
 /** One item izzy recorded in .izzy/items.json: which catalog item, at which version, with which settings. */
 export interface GeneratedItem {
@@ -414,8 +377,7 @@ export interface GeneratedItem {
   files?: string[]; changed?: string[];
 }
 
-const KIND_ICON: Record<string, string> = { kit: 'package', starter: 'rocket', block: 'layout', page: 'file', component: 'extensions' };
-const KIND_WORD: Record<string, string> = { kit: 'App kit', starter: 'Starter', block: 'Block', page: 'Page', component: 'Component' };
+const paths = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
 
 /** .izzy/items.json: `{ items: [{ id, version, settings }] }`. Missing or unreadable is an empty list. */
 export async function readItems(project: ProjectInfo): Promise<GeneratedItem[]> {
@@ -434,58 +396,8 @@ export async function readItems(project: ProjectInfo): Promise<GeneratedItem[]> 
   }
 }
 
-/** One entry of a list setting as people read it: a component parameter ("Age:int", or "Name" for a string) as "Age (int)", "Name (string)". */
-export function entryText(setting: string, entry: unknown): string {
-  if (setting !== 'Parameters') { return String(entry); }
-  const p = splitParameter(String(entry));
-  return `${p.name} (${p.type})`;
-}
-
-/** Settings izzy picks itself (ports, GUIDs) or that only matter while making the item: not shown. */
-const HIDDEN = /(Port|Guid|Secret)s?$|^(NoRestore|ExcludeLaunchSettings|LocalhostTld)$/i;
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * How a generated item reads in the list: its own Name when it has one ("RuleItem", then "Component"), else the
- * catalog's name ("Izzy CRM", then "App kit"); and the settings worth showing, as text.
- */
-export function generatedRow(item: GeneratedItem, catalog?: ListItem): { label: string; what?: string; description: string; settings: [string, string][] } {
-  const name = typeof item.settings.Name === 'string' && item.settings.Name.trim() ? item.settings.Name.trim() : undefined;
-  const label = name ?? catalog?.name ?? item.id;
-  const what = name ? (catalog?.name ?? item.id) : catalog ? (KIND_WORD[catalog.kind] ?? catalog.kind) : undefined;
-  const settings: [string, string][] = [];
-  for (const [k, v] of Object.entries(item.settings)) {
-    const text = Array.isArray(v) ? v.map((x) => entryText(k, x)).join(', ') : v === null || v === undefined ? '' : String(v);
-    if (!text.trim() || HIDDEN.test(k) || GUID.test(text)) { continue; }
-    settings.push([k, text]);
-  }
-  // The row says what it is; the version is on its page.
-  return { label, what, description: what ?? '', settings };
-}
-
-const paths = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
-
-/**
- * The item's main file. From the files izzy records: the first .razor it made (a page, a component), else the first
- * .razor it edited (the page a block went on), else the first file it made. An older entry without files: for an
- * item with a Name, the one <Name>.razor in the app; anything else, or a name found more than once, has none.
- */
-async function mainFile(project: ProjectInfo, item: GeneratedItem): Promise<vscode.Uri | undefined> {
-  if (item.files) {
-    const razor = (l?: string[]) => l?.find((f) => /\.razor$/i.test(f));
-    const rel = razor(item.files) ?? razor(item.changed) ?? item.files[0];
-    if (!rel) { return undefined; }
-    const uri = vscode.Uri.joinPath(project.root, ...rel.split(/[\\/]/));
-    try { await vscode.workspace.fs.stat(uri); return uri; } catch { return undefined; }
-  }
-  const name = item.settings.Name;
-  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) { return undefined; }
-  const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, `**/${name}.razor`), '**/{bin,obj,node_modules,.git}/**', 2);
-  return found.length === 1 ? found[0] : undefined;
-}
-
 /** The newest saved accessibility check (.izzy/audit/<time>/results.json): when, and how many problems. */
-async function latestAudit(project: ProjectInfo): Promise<{ at: Date; problems: number } | undefined> {
+export async function latestAudit(project: ProjectInfo): Promise<{ at: Date; problems: number } | undefined> {
   const root = vscode.Uri.joinPath(project.root, '.izzy', 'audit');
   let names: string[];
   try { names = (await vscode.workspace.fs.readDirectory(root)).filter(([, t]) => t === vscode.FileType.Directory).map(([n]) => n).sort().reverse(); }

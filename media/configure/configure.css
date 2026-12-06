@@ -7,23 +7,24 @@ body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size
 button { font: inherit; color: inherit; }
 a, .link { color: var(--vscode-textLink-foreground); text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; }
 a:hover, .link:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
-.link:focus-visible, .file:focus-visible, .tab:focus-visible, .item:focus-visible, .seg button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.link:focus-visible, .file:focus-visible, .item:focus-visible, .seg button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .dim { color: var(--vscode-descriptionForeground); }
 code, .cmd { font-family: var(--vscode-editor-font-family); font-size: calc(var(--vscode-editor-font-size) * .95); }
 [hidden] { display: none !important; }
 
-/* The title and the tabs */
-.top { padding: 14px 24px 0; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
-.top h1 { font-size: 1.5em; font-weight: 600; margin: 0 0 6px; }
-.tabs { display: flex; gap: 20px; flex-wrap: wrap; }
-.tab { background: none; border: 0; border-bottom: 1px solid transparent; padding: 7px 2px 6px; color: var(--vscode-descriptionForeground); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-.tab:hover { color: var(--vscode-foreground); }
-.tab[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-focusBorder); }
-.tab .count { font-size: .85em; padding: 0 6px; border-radius: 9px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-.tab .warn { color: var(--vscode-editorWarning-foreground, var(--vscode-notificationsWarningIcon-foreground)); }
+/* The Settings page: a tab per area across the top (the canvas's Settings boards), the area under it */
+.settings { min-height: 100vh; }
+.stabs { display: flex; flex-wrap: wrap; padding: 0 24px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.stab { display: inline-flex; gap: 6px; align-items: center; padding: 9px 2px 7px; margin: 0 18px -1px 0; background: none; border: 0; border-bottom: 1px solid transparent; color: var(--vscode-descriptionForeground); cursor: pointer; white-space: nowrap; }
+.stab:hover { color: var(--vscode-foreground); }
+.stab[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); }
+.stab:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.stab .warn { color: var(--vscode-editorWarning-foreground, var(--vscode-notificationsWarningIcon-foreground)); }
+.stab .count { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 8px; font-size: .85em; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+
 .loading { display: flex; gap: 10px; align-items: center; padding: 24px; color: var(--vscode-descriptionForeground); }
 
-main { padding: 16px 24px 40px; max-width: 1240px; box-sizing: border-box; width: 100%; }
+main { padding: 20px 24px 40px; max-width: 1240px; box-sizing: border-box; width: 100%; }
 
 /* The status line: what the app has, in a sentence, and the one thing to do next */
 .status { display: flex; gap: 10px; align-items: center; padding: 8px 12px; min-height: 30px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-left-width: 3px; border-radius: 3px; margin-bottom: 18px; }

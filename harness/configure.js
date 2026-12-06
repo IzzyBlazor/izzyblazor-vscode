@@ -50,21 +50,24 @@ function page(q) {
     : st === 'pending' ? { database: { at: Date.now() - 30000, check: { ok: true, database: 'supercrm', migrations: { applied: [], pending: ['00000000000000_InitialSchema'], notInApp: [] } } } }
     : st === 'failed' ? { email: { at: Date.now(), check: { ok: false, error: { kind: 'auth', message: '535 Authentication failed: the user name or password is wrong.' } } } } : {};
   const signIn = require(path.join(repo, 'out', 'configure.js')).signInView(auth);
-  const view = { name: 'SuperCRM', email: mail, database, auth, policies, signIn, app, images, checks, errors: {}, pro: q.has('pro'), tables: tables ? { at: Date.now() - 20000, result: tables } : undefined };
+  const areas = require(path.join(repo, 'out', 'configure.js')).settingsAreas({ email: mail, database, auth, app });
+  const view = { name: 'SuperCRM', email: mail, database, auth, policies, signIn, app, images, areas, checks, errors: {}, pro: q.has('pro'), tables: tables ? { at: Date.now() - 20000, result: tables } : undefined };
   const after = st === 'review' ? `post({type:'review',tab:'${tab}',files:[{path:'appsettings.json',kind:'changed',added:9,removed:0},{path:'Program.cs',kind:'changed',added:6,removed:1},{path:'Email/EmailSender.cs',kind:'new',added:48,removed:0}],packages:[],secret:'Email:Password'});`
     : st === 'applied' ? `post({type:'applied',tab:'${tab}',what:'Changed 2 files and created 1'});` : '';
   // &click=<selector> (again for more): clicked in turn once the page is drawn, to show a state a click makes.
   const clicks = q.getAll('click').map((s, i) => `setTimeout(()=>document.querySelector(${JSON.stringify(s)})?.click(),${300 + i * 300});`).join('');
-  const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}</style>
+  // As VS Code does: its variables on <html>'s style attribute, its default styles in #_defaultStyles.
+  const rootStyle = `${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;`.replace(/\s+/g, ' ').replace(/"/g, '&quot;');
+  const boot = `<style id="_defaultStyles">body { background-color: transparent; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); margin: 0; padding: 0; } html { background: var(--vscode-editor-background); }</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}});
  if(m.type==='giveRoles')setTimeout(()=>post({type:'rolesResult',error:'izzy found no account for '+m.email+'. They need to sign up first.'}),400);
  if(m.type==='pull'&&m.command){const pulled=${JSON.stringify((tables?.tables || []).filter((t) => t.pulled).map((t) => t.name))};post({type:'pullCommand',text:['izzy database pull',...m.pull.tables.filter(t=>!pulled.includes(t)).map(t=>'--table '+t),...m.pull.remove.map(t=>'--remove '+t),!pulled.length&&m.pull.store==='dapper'?'--store dapper':''].filter(Boolean).join(' ')});return;}
  if(m.type==='command'&&m.tab==='policies'){const v=m.values;post({type:'command',tab:'policies',text:v.Name?['izzy policy add',v.Name,...v.Roles.map(r=>'--role '+r),v.Authenticated?'--authenticated':'',...v.Claims.map(c=>'--claim '+c),v.Description?'--description "'+v.Description+'"':''].filter(Boolean).join(' '):''});return;}
  if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'||m.tab==='app'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
+  return `<!DOCTYPE html><html lang="en" style="${rootStyle}"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
-<link rel="stylesheet" href="/configure/configure.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/configure/configure.js"></script></body></html>`;
+<link rel="stylesheet" href="/configure/configure.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div class="settings" id="settings"><div role="tablist" class="stabs" id="areas" aria-label="Settings"></div><div id="app" role="tabpanel"></div></div><script src="/configure/configure.js"></script></body></html>`;
 }
 
 http.createServer((req, res) => {

@@ -1,4 +1,4 @@
-// The Configure page: Database, Sign-in, Policies, Email and App, each tab opening on what the app has. Shared-ready:
+// The Settings page: App, Appearance, Database, Sign-in, Policies and Email, each opening on what the app has. Shared-ready:
 // it knows izzy's JSON and the messages it sends the IDE (see configurePage.ts), nothing about VS Code itself
 // beyond acquireVsCodeApi, which the other IDEs' hosts provide the same way.
 (() => {
@@ -45,6 +45,19 @@
   /** The Sign-in status line's Why? open. */
   let proxyWhy = false;
   const keep = () => host.setState({ tab, policy, way });
+
+  // The tabs are bound once, on their strip (drawn in the first HTML, then again with each state). Arrow keys, Home and
+  // End move between them, as in VS Code's own tab lists.
+  $('areas')?.addEventListener('click', (e) => { const b = e.target.closest?.('[data-area]'); if (b) { go(b.dataset.area); } });
+  $('areas')?.addEventListener('keydown', (e) => {
+    const tabs = [...$('areas').querySelectorAll('[data-area]')];
+    const at = tabs.findIndex((t) => t.dataset.area === tab);
+    const to = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
+    if (to === null || !tabs.length) { return; }
+    e.preventDefault();
+    const t = tabs[(to + tabs.length) % tabs.length];
+    go(t.dataset.area, true);
+  });
   /** The App tab's pictures: when they're all that changed, Apply writes them at once (a review of a picture shows nothing). */
   const IMAGES = ['Icons', 'SocialImage'];
   let imageBusy = false;
@@ -59,7 +72,7 @@
       case 'state': view = m.view; if (m.tab) { tab = m.tab; } for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
       case 'readingTables': pull.reading = true; if (tab === 'database') { render(); } break;
       case 'pullCommand': pull.command = m.text; { const c = $('pullCmd'); if (c && pullReady()) { c.innerHTML = cmdHtml(m.text); } } break;
-      case 'tab': tab = m.tab; render(); break;
+      case 'tab': tab = m.tab; keep(); render(); break;
       case 'command': commands[m.tab] = m.text; const c = $('cmd'); if (c && tab === m.tab) { c.innerHTML = cmdHtml(m.text); } break;
       case 'preparing': reviewing[m.tab] = 'preparing'; delete applied[m.tab]; render(); break;
       case 'review': reviewing[m.tab] = m; render(); break;
@@ -88,24 +101,32 @@
 
   // ------------------------------------------------------------ the page
 
-  const TABS = [
-    // What the app is first: it needs nothing else. Then each builds on the one before: accounts live in the
-    // database, policies use sign-in's roles, email is an add-on.
-    { id: 'app', label: 'App', icon: 'browser' },
-    { id: 'database', label: 'Database', icon: 'database' },
-    { id: 'auth', label: 'Sign-in', icon: 'account' },
-    { id: 'policies', label: 'Policies', icon: 'shield' },
-    { id: 'email', label: 'Email', icon: 'mail' },
-  ];
+  // The Settings page (Israel, Dec 5, the side bar doc): a tab per area across the top, as on the canvas's Settings
+  // boards. A tab carries only short state (a warning icon, the count of policies); the rest is the area's status line.
+  const ICONS = { app: 'project', database: 'database', auth: 'account', policies: 'shield', email: 'mail' };
+
+  function tabsHtml() {
+    return (view.areas || []).map((a) => {
+      const on = a.id === tab;
+      const tip = [a.state, a.warnings ? plural(a.warnings, 'warning', 'warnings') : ''].filter(Boolean).join(' · ');
+      const ic = a.warnings ? '<span class="codicon codicon-warning warn" aria-hidden="true"></span>' : `<span class="codicon codicon-${ICONS[a.id]}" aria-hidden="true"></span>`;
+      const count = a.count !== undefined ? `<span class="count">${a.count}</span>` : '';
+      return `<button role="tab" class="stab" id="tab-${a.id}" data-area="${a.id}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${tip ? ` title="${esc(tip)}"` : ''}>${ic}<span>${esc(a.label)}</span>${count}</button>`;
+    }).join('');
+  }
+  /** Another area. From the keyboard the focus stays on the tabs. */
+  function go(id, keys) {
+    if (!id || id === tab) { return; }
+    tab = id; keep(); host.postMessage({ type: 'tab', tab }); render();
+    if (keys) { $('tab-' + tab)?.focus(); } else { $('main')?.focus(); }
+  }
 
   function render() {
     if (!view) { return; }
-    const count = view.auth?.policies?.length;
-    const warns = { email: view.email?.warnings?.length, database: view.database?.warnings?.length, auth: view.auth?.warnings?.length, app: view.app?.warnings?.length };
     $('app').removeAttribute('aria-busy');
-    $('app').innerHTML = `<header class="top"><h1>Configure · ${esc(view.name)}</h1>
-      <div class="tabs" role="tablist">${TABS.map((t) => `<button class="tab" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}" tabindex="${t.id === tab ? 0 : -1}">${icon(t.icon)}${t.label}${t.id === 'policies' && count ? `<span class="count">${count}</span>` : ''}${warns[t.id] ? `<vscode-icon name="warning" class="warn" title="${plural(warns[t.id], 'thing', 'things')} to look at"></vscode-icon>` : ''}</button>`).join('')}</div></header>
-      <main id="main" role="tabpanel">${body()}</main>`;
+    $('areas').innerHTML = tabsHtml();
+    $('app').setAttribute('aria-labelledby', 'tab-' + tab);
+    $('app').innerHTML = `<main id="main" tabindex="-1">${body()}</main>`;
     after();
   }
 
@@ -227,19 +248,19 @@
     Port: { placeholder: '587' },
     Security: { titles: SECURITY, help: '', info: 'Automatic uses SSL on port 465, and STARTTLS when the server offers it.' },
     UserName: { help: 'Leave empty if the server needs no sign-in.' },
-    Password: { help: 'Or API key. Kept in user secrets on this machine.' },
-    From: { label: 'From address', placeholder: 'noreply@example.com', help: 'Must be an address your email service lets you send from.' },
+    Password: { help: 'The password or API key is kept in user secrets on this machine.' },
+    From: { label: 'From address', placeholder: 'noreply@example.com', help: 'Use an address your email service lets you send from.' },
     FromName: { label: 'From name', placeholder: 'Your app’s name' },
   };
   // The extension's own list until izzy gives one (hand-off 46).
   const PRESETS = [
     { id: 'mailpit', title: 'Mailpit on this machine', values: { Host: 'localhost', Port: '1025', Security: 'none', UserName: '' },
-      note: 'A test inbox on this machine: email is caught, never sent. Start it with docker run -p 8025:8025 -p 1025:1025 axllent/mailpit, then open http://localhost:8025.' },
+      note: 'Mailpit is a test inbox on this machine: email is caught, never sent. Start it with docker run -p 8025:8025 -p 1025:1025 axllent/mailpit, then open http://localhost:8025.' },
     { id: 'resend', title: 'Resend', values: { Host: 'smtp.resend.com', Port: '587', Security: 'starttls', UserName: 'resend' },
       note: 'Put an API key from resend.com in Password. The From address must be on a domain you verified there.' },
     { id: 'sendgrid', title: 'SendGrid', values: { Host: 'smtp.sendgrid.net', Port: '587', Security: 'starttls', UserName: 'apikey' },
       note: 'Put an API key from SendGrid in Password. The From address must be a sender you verified there.' },
-    { id: 'other', title: 'Other server', values: { Host: '', Port: '587', Security: 'auto', UserName: '' }, note: 'Your email service’s SMTP settings: its server, port and sign-in.' },
+    { id: 'other', title: 'Other server', values: { Host: '', Port: '587', Security: 'auto', UserName: '' }, note: 'Fill in your email service’s SMTP settings: its server, port and sign-in.' },
   ];
 
   function emailHtml() {
@@ -259,9 +280,9 @@
     } else if (chk && !(chk.check?.ok)) {
       st = status('err', 'error', `<b>Email is set up, but the check failed.</b> ${esc(checkWhy(chk, host))} Your app can’t send email until that’s fixed.`, btn('check', checking.email ? 'Checking…' : 'Check Again', false, checking.email ? 'disabled' : ''));
     } else if (chk) {
-      st = status('ok', 'pass', `<b>Email is set up and works.</b> Sends through ${esc(host)} as ${esc(sender)}. Checked ${ago(chk.at)}.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', true, checking.email ? 'disabled' : ''));
+      st = status('ok', 'pass', `<b>Email is set up and works.</b> Your app sends through ${esc(host)} as ${esc(sender)}. izzy checked it ${ago(chk.at)}.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', true, checking.email ? 'disabled' : ''));
     } else {
-      st = status('ok', 'pass', `<b>Email is set up.</b> Sends through ${esc(host || 'the log')}${from ? ` as ${esc(sender)}` : ''}. Not checked yet.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', false, checking.email ? 'disabled' : ''));
+      st = status('ok', 'pass', `<b>Email is set up.</b> ${host ? `Your app sends through ${esc(host)}${from ? ` as ${esc(sender)}` : ''}.` : 'Your app writes each email to the log.'} The connection isn’t checked yet.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', false, checking.email ? 'disabled' : ''));
     }
     const facts = set ? [
       ['Sends through', host ? `${esc(host)}, port ${esc(port)}` : 'The log (no server set)'],
@@ -272,10 +293,10 @@
       ['In Development', e.logsOnly ? 'Written to the log' : 'Sent for real'],
     ] : [
       ['Sends through', '<span class="dim">Nothing yet</span>'],
-      ['Account emails', e.logsOnly ? 'Confirm-your-address and reset-password links go to the log in Development, and nowhere elsewhere.' : 'Not sent'],
+      ['Account emails', e.logsOnly ? 'Confirm-your-address and reset-password links go to the log in Development and aren’t sent anywhere else.' : 'Not sent'],
     ];
     const card = chk ? (chk.check?.ok
-      ? `<div class="card ok"><div class="head">${icon('pass')}Connected</div>Signed in to ${esc(host)}. Nothing was sent.</div>`
+      ? `<div class="card ok"><div class="head">${icon('pass')}Connected</div>izzy signed in to ${esc(host)}. Nothing was sent.</div>`
       : `<div class="card err"><div class="head">${icon('error')}${esc(checkTitle(chk, host))}</div>${esc(chk.check?.error?.message || chk.error || '')}</div>`) : '';
     const left = `<section><h2>What your app has</h2><dl class="facts">${facts.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${warnList(e.warnings)}${card}</section>`;
     // Settings: izzy's, in its order, Port beside Security.
@@ -308,7 +329,7 @@
   const DB = {
     Provider: { label: 'Kind' },
     File: { placeholder: 'Data/app.db', browse: true },
-    Host: { label: 'Server', placeholder: 'localhost', help: '', info: 'The server’s name or address. For SQL Server it can name an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
+    Host: { label: 'Server', placeholder: 'localhost', help: '', info: 'Use the server’s name or address. For SQL Server it can name an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
     Port: {},
     Name: { label: 'Database' },
     Auth: { label: 'Sign-in', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
@@ -316,7 +337,7 @@
     Password: { help: 'The password is kept in user secrets on this machine.' },
     TrustServerCertificate: { help: 'Use this for development only.', info: 'This accepts a certificate nothing vouches for, such as a local SQL Server’s own. Anyone between the app and the server could read the connection.' },
     Encrypt: { unset: 'Yes (the default)', same: 'true', titles: ['Yes', 'Strict (the certificate always checked)', 'No'] },
-    SslMode: { label: 'SSL mode', help: '', info: 'How the connection to PostgreSQL uses TLS. For production, check the certificate and host.', unset: 'Prefer (the default)', same: 'prefer', titles: ['Off', 'Allow', 'Prefer', 'Require', 'Check the certificate', 'Check the certificate and host (for production)'] },
+    SslMode: { label: 'SSL mode', help: '', info: 'This sets how the connection to PostgreSQL uses TLS. For production, check the certificate and host.', unset: 'Prefer (the default)', same: 'prefer', titles: ['Off', 'Allow', 'Prefer', 'Require', 'Check the certificate', 'Check the certificate and host (for production)'] },
     ConnectionString: { label: 'Connection string', help: 'The connection string’s password is kept in user secrets on this machine.' },
   };
   /** The connection string field in place of the fields. */
@@ -357,9 +378,9 @@
     } else if (chk && pending.length) {
       st = status('warn', 'warning', `<b>The database answered, but ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</b> Its tables aren’t all there yet.`, checkBtn('Check Again', true));
     } else if (chk) {
-      st = status('ok', 'pass', `<b>Your app keeps its data in ${esc(kind)}, and it answers.</b> ${where ? esc(where) + '. ' : ''}Checked ${ago(chk.at)}.`, checkBtn('Check the Connection', true));
+      st = status('ok', 'pass', `<b>Your app keeps its data in ${esc(kind)}${where ? ` (${esc(where)})` : ''}, and it answers.</b> izzy checked it ${ago(chk.at)}.`, checkBtn('Check the Connection', true));
     } else {
-      st = status('ok', 'database', `<b>Your app keeps its data in ${esc(kind)}.</b> ${where ? esc(where) + '. ' : ''}Not checked yet.`, checkBtn('Check the Connection'));
+      st = status('ok', 'database', `<b>Your app keeps its data in ${esc(kind)}${where ? ` (${esc(where)})` : ''}.</b> The connection isn’t checked yet.`, checkBtn('Check the Connection'));
     }
     const name = (id) => id.replace(/^\d+_/, '');
     const m = d.migrations;
@@ -379,7 +400,7 @@
         ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}Connected${c.database ? ` to ${esc(c.database)}` : ''}. ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</div>
             <div>Apply ${esc(andList(pending.map(name)))} to make ${pending.length === 1 ? 'its' : 'their'} tables: run this in the app’s folder.${extra}</div>
             <div class="cmdline" style="margin-top:6px"><code class="cmd">dotnet ef database update</code><vscode-icon name="copy" action-icon data-copytext="dotnet ef database update" label="Copy the command" title="Copy the command"></vscode-icon></div></div>`
-        : `<div class="card ok"><div class="head">${icon('pass')}Connected</div>${(mm.applied || []).length ? `${plural(mm.applied.length, 'migration', 'migrations')}, all applied.` : 'No migrations to apply.'}${c.serverVersion ? ` Version ${esc(c.serverVersion)}.` : ''}${extra}</div>`;
+        : `<div class="card ok"><div class="head">${icon('pass')}Connected</div>${(mm.applied || []).length ? (mm.applied.length === 1 ? 'The migration is applied.' : `All ${mm.applied.length} migrations are applied.`) : 'There are no migrations to apply.'}${c.serverVersion ? ` The server is version ${esc(c.serverVersion)}.` : ''}${extra}</div>`;
     } else if (chk) {
       card = `<div class="card err"><div class="head">${icon('error')}Couldn’t open the database</div>${esc(c?.error?.message || chk.error || '')}</div>`;
     }
@@ -443,7 +464,7 @@
       ${[...why].map(([w, ts]) => `<p class="why">${icon('lock')}<span>${esc(w)}</span></p><ul class="tlist">${ts.map((t) => tableRow(t, false)).join('')}</ul>`).join('')}</details>` : '';
     const store = open.length && !pulled.length ? `<div class="f" data-field="store"><vscode-label id="storeLabel">Models for</vscode-label>
       <div class="seg" role="radiogroup" aria-labelledby="storeLabel" style="margin-left:0">${[['ef', 'Entity Framework Core'], ['dapper', 'Dapper']].map(([k, l]) => `<button role="radio" data-store="${k}" aria-checked="${pull.store === k}" aria-pressed="${pull.store === k}">${l}</button>`).join('')}</div>
-      <p class="help">${pull.store === 'dapper' ? 'Plain classes for CRUD’s Dapper store, with no context.' : 'With a context for them, registered on your app’s connection.'}</p></div>` : '';
+      <p class="help">${pull.store === 'dapper' ? 'The models are plain classes for CRUD’s Dapper store, with no context.' : 'The models get a context, registered on your app’s connection.'}</p></div>` : '';
     return `<section class="tables">${head(again)}<p class="sub dim">${intro}</p>${warnList(r.warnings)}${list}${lockedHtml}${open.length ? store + pullBar(all) : ''}</section>`;
   }
 
@@ -451,7 +472,7 @@
     const k = tkey(t), open = pull.open.has(k);
     const pick = pickable ? `<vscode-checkbox data-pick="${esc(k)}" ${pull.picked.has(k) ? 'checked' : ''} label="" aria-label="Make a model of ${esc(k)}"></vscode-checkbox>` : '';
     const chips = [
-      t.pulled ? `<span class="chip" title="Its model is in ${esc(t.pulled)}">Pulled</span>` : '',
+      t.pulled ? `<span class="chip" title="The model is in ${esc(t.pulled)}">Pulled</span>` : '',
       t.joinTable ? '<span class="chip" title="A join table: pulled, it links the two tables, with no model of its own.">Many-to-many</span>' : '',
       t.kind === 'view' ? '<span class="chip">View</span>' : '',
       t.notes?.length && !open ? `<vscode-icon name="info" class="dim" title="${esc(t.notes.join(' '))}"></vscode-icon>` : '',
@@ -498,7 +519,7 @@
       if (c.kept.length) { parts.push(`brings ${esc(andList(c.kept))} up to date`); }
       if (c.adds.length) { parts.push(`adds ${esc(andList(c.adds))}`); }
       if (c.removes.length) { parts.push(`takes out the ${c.removes.length === 1 ? 'model' : 'models'} of ${esc(andList(c.removes))}`); }
-      what = parts.length ? parts.join(', ').replace(/^./, (x) => x.toUpperCase()) + '.' : 'Pick the tables to keep models of.';
+      what = parts.length ? `izzy ${parts.join(', ')}.` : 'Pick the tables to keep models of.';
     }
     const ready = pullReady();
     const pro = view.pro ? '' : '<span class="pro" title="Part of IzzyBlazor Pro">Pro</span>';
@@ -552,7 +573,7 @@
 
   const GROUPS = [['accounts', 'Accounts'], ['login', 'Logins on top of accounts'], ['instead', 'Instead of accounts, one at a time']];
   const SUMMARY = {
-    individual: 'Accounts kept in your app’s database, with its own sign-in, register and account pages.',
+    individual: 'Your app keeps accounts in its database, with its own sign-in, register and account pages.',
     entra: 'Everyone signs in with your organization’s Microsoft Entra ID, instead of accounts kept in the app.',
     oidc: 'Everyone signs in through another OpenID Connect provider, such as Auth0, Okta or Keycloak, instead of accounts kept in the app.',
   };
@@ -565,7 +586,7 @@
   }
   /** A row's state, short: "In use", "Not added", "Needs Individual accounts". */
   const wayState = (w) => (w.has ? (w.noSecret ? 'In use · no secret on this machine' : 'In use') : w.blocked ? w.blocked.split(/[,:.]/)[0] : 'Not added');
-  const AUTH = { ClientSecret: { help: 'The password is kept in user secrets on this machine.' } };
+  const AUTH = { ClientSecret: { help: 'The client secret is kept in user secrets on this machine.' } };
 
   function authHtml() {
     const a = view.auth;
@@ -603,16 +624,16 @@
     const head = `<h2 class="title">${esc(w.title)} ${chip}</h2><p class="sub">${esc(summaryOf(w))}</p>`;
     const fields = () => Object.entries(w.props).map(([n, s]) => field('auth', n, s, { ...AUTH[n], ...(s.writeOnly || s['x-secret'] ? { has: w.has && !w.noSecret, placeholder: w.has ? undefined : '' } : {}) })).join('');
     const register = () => (w.registerAt ? `<p>Make one at ${w.registerAt.url ? `<button class="link" data-link="${esc(w.registerAt.url)}">${esc(w.registerAt.url.replace(/^https:\/\//, ''))}</button>` : ''} ${esc(w.registerAt.text)}.</p>` : '')
-      + (w.redirectUris.length ? `<p class="dim" style="margin:8px 0 4px">${w.redirectUris.length > 1 ? 'Its redirect URIs' : 'Its redirect URI'}:</p>${w.redirectUris.map((u) => `<div class="cmdline uri"><code class="cmd">${esc(u)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(u)}" label="Copy the address" title="Copy the address"></vscode-icon></div>`).join('')}` : '');
+      + (w.redirectUris.length ? `<p class="dim" style="margin:8px 0 4px">${w.redirectUris.length > 1 ? 'Redirect URIs' : 'Redirect URI'}:</p>${w.redirectUris.map((u) => `<div class="cmdline uri"><code class="cmd">${esc(u)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(u)}" label="Copy the address" title="Copy the address"></vscode-icon></div>`).join('')}` : '');
 
     if (w.blocked) {
       const needs = w.group === 'login';
       const asks = Object.values(w.props).map((s) => s.title).filter(Boolean);
-      return head + status('warn', 'warning', `<b>${esc(w.blocked)}</b>${needs ? '' : ' Removing Individual accounts is something izzy can’t do yet.'}`, needs ? `<vscode-button data-way="individual">Set Up Individual Accounts…</vscode-button>` : '')
-        + `<h3>What it will ask for</h3>${register()}${asks.length ? `<p>Then: ${esc(andList(asks))}.</p>` : ''}`;
+      return head + status('warn', 'warning', `<b>${esc(w.title)} ${esc(w.blocked.charAt(0).toLowerCase() + w.blocked.slice(1))}</b>${needs ? '' : ' Removing Individual accounts is something izzy can’t do yet.'}`, needs ? `<vscode-button data-way="individual">Set Up Individual Accounts…</vscode-button>` : '')
+        + `<h3>What it will ask for</h3>${register()}${asks.length ? `<p>Then you fill in ${esc(andList(asks))}.</p>` : ''}`;
     }
     if (w.id === 'individual') {
-      const locked = w.locked.map((l) => `<div class="f locked"><vscode-checkbox label="${esc(l.title)}" ${l.on ? 'checked' : ''} disabled></vscode-checkbox><p class="help">${l.why === 'always' ? 'Always on.' : 'Chosen when the accounts were added.'}</p></div>`).join('');
+      const locked = w.locked.map((l) => `<div class="f locked"><vscode-checkbox label="${esc(l.title)}" ${l.on ? 'checked' : ''} disabled></vscode-checkbox><p class="help">${l.why === 'always' ? 'This is always on.' : 'You chose this when you added the accounts.'}</p></div>`).join('');
       const confirm = shownValue('auth', 'ConfirmEmail', w.props.ConfirmEmail || {}) === 'true' || (!w.props.ConfirmEmail && view.auth.individual?.confirmEmail);
       const noMail = confirm && view.email && !view.email.provider
         ? `<p class="note">${icon('info')}<span>Confirm-your-address emails need email set up. Until then they’re written to the log in Development. <button class="link" data-totab="email">Set Up Email</button></span></p>` : '';
@@ -646,11 +667,11 @@
     const res = r ? (r.error ? `<div class="card err" role="alert"><div class="head">${icon('error')}Nothing changed</div>${esc(r.error)}</div>`
       : r.done ? `<div class="card ok" role="status"><div class="head">${icon('pass')}Done</div>${esc(r.done)}</div>` : '') : '';
     return `<h3>Give a user roles</h3>
-      <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="grEmail" placeholder="jamie@example.com" value="${esc(roles.email)}"></vscode-textfield><p class="help">An account that has signed up.</p></div>
+      <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="grEmail" placeholder="jamie@example.com" value="${esc(roles.email)}"></vscode-textfield><p class="help">Use an account that has already signed up.</p></div>
       <div class="f"><vscode-label>Roles</vscode-label>${known.length ? `<div class="checks">${known.map((x) => `<vscode-checkbox data-grole="${esc(x)}" label="${esc(x)}" ${roles.picked.includes(x) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div>` : ''}
         <vscode-textfield id="grMore" placeholder="${known.length ? 'Another role' : 'Roles, separated by commas'}" value="${esc(roles.more)}"></vscode-textfield></div>
       <div class="f"><vscode-checkbox id="grConfirm" label="Mark their email as confirmed" ${roles.confirm ? 'checked' : ''}></vscode-checkbox></div>
-      <div class="buttons">${btn('grGive', roles.busy ? 'Giving…' : 'Give Roles…', false, roles.busy ? 'disabled' : '')}<span class="dim">Changes your app’s database at once. There’s no Undo.</span></div>
+      <div class="buttons">${btn('grGive', roles.busy ? 'Giving…' : 'Give Roles…', false, roles.busy ? 'disabled' : '')}<span class="dim">This changes your app’s database at once, with no Undo.</span></div>
       <p class="bad" id="grBad" hidden></p>${res}`;
   }
 
@@ -707,7 +728,7 @@
       <h3 class="first">Who gets in</h3>${who.join('<div class="dim" style="margin:4px 0">or</div>') || '<div>Anyone</div>'}
       <p class="note">${icon('info')}<span>izzy can’t change a policy yet. To change who gets in, edit it in ${p.path ? `<button class="link" data-open="${esc(p.path)}" data-line="${p.line || 1}">${esc(p.path)}</button>` : 'the policies file'}.</span></p>
       <h3>Pages behind it <span class="dim">${p.pages.length}</span></h3>${p.pages.length ? uses(cut('pages', p.pages), (u) => `<span>${esc(u.title)}</span><span class="addr">${esc(u.address || '')}</span>`) + more('pages', p.pages) : '<p class="dim">No page names it.</p>'}
-      <h3>Also checked in <span class="dim">${p.parts.length}</span></h3>${p.parts.length ? uses(cut('parts', p.parts), (u) => `<span>${esc(u.path)}</span><span class="addr">line ${u.line}</span>`) + more('parts', p.parts) : '<p class="dim">Nowhere else.</p>'}`;
+      <h3>Also checked in <span class="dim">${p.parts.length}</span></h3>${p.parts.length ? uses(cut('parts', p.parts), (u) => `<span>${esc(u.path)}</span><span class="addr">line ${u.line}</span>`) + more('parts', p.parts) : '<p class="dim">No other file checks it.</p>'}`;
   }
 
   function policyForm(pv) {
@@ -720,7 +741,7 @@
       <div class="f"><vscode-label>Roles</vscode-label>${roles ? `<div class="checks">${roles}</div>` : ''}
         <vscode-textfield id="pMore" placeholder="${roles ? 'Other roles, separated by commas' : 'Admin, Billing'}" value="${esc(d.more || '')}"></vscode-textfield></div>
       <div class="f"><vscode-label>Claims</vscode-label><vscode-textfield id="pClaims" placeholder="department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
-        <p class="help">type=value, or a type alone. Separated by commas.</p></div>
+        <p class="help">Use type=value, or a type alone, separated by commas.</p></div>
       <div class="f"><vscode-checkbox id="pAuth" label="Anyone signed in" ${d.Authenticated ? 'checked' : ''}></vscode-checkbox></div>
       <p class="bad" id="pWhoBad" hidden></p>
       <div class="bar"><div class="line"><span class="what">izzy shows the files it changes before anything is written.</span>${btn('pReview', 'Review Changes')}${(pv?.policies || []).length ? btn('pCancel', 'Cancel', true) : ''}</div>
@@ -745,7 +766,7 @@
   function submitPolicy() {
     readPolicy();
     const d = newPolicy, all = view.policies?.policies || [];
-    const why = !d.Name ? 'Name the policy.' : !/^[A-Z][A-Za-z0-9]*$/.test(d.Name) ? 'A C# name: a capital letter, then letters and digits.'
+    const why = !d.Name ? 'Name the policy.' : !/^[A-Z][A-Za-z0-9]*$/.test(d.Name) ? 'Start the name with a capital letter, then use only letters and digits.'
       : all.some((p) => p.name.toLowerCase() === d.Name.toLowerCase()) ? `Your app has a policy named ${d.Name} already.` : '';
     $('pNameBad').hidden = !why; $('pNameBad').textContent = why;
     const roles = [...new Set([...d.Roles, ...split(d.more)])], claims = split(d.claims);
@@ -759,15 +780,15 @@
 
   const APP = {
     NameInTitle: { label: 'End page titles with the name' },
-    ShortName: { help: 'Under its icon on a phone’s home screen. 12 characters at most.' },
-    Description: { rows: 2, placeholder: 'What the app is, in a sentence', help: 'Shown in search results and link previews.' },
+    ShortName: { help: 'Phones show the short name under the app’s icon. Use 12 characters at most.' },
+    Description: { rows: 2, placeholder: 'What the app is, in a sentence', help: 'Search results and link previews show the description.' },
     Language: { placeholder: 'en' },
     Author: {}, Company: {},
     Copyright: { placeholder: `© ${new Date().getFullYear()} Your company` },
     License: { placeholder: 'MIT' },
     Repository: { placeholder: 'https://github.com/you/app' },
     Version: { placeholder: '1.0.0' },
-    BrandIcon: { label: 'Header icon', placeholder: 'Lucide.Handshake', help: 'Beside the name in the app’s header.' },
+    BrandIcon: { label: 'Header icon', placeholder: 'Lucide.Handshake', help: 'The icon shows beside the name in the app’s header.' },
     SocialImage: { label: 'Link preview image' },
     SocialTitle: { label: 'Link preview title' },
     Icons: { label: 'Site icons' },
@@ -801,7 +822,7 @@
       if ((m = /og:image is (\S+?),/.exec(w))) { add('SocialImage', `In production, link previews need the whole address (https://your-site${esc(m[1])}). izzy can only write the path.`); continue; }
       top.push(w.replace(/\s*izzy app set\b.*?\bsets it\./, ''));
     }
-    if (sizes.length) { add('Icons', `Missing PNG sizes: ${esc(sizes.join('; '))}.`); }
+    if (sizes.length) { add('Icons', `Add these PNG sizes: ${esc(sizes.join('; '))}.`); }
     // One line for the header, however many places in a layout say another name.
     for (const [path, xs] of Object.entries(brands)) {
       const says = [...new Set(xs.map((b) => `“${b.says}”`))];
@@ -825,7 +846,7 @@
     const shownName = shownValue('app', 'Name', p.Name) || view.name;
     const left = `<section><h2>Name and description</h2>
       ${f('Name', { placeholder: view.name, note: '' })}${f('NameInTitle', { note: (notes.html.Name || '') + (notes.html.NameInTitle || '') })}${f('ShortName', { placeholder: shownName.slice(0, 12) })}${f('Description')}${f('Language')}
-      <h3>Publishing</h3><p class="help dim" style="margin:0 0 4px 12px">Kept in the project file.</p>
+      <h3>Publishing</h3><p class="help dim" style="margin:0 0 4px 12px">These are kept in the project file.</p>
       <div class="grid2">${f('Author')}${f('Company')}${f('Copyright')}${f('License')}${f('Repository')}${f('Version')}</div></section>`;
 
     const icons = shownList('app', 'Icons', p.Icons);
@@ -833,16 +854,16 @@
       <span class="p" title="${esc(x)}">${esc(x)}</span><span class="dim">${esc(iconFacts(x))}</span>
       <vscode-icon name="trash" action-icon data-unicon="${i}" label="Take out ${esc(x)}" title="Take it out"></vscode-icon></li>`).join('');
     const iconsField = `<div class="f ${modified('app', 'Icons', p.Icons) ? 'mod' : ''}" data-field="Icons"><div class="lab"><vscode-label>Site icons</vscode-label></div>
-      ${icons.length ? `<ul class="icons">${iconRows}</ul>` : '<p class="dim" style="margin:0">None: the browser shows its own.</p>'}
+      ${icons.length ? `<ul class="icons">${iconRows}</ul>` : '<p class="dim" style="margin:0">The app has none, so the browser shows its own.</p>'}
       <div><vscode-button secondary data-browse="Icons">Add Icons…</vscode-button></div>
-      <p class="help">SVG, PNG or ICO, copied into wwwroot. izzy doesn’t resize them: add each size you have.</p>${notes.html.Icons || ''}</div>`;
+      <p class="help">Use SVG, PNG or ICO files. izzy copies them into wwwroot and doesn’t resize them, so add each size you have.</p>${notes.html.Icons || ''}</div>`;
     const social = shownValue('app', 'SocialImage', p.SocialImage);
     const socialField = `<div class="f ${modified('app', 'SocialImage', p.SocialImage) ? 'mod' : ''}" data-field="SocialImage"><div class="lab"><vscode-label>Link preview image</vscode-label></div>
       ${social
         ? `<div class="social">${pic(social) ? `<img src="${esc(pic(social))}" alt="The link preview image">` : `<span class="dim">${esc(social)}</span>`}</div>
            <div class="buttons"><vscode-button secondary data-browse="SocialImage">Choose Another…</vscode-button><button class="link" id="noSocial">Take It Out</button></div>`
         : '<div class="social empty"><vscode-button secondary data-browse="SocialImage">Choose an Image…</vscode-button></div>'}
-      <p class="help">Shown when someone shares a link to the app. 1200 × 630 is usual.</p>${social ? notes.html.SocialImage || '' : ''}</div>`;
+      <p class="help">Sites show this image when someone shares a link to the app. 1200 × 630 is usual.</p>${social ? notes.html.SocialImage || '' : ''}</div>`;
     const right = `<section><h2>Icons and link preview</h2>${iconsField}${f('BrandIcon')}${socialField}${f('SocialTitle', { placeholder: shownName })}</section>`;
     return st + warnList(notes.top) + `<div class="appcols" data-barhost>${left}${right}${appBar()}</div>`;
   }
@@ -919,15 +940,6 @@
   }
 
   function after() {
-    for (const b of document.querySelectorAll('.tab')) {
-      b.addEventListener('click', () => { tab = b.dataset.tab; keep(); host.postMessage({ type: 'tab', tab }); render(); $('main')?.focus(); });
-      b.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') { return; }
-        const all = [...document.querySelectorAll('.tab')];
-        const next = all[(all.indexOf(b) + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
-        next.click(); document.querySelector('.tab[aria-selected="true"]')?.focus();
-      });
-    }
     $('apply')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: true }));
     $('discard')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: false }));
     // The note closes on any of its buttons.

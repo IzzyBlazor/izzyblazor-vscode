@@ -4,7 +4,8 @@ import * as assert from 'node:assert';
 import type { SettingSchema } from '../../cli';
 import { themeVarsArgs } from '../../theme';
 import { findThemeTag, resetAllEdit } from '../../themeTag';
-import { APP, CSPROJ, extension } from './helpers';
+import * as vscode from 'vscode';
+import { APP, CSPROJ, extension, file, reset, wait } from './helpers';
 
 const ENUM = (t: string) => ({ type: 'string', 'x-kind': 'enum', 'x-type': t }) as SettingSchema;
 
@@ -41,6 +42,73 @@ suite('Theme page against the real izzy', () => {
     assert.strictEqual(meta['ib-radius'], 'full');
     assert.strictEqual(meta['ib-chart-palette'], 'okabe-ito');
     assert.ok(/<style data-ib-theme-style/.test(r.head), `The head should have the theme's style: ${r.head.slice(0, 200)}`);
+  });
+
+  test('a change says what it set under the setting, and its Undo puts the tag back', async function () {
+    this.timeout(90_000);
+    const { theme } = await extension();
+    const doc = await vscode.workspace.openTextDocument(file('Components/App.razor'));
+    const tagOf = () => { const t = doc.getText(); const tag = findThemeTag(t); return tag ? t.slice(tag.start, tag.end) : ''; };
+    const before = tagOf();
+    const value = /Radius="[^"]*Full"/.test(before) ? 'Sm' : 'Full';
+    await vscode.commands.executeCommand('izzy.editTheme', { tab: 'theme' });
+    // What the page is sent, kept as well as sent.
+    const page = theme as unknown as { post(m: unknown): void };
+    const post = page.post.bind(page);
+    const controls: string[] = [];
+    page.post = (m) => { const c = m as { type: string; html?: string }; if (c.type === 'controls' && c.html) { controls.push(c.html); } post(m); };
+    try {
+      await theme.onMessage({ type: 'set', name: 'Radius', value });
+      assert.ok(new RegExp(`Radius="[^"]*${value}"`).test(tagOf()), `The tag should have Radius ${value}: ${tagOf()}`);
+      const shown = controls[controls.length - 1] ?? '';
+      assert.ok(shown.includes(`Radius set to ${value}.`) && shown.includes('data-msg="undoSaved"'), 'The page should say what was set, with Undo.');
+      await theme.onMessage({ type: 'undoSaved' });
+      assert.strictEqual(tagOf(), before, 'Undo should put the tag back as it was.');
+      assert.ok(!(controls[controls.length - 1] ?? '').includes('undoSaved'), 'After Undo the line goes.');
+    } finally {
+      page.post = post;
+      for (const t of vscode.window.tabGroups.all.flatMap((g) => g.tabs)) {
+        if (t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith('izzy.theme')) { await vscode.window.tabGroups.close(t); }
+      }
+      await wait(500);
+      if (doc.isDirty) { await doc.save(); }
+      await reset();
+    }
+  });
+
+  test('the Icons tab lists izzy’s icons, and Insert at Cursor puts one in the open page, named', async function () {
+    this.timeout(90_000);
+    const { theme } = await extension();
+    await vscode.commands.executeCommand('izzy.editTheme', { tab: 'icons' });
+    const page = theme as unknown as { post(m: unknown): void };
+    const post = page.post.bind(page);
+    const sent: { type: string; icons?: { write: string; body: string }[]; sets?: { id: string }[]; ok?: boolean; text?: string }[] = [];
+    page.post = (m) => { sent.push(m as never); post(m); };
+    const doc = await vscode.workspace.openTextDocument(file('Components/Pages/Home.razor'));
+    try {
+      await theme.onMessage({ type: 'icons.load' });
+      const list = sent.find((m) => m.type === 'icons');
+      assert.ok(list?.icons?.some((i) => i.write === 'Lucide.Pencil' && i.body.includes('<path')), 'izzy’s icons, with their SVG, should reach the tab.');
+      assert.ok(list?.sets?.some((x) => x.id === 'lucide'), 'The sets should come too.');
+      // The cursor at the start of the page's first line of markup.
+      const editor = await vscode.window.showTextDocument(doc, { preview: false });
+      const line = doc.getText().split(String.fromCharCode(10)).findIndex((l) => l.trimStart().startsWith('<'));
+      assert.ok(line >= 0, 'Home.razor should have markup.');
+      editor.selection = new vscode.Selection(line, 0, line, 0);
+      await theme.onMessage({ type: 'icons.insert', value: 'Lucide.Pencil' });
+      const done = sent.find((m) => m.type === 'iconDone');
+      assert.ok(done?.ok, `The icon should go in: ${done?.text}`);
+      assert.ok(doc.getText().includes('<Icon Name="Lucide.Pencil" />'), 'The page should have the icon, named.');
+      assert.ok(doc.isDirty, 'The change is in the editor, not saved.');
+    } finally {
+      page.post = post;
+      await vscode.window.showTextDocument(doc);
+      await vscode.commands.executeCommand('workbench.action.files.revert');
+      for (const t of vscode.window.tabGroups.all.flatMap((g) => g.tabs)) {
+        if (t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith('izzy.theme')) { await vscode.window.tabGroups.close(t); }
+      }
+      await reset();
+    }
   });
 
   test('Reset All takes every setting off the tag, and leaves the ones set in code', () => {

@@ -192,6 +192,18 @@ function targetText(t: AuditNode['target']): string {
   return Array.isArray(t) ? t.join(' › ') : (t ?? '');
 }
 
+/**
+ * The view's header, shown while it's closed too: "3 problems · Nov 27", "No problems · Nov 27" (the newest page's
+ * check), or a past audit's label instead of the date. Nothing before the first check.
+ */
+export function auditHeader(pages: PageGroup[], past?: string): string | undefined {
+  if (!pages.length) { return undefined; }
+  const total = pages.reduce((n, g) => n + g.findings.length, 0);
+  const times = pages.map((g) => new Date(g.at).getTime()).filter((t) => !isNaN(t));
+  const when = times.length ? new Date(Math.max(...times)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+  return [past ?? '', total ? plural(total, 'problem') : 'No problems', past ? '' : when].filter(Boolean).join(' · ');
+}
+
 export function groupPages(result: AuditResult, routes: Route[], at: string): PageGroup[] {
   const newIds = idSet(result.baseline?.new);
   const groups = new Map<string, PageGroup>();
@@ -727,8 +739,6 @@ export class Audit implements vscode.Disposable {
     }
     const started = Date.now();
     this.running = signIn === 'window' ? `Signing in to audit ${what}…` : signIn ? `Auditing ${what} as the sample user…` : `Auditing ${what}…`;
-    // The Accessibility view stays hidden until there's something to show.
-    await vscode.commands.executeCommand('setContext', 'izzy.audit.visible', true);
     this.tree.refresh();
     void vscode.commands.executeCommand('izzy.accessibility.focus');
 
@@ -881,12 +891,11 @@ export class Audit implements vscode.Disposable {
   private publish() {
     this.tree.refresh();
     const total = this.pages.reduce((s, g) => s + g.findings.length, 0);
-    this.view.description = this.pages.length ? `${this.past ? `${this.past.label} · ` : ''}${plural(total, 'problem')} · ${plural(this.pages.length, 'page')}` : undefined;
+    this.view.description = auditHeader(this.pages, this.past?.label);
     void vscode.commands.executeCommand('setContext', 'izzy.audit.viewingPast', !!this.past);
     this.view.badge = total ? { value: total, tooltip: `${plural(total, 'accessibility problem')}` } : undefined;
     this.view.message = undefined;
     void vscode.commands.executeCommand('setContext', 'izzy.audit.hasResults', this.pages.length > 0);
-    void vscode.commands.executeCommand('setContext', 'izzy.audit.visible', this.pages.length > 0 || !!this.running);
     void vscode.commands.executeCommand('setContext', 'izzy.audit.hasReport', !!this.report);
 
     this.diagnostics.clear();

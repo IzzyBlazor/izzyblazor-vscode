@@ -218,3 +218,48 @@ export class ComponentData {
 
   clear() { this.cache.clear(); }
 }
+
+/**
+ * The Icons tab's Insert at Cursor: izzy puts `<Icon />` at the last .razor editor's cursor (`add component icon --tag`),
+ * then sets its Name on that text (`set --name`), both with --stdin against the open page. Ctrl+Z takes it back.
+ * `add component` takes no options, hence the two steps.
+ */
+export async function insertIcon(izzy: Pick<Izzy, 'addComponent' | 'set'>, write: string): Promise<{ ok: boolean; text: string }> {
+  const editor = await razorEditor();
+  if (!editor) { return { ok: false, text: 'Open a .razor page and put the cursor where you want the icon.' }; }
+  const project = await pickProject({ requireIzzy: true, uri: editor.document.uri });
+  if (!project) { return { ok: false, text: 'This page isn’t in an IzzyBlazor app.' }; }
+  const doc = editor.document, version = doc.version;
+  if (inCodeBlock(doc, editor.selection.active)) { return { ok: false, text: 'The cursor is in @code, where markup can’t go. Move it into the page’s markup.' }; }
+  const { pos, movedOut } = safePosition(doc, editor.selection.active);
+  const { file, line, col } = where(project, doc, pos);
+  const tag = await izzy.addComponent('icon', file, line, col, doc.getText(), project.root.fsPath);
+  // The page as it will be with the tag, for izzy to set the name on.
+  let text = doc.getText();
+  for (const i of [...tag.inserts].filter((x) => x.path === file).sort((a, b) => b.offset - a.offset)) { text = text.slice(0, i.offset) + i.text + text.slice(i.offset + i.length); }
+  const first = tag.inserts.filter((i) => i.path === file && /<Icon\b/.test(i.text)).sort((a, b) => a.offset - b.offset)[0];
+  if (!first) { return { ok: false, text: 'izzy couldn’t add the icon there. The IzzyBlazor log has the details.' }; }
+  const shift = tag.inserts.filter((i) => i.path === file && i.offset < first.offset).reduce((n, i) => n + i.text.length - i.length, 0);
+  const at = first.offset + shift + first.text.search(/<Icon\b/) + 1;
+  const before = text.slice(0, at).split('\n');
+  const name = await izzy.set(file, before.length, before[before.length - 1].length + 1, ['--name', write], text, project.root.fsPath);
+  if (!(await applyToBuffer(doc, version, tag, project)) || !(await applyToBuffer(doc, doc.version, name, project))) {
+    return { ok: false, text: 'The page changed while izzy was working. Try again.' };
+  }
+  const caret = doc.positionAt(at);
+  await vscode.window.showTextDocument(doc, { viewColumn: editor.viewColumn, preserveFocus: true, selection: new vscode.Range(caret, caret) });
+  noteMoved(movedOut);
+  const page = path.basename(doc.fileName);
+  return { ok: true, text: `Inserted <Icon Name="${write}" /> in ${page} at line ${caret.line + 1}. Press Ctrl+Z in the editor to undo it.` };
+}
+
+/** How often the app's own .razor and .cs files name each icon (`Lucide.Pencil`, `Brands.GitHub`), outside bin and obj. */
+export async function iconsUsed(project: ProjectInfo): Promise<Record<string, number>> {
+  const files = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.{razor,cs}'), '**/{bin,obj,node_modules}/**', 3000);
+  const used: Record<string, number> = {};
+  for (const f of files) {
+    const text = Buffer.from(await vscode.workspace.fs.readFile(f)).toString('utf8');
+    for (const m of text.matchAll(/\b(Lucide|Brands)\.([A-Z][A-Za-z0-9]*)\b/g)) { used[m[0]] = (used[m[0]] ?? 0) + 1; }
+  }
+  return used;
+}

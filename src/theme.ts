@@ -9,6 +9,7 @@
 import { readAppColors } from './appColorFiles';
 import { lastChangeLabel, undoLastChange } from './review';
 import { COLOR_GROUPS, COLORS_CSS, COLORS_HTML, COLORS_JS } from './colorsTab';
+import { ICONS_CSS, ICONS_HTML, ICONS_JS } from './iconsTab';
 import type { Token } from './tokenText';
 import { execFile } from 'node:child_process';
 import * as http from 'node:http';
@@ -17,7 +18,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, isSignedIn } from './account';
 import { Izzy, SettingSchema } from './cli';
-import { ComponentData } from './components';
+import { ComponentData, iconsUsed, insertIcon, onDidChangeInsertTarget, razorCursor } from './components';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { tabIcon } from './icons';
 import { LiveTheme, Preview } from './preview';
@@ -45,8 +46,8 @@ const PARAMS: { name: string; group: string }[] = [
  * (BrandPalette, ThemeScope): it's the label's tooltip instead. Settings without a line need none.
  */
 const HINTS: Record<string, string> = {
-  Brand: 'Buttons, links and selection.',
-  Gray: 'The page, surfaces, borders and muted text.',
+  Brand: 'Buttons, links and selection use it.',
+  Gray: 'The page, surfaces, borders and muted text use it.',
 };
 /** What each preset is, from the library's own docs for ThemePreset. TODO(cli): enum descriptions in describe's schema. */
 const PRESET_HINTS: Record<string, string> = {
@@ -54,6 +55,13 @@ const PRESET_HINTS: Record<string, string> = {
   Compact: 'For dense data and admin: 32px controls, small radius, borders only. Indigo on Slate.',
   Soft: 'For consumer apps: 40px controls, roomy, large radius. Teal on Neutral.',
   Editorial: 'For reading and docs: Newsreader headings, large radius. Ink on Stone.',
+};
+/** What each preset sets, from the library's ThemePreset docs, so an unset setting shows the preset's choice. */
+const PRESET_COLORS: Record<string, Record<string, string>> = {
+  Standard: { Brand: 'blue', Gray: 'neutral', Radius: 'Md', Density: 'Standard' },
+  Compact: { Brand: 'indigo', Gray: 'slate', Radius: 'Sm', Density: 'Compact' },
+  Soft: { Brand: 'teal', Gray: 'neutral', Radius: 'Lg', Density: 'Comfortable' },
+  Editorial: { Brand: 'ink', Gray: 'stone', Radius: 'Lg' },
 };
 /** Radius choices drawn with their corner. */
 const CORNERS: Record<string, string> = { None: '0', Sm: '2px', Md: '4px', Lg: '7px', Full: '999px' };
@@ -221,18 +229,28 @@ async function findAppPage(project: ProjectInfo): Promise<vscode.Uri | undefined
 }
 
 /** What the Colors tab reads: the library's CSS variables and color names (`list tokens`, through TokenHelp). */
+/** `izzy list icons --json`: the sets, and every icon with its keywords and SVG. */
+interface IconList {
+  sets: { id: string; name: string; license: string; count: number; current: boolean | null; note: string | null }[];
+  icons: { name: string; write: string; set: string; keywords: string[]; viewBox: string; body: string }[];
+}
+
 export interface ColorSource {
   libraryTokens(project: ProjectInfo): Promise<Token[]>;
   libraryColors(project: ProjectInfo): Promise<Set<string>>;
 }
 
 export class ThemeEditor implements vscode.Disposable {
+  /** The Appearance page, its own editor tab ("Appearance · SuperCRM"). */
   private panel: vscode.WebviewPanel | undefined;
+  private loading: Promise<void> | undefined;
   private project: ProjectInfo | undefined;
   private uri: vscode.Uri | undefined;
   private schemas: Record<string, SettingSchema> = FALLBACK;
   /** A value being picked (not yet written), shown on the page. */
   private picking: { name: string; value: string } | undefined;
+  /** The last setting changed on the page, said under it with Undo while the tag is still as that change left it. */
+  private saved: { name: string; text: string; before: string; after: string } | undefined;
   private appFonts: AppFonts = { families: [], googleHrefs: [] };
   private readonly subs: vscode.Disposable[] = [];
   private refreshTimer: NodeJS.Timeout | undefined;
@@ -262,17 +280,36 @@ export class ThemeEditor implements vscode.Disposable {
   private headDone: Promise<void> = Promise.resolve();
   private colorsTimer: NodeJS.Timeout | undefined;
   private colorWatcher: vscode.FileSystemWatcher | undefined;
+  /** izzy's icon list per app and library version, and whether this page has it. */
+  private readonly iconLists = new Map<string, Promise<IconList>>();
+  private iconsSent = false;
 
-  constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: Pick<Izzy, 'log' | 'json'>, private readonly account: Account,
+  constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: Pick<Izzy, 'log' | 'json' | 'addComponent' | 'set'>, private readonly account: Account,
     private readonly data: ComponentData, private readonly preview: Preview, private readonly colorSource?: ColorSource) {
     this.subs.push(
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (this.uri && e.document.uri.toString() === this.uri.toString()) { this.scheduleRefresh(); }
       }),
       account.onDidChange(() => this.refresh()),
+      onDidChangeInsertTarget(() => { if (this.iconsSent && this.project) { this.post({ type: 'iconTarget', target: this.iconPlace(this.project) }); } }),
       preview.onDidChangeState(() => void this.sendSrc()),
-      preview.onDidReload(() => { if (this.view === 'app') { void this.panel?.webview.postMessage({ type: 'reload' }); } }),
+      preview.onDidReload(() => { if (this.view === 'app') { this.post({ type: 'reload' }); } }),
     );
+  }
+
+  /** The page is open. */
+  private get attached() { return !!this.panel; }
+  private post(msg: unknown) { void this.panel?.webview.postMessage(msg); }
+
+  /** The page closed: what it showed is gone. */
+  private gone() {
+    this.panel = undefined;
+    this.colorWatcher?.dispose();
+    this.colorWatcher = undefined;
+    this.started = false;
+    this.iconsSent = false;
+    this.lastSrc = undefined;
+    this.preview.applyTheme(undefined);
   }
 
   dispose() {
@@ -284,54 +321,59 @@ export class ThemeEditor implements vscode.Disposable {
   }
 
   /**
-   * The Appearance page: Theme, Colors and Icons tabs. `tab` opens it on one; `add` starts a new color there
-   * (New Color…).
+   * The Appearance page (Project › Appearance): Theme, Colors and Icons tabs. `tab` opens it on one; `add` starts a
+   * new color there (New Color…). Its own page, not a Settings tab: its tabs inside Settings' were tabs in tabs.
    */
   async open(tab?: 'theme' | 'colors' | 'icons', add = false, projectArg?: ProjectInfo) {
     const project = projectArg ?? await pickProject({ requireIzzy: true, uri: vscode.window.activeTextEditor?.document.uri });
     if (!project) { return; }
+    await this.load(project);
+    if (tab) { this.pendingTab = { tab, add }; this.post({ type: 'tab', tab, add }); }
+  }
+
+  /** Opens the page for the app, or brings it up to date. One at a time. */
+  load(project: ProjectInfo): Promise<void> {
+    this.loading ??= this.doLoad(project).finally(() => { this.loading = undefined; });
+    return this.loading;
+  }
+
+  private async doLoad(project: ProjectInfo) {
     const uri = await findAppPage(project);
     if (!uri) {
       void vscode.window.showWarningMessage(`${project.name} has no App.razor with a <head>, where the app's theme (<IzzyTheme>) goes.`);
       return;
     }
     if (this.project?.root.fsPath !== project.root.fsPath) { this.started = false; this.heads.clear(); }
+    const fresh = !this.panel || this.project?.root.fsPath !== project.root.fsPath;
     this.project = project;
     this.uri = uri;
-    this.schemas = { ...FALLBACK };
-    this.appFonts = await findAppFonts(uri, project.root);
-    try {
-      const catalog = await this.data.get(project);
-      const desc = catalog.components.find((c) => c.name === 'IzzyTheme' || c.id === 'izzy-theme' || c.id === 'IzzyTheme');
-      if (desc) { this.known = new Set(Object.keys(desc.parameters.properties)); }
-      for (const { name } of PARAMS) {
-        const s = desc?.parameters.properties[name];
-        if (s) { this.schemas[name] = { ...FALLBACK[name], ...s }; }
+    if (fresh) {
+      this.schemas = { ...FALLBACK };
+      this.appFonts = await findAppFonts(uri, project.root);
+      try {
+        const catalog = await this.data.get(project);
+        const desc = catalog.components.find((c) => c.name === 'IzzyTheme' || c.id === 'izzy-theme' || c.id === 'IzzyTheme');
+        if (desc) { this.known = new Set(Object.keys(desc.parameters.properties)); }
+        for (const { name } of PARAMS) {
+          const s = desc?.parameters.properties[name];
+          if (s) { this.schemas[name] = { ...FALLBACK[name], ...s }; }
+        }
+      } catch (e) {
+        this.izzy.log.info(`Theme: izzy's component list wasn't available (${e instanceof Error ? e.message : String(e)}); using the documented settings.`);
       }
-    } catch (e) {
-      this.izzy.log.info(`Theme: izzy's component list wasn't available (${e instanceof Error ? e.message : String(e)}); using the documented settings.`);
+      if (!this.panel) {
+        this.panel = vscode.window.createWebviewPanel('izzy.theme', 'Appearance', vscode.ViewColumn.Active, { ...elementsOptions(), retainContextWhenHidden: true });
+        this.panel.iconPath = tabIcon();
+        this.panel.onDidDispose(() => this.gone());
+        this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
+      }
+      this.lastSrc = undefined;
+      this.panel.webview.html = this.html(this.panel.webview, Math.random().toString(36).slice(2));
+      this.watchColors(project);
     }
-    if (this.panel) {
-      this.panel.reveal(vscode.ViewColumn.Active);
-    } else {
-      this.panel = vscode.window.createWebviewPanel('izzy.theme', 'Appearance', vscode.ViewColumn.Active,
-        { ...elementsOptions(), retainContextWhenHidden: true });
-      this.panel.iconPath = tabIcon();
-      this.panel.onDidDispose(() => {
-        this.panel = undefined;
-        this.colorWatcher?.dispose();
-        this.colorWatcher = undefined;
-        this.started = false;
-        this.lastSrc = undefined;
-        this.preview.applyTheme(undefined);
-      });
-      this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
-      this.panel.webview.html = this.html(this.panel.webview);
-    }
-    this.panel.title = `Appearance: ${project.name}`;
-    this.watchColors(project);
+    this.panel!.title = `Appearance · ${project.name}`;
+    this.panel!.reveal(undefined, false);
     void this.sendColors();
-    if (tab) { this.pendingTab = { tab, add }; void this.panel.webview.postMessage({ type: 'tab', tab, add }); }
     // The page shows "Preparing the sample" until izzy has made it (about a second), then the sample.
     void this.sendSrc(true);
     await this.prepareSample();
@@ -392,7 +434,7 @@ export class ThemeEditor implements vscode.Disposable {
           const head = this.heads.get(key) ?? await this.themeVars(args);
           this.headKey = key;
           this.sample?.server.setHead(head);
-          void this.panel?.webview.postMessage({ type: 'head', head });
+          this.post({ type: 'head', head });
         } catch (e) {
           // A value izzy refuses (a hex being typed): the sample keeps the last theme it could show.
           this.izzy.log.info(`Theme: izzy theme vars ${args.join(' ')}: ${e instanceof Error ? e.message : String(e)}`);
@@ -401,7 +443,7 @@ export class ThemeEditor implements vscode.Disposable {
     } finally {
       this.headBusy = false;
       // The page's "Updating…" ends here, whether the head changed or not.
-      void this.panel?.webview.postMessage({ type: 'headDone' });
+      this.post({ type: 'headDone' });
     }
   }
 
@@ -458,22 +500,44 @@ export class ThemeEditor implements vscode.Disposable {
   }
 
   private async refresh() {
-    if (!this.panel || !this.uri || !this.project) { return; }
+    if (!this.attached || !this.uri || !this.project) { return; }
     const read = await this.values();
     if (!read) { return; }
     const values = { ...read.values };
     if (this.picking) { values[this.picking.name] = this.picking.value; }
     const live = liveTheme(values, this.schemas);
     this.headDone = this.updateHead(values);
-    void this.panel.webview.postMessage({
+    this.post({
       links: this.fontLinks(values), fonts: this.fontLists(),
-      type: 'controls', html: this.controlsHtml(read.tag, read.values, isSignedIn(this.account.state.plan)), live,
+      type: 'controls', html: this.controlsHtml(read.tag, read.values, isSignedIn(this.account.state.plan), this.savedNow(read)), live,
       canReset: !!read.tag?.attrs.some((a) => !a.expression),
       values: Object.fromEntries(Object.entries(read.values).map(([k, v]) => [k, shownValue(v, this.schemas[k])])),
       file: vscode.workspace.asRelativePath(this.uri, false),
       swatches: this.context.globalState.get('izzy.theme.swatches', {}),
     });
     this.preview.applyTheme(live);
+  }
+
+  /** The saved line, while the tag is still as the change left it. */
+  private savedNow(read: { tag: ThemeTag | undefined; text: string }): { name: string; text: string } | undefined {
+    const s = this.saved;
+    if (!s || !read.tag || read.text.slice(read.tag.start, read.tag.end) !== s.after) { return undefined; }
+    return { name: s.name, text: s.text };
+  }
+
+  /** The saved line's Undo: the tag back as it was before that change, if nothing changed it since. */
+  private async undoSaved() {
+    const s = this.saved;
+    this.saved = undefined;
+    const doc = await this.doc();
+    if (!s || !doc) { await this.refresh(); return; }
+    const text = doc.getText();
+    const tag = findThemeTag(text);
+    if (tag && text.slice(tag.start, tag.end) === s.after && await this.apply(doc, { start: tag.start, end: tag.end, text: s.before }, `Undo the theme's ${s.name}`)) {
+      this.scheduleSave(doc);
+    }
+    clearTimeout(this.refreshTimer);
+    await this.refresh();
   }
 
   /** Whether the page started the app this time it was opened (so a stop afterwards reads as one). */
@@ -505,15 +569,15 @@ export class ThemeEditor implements vscode.Disposable {
   }
 
   private async sendSrc(force = false) {
-    if (!this.panel) { return; }
-    void this.panel.webview.postMessage({ type: 'scale', os: await displayScale(), level: vscode.workspace.getConfiguration('window').get<number>('zoomLevel', 0) });
+    if (!this.attached) { return; }
+    this.post({ type: 'scale', os: await displayScale(), level: vscode.workspace.getConfiguration('window').get<number>('zoomLevel', 0) });
     if (this.view === 'sample' && !this.sampleMissing) {
       // Until izzy's page is in, a frame would load an empty one and keep it: say it's coming instead.
       const page = this.sample?.page;
       const state = page ? { type: 'src', src: page, view: 'sample', canSample: true } : { type: 'src', src: null, preparing: true, view: 'sample', canSample: true };
       if (!force && page && page === this.lastSrc) { return; }
       this.lastSrc = page;
-      void this.panel.webview.postMessage(state);
+      this.post(state);
       return;
     }
     const src = await this.preview.pageUrl();
@@ -523,15 +587,42 @@ export class ThemeEditor implements vscode.Disposable {
       other: !sameProject, stopped: this.started && !this.preview.project, external: this.preview.external, view: 'app', canSample: !this.sampleMissing, sampleMissing: this.sampleMissing };
     if (!force && state.src === this.lastSrc && !state.starting) { return; }
     this.lastSrc = state.src ?? undefined;
-    void this.panel.webview.postMessage(state);
+    this.post(state);
   }
 
   private pendingTab: { tab: string; add: boolean } | undefined;
 
+  /** Where Insert at Cursor goes: the last .razor page's name and line. */
+  private iconPlace(project: ProjectInfo) {
+    const at = razorCursor(project);
+    return at ? { file: path.basename(at.file), line: at.line } : null;
+  }
+
+  /** The Icons tab's list: izzy's icons (kept per app and library version) and how often the app names each. */
+  private async sendIcons() {
+    const project = this.project;
+    if (!project) { return; }
+    const key = `${project.root.fsPath}|${project.izzyVersion ?? ''}`;
+    let list = this.iconLists.get(key);
+    if (!list) {
+      list = this.izzy.json<IconList>(['list', 'icons', '--json', '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
+      list.catch(() => this.iconLists.delete(key));
+      this.iconLists.set(key, list);
+    }
+    try {
+      const [l, used] = await Promise.all([list, iconsUsed(project)]);
+      this.iconsSent = true;
+      this.post({ type: 'icons', sets: l.sets, icons: l.icons, used, target: this.iconPlace(project) });
+    } catch (e) {
+      this.izzy.log.error(`Icons: izzy list icons failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.post({ type: 'icons', icons: [], error: 'izzy couldn’t list the icons. The IzzyBlazor log has the details.' });
+    }
+  }
+
   /** The Colors tab's list: the app's own colors (read from its files) and the library's, by group. */
   private async sendColors() {
     const project = this.project;
-    if (!project || !this.panel) { return; }
+    if (!project || !this.attached) { return; }
     const tokens = await this.colorSource?.libraryTokens(project).catch(() => []) ?? [];
     const library = await this.colorSource?.libraryColors(project).catch(() => new Set<string>()) ?? new Set<string>();
     const own = await readAppColors(project, library);
@@ -539,7 +630,7 @@ export class ThemeEditor implements vscode.Disposable {
       name,
       colors: tokens.filter((t) => t.public && t.type === 'color' && t.group === name).map((t) => ({ name: t.name, description: t.description })),
     })).filter((g) => g.colors.length);
-    void this.panel.webview.postMessage({ type: 'colors', own, groups, library: [...library] });
+    this.post({ type: 'colors', own, groups, library: [...library] });
   }
 
   /** theme.css and the app's C# change (izzy wrote a color, or the person did): read the colors again. */
@@ -571,15 +662,16 @@ export class ThemeEditor implements vscode.Disposable {
     const done = (what: string, outcome: { result?: string; warnings?: string[]; error?: string } | undefined, label?: string) => {
       const ok = outcome?.result === 'applied';
       this.colorUndo = ok ? label : this.colorUndo;
-      void this.panel?.webview.postMessage({ type: 'colorDone', what, name: m.name, to: m.to, ok, error: outcome?.error, warnings: outcome?.warnings ?? [], undo: ok && lastChangeLabel() === label });
+      this.post({ type: 'colorDone', what, name: m.name, to: m.to, ok, error: outcome?.error, warnings: outcome?.warnings ?? [], undo: ok && lastChangeLabel() === label });
     };
+    if (m.type === 'color.copy' && m.value) { await vscode.env.clipboard.writeText(m.value); return; }
     if (m.type === 'color.undo') {
       // Only while the tab's change is still the last one: otherwise Undo Last Change says what it would take back.
       if (this.colorUndo && lastChangeLabel() === this.colorUndo) { await undoLastChange(false); }
       else { await undoLastChange(true); }
       this.colorUndo = undefined;
       await this.sendColors();
-      void this.panel?.webview.postMessage({ type: 'colorDone', what: 'undone', ok: true, warnings: [] });
+      this.post({ type: 'colorDone', what: 'undone', ok: true, warnings: [] });
       return;
     }
     if (!m.name) { return; }
@@ -593,19 +685,25 @@ export class ThemeEditor implements vscode.Disposable {
     } else if (m.type === 'color.remove') {
       const out = await vscode.commands.executeCommand<{ result?: string; warnings?: string[]; error?: string }>('izzy.removeColor', { name: m.name, project, direct: true });
       if (out?.result || out?.error) { done('removed', out, `the removal of ${m.name}`); }
-      else { void this.panel?.webview.postMessage({ type: 'colorDone', what: 'cancelled', ok: false, warnings: [] }); }
+      else { this.post({ type: 'colorDone', what: 'cancelled', ok: false, warnings: [] }); }
     }
     await this.sendColors();
   }
 
 
-  private async onMessage(m: { type: string; name?: string; to?: string; value?: string; probes?: Record<string, number[]>; line?: number; light?: string; dark?: string; isNew?: boolean }) {
+  /** A message from the frame (the Settings page passes it on). */
+  async onMessage(m: { type: string; elements?: boolean; icons?: boolean; theme?: boolean; name?: string; to?: string; value?: string; probes?: Record<string, number[]>; line?: number; light?: string; dark?: string; isNew?: boolean }) {
+    if (m.type === 'loaded') {
+      const missing = [m.elements ? '' : 'its controls', m.icons ? '' : 'the icon font', m.theme ? '' : 'VS Code’s theme'].filter(Boolean);
+      if (missing.length) { this.izzy.log.info(`Appearance: the frame loaded without ${missing.join(', ')}.`); }
+      return;
+    }
     if (m.type === 'ready') {
       // The page is listening now: anything sent before this was lost, the sample's <head> too.
       this.lastSrc = undefined;
       this.headKey = undefined;
       await this.sendColors();
-      if (this.pendingTab) { void this.panel?.webview.postMessage({ type: 'tab', ...this.pendingTab }); }
+      if (this.pendingTab) { this.post({ type: 'tab', ...this.pendingTab }); }
       await this.refresh();
       await this.sendSrc(true);
       if (this.view === 'app') { void this.ensureApp(); }
@@ -622,6 +720,16 @@ export class ThemeEditor implements vscode.Disposable {
     if (m.type === 'prefetch' && m.name) { void this.prefetch(m.name, m.value || undefined); return; }
     if (m.type === 'tabShown') { this.pendingTab = undefined; return; }
     if (m.type.startsWith('color.') && this.project) { await this.onColor(m); return; }
+    if (m.type === 'icons.load') { await this.sendIcons(); return; }
+    if (m.type === 'icons.copy' && m.value) { await vscode.env.clipboard.writeText(m.value); return; }
+    if (m.type === 'icons.insert' && m.value) {
+      const done = await insertIcon(this.izzy, m.value).catch((e: unknown) => {
+        this.izzy.log.error(`Icons: inserting ${m.value} failed: ${e instanceof Error ? e.message : String(e)}`);
+        return { ok: false, text: 'izzy couldn’t insert the icon. The IzzyBlazor log has the details.' };
+      });
+      this.post({ type: 'iconDone', ...done });
+      return;
+    }
     if (m.type === 'probes' && m.probes) {
       // The built-in colors as the app draws them, kept so the swatches show them at once next time.
       void this.context.globalState.update('izzy.theme.swatches', { ...this.context.globalState.get('izzy.theme.swatches', {}), ...m.probes });
@@ -640,12 +748,13 @@ export class ThemeEditor implements vscode.Disposable {
       const all = { ...read.values, [m.name]: m.value };
       const live = liveTheme(all, this.schemas);
       void this.updateHead(all);
-      void this.panel?.webview.postMessage({ type: 'live', live, links: this.fontLinks(all) });
+      this.post({ type: 'live', live, links: this.fontLinks(all) });
       this.preview.applyTheme(live);
       return;
     }
     if (m.type === 'add') { await this.addTag(); return; }
     if (m.type === 'resetAll') { await this.resetAll(); return; }
+    if (m.type === 'undoSaved') { await this.undoSaved(); return; }
     if (m.type === 'fontlink' && m.value) { await this.addFontLink(m.value); return; }
     if ((m.type === 'set' || m.type === 'unset') && m.name) {
       this.picking = undefined;
@@ -694,7 +803,13 @@ export class ThemeEditor implements vscode.Disposable {
     const edit = written === undefined ? unsetAttrEdit(text, tag, name) : setAttrEdit(text, tag, name, written);
     if (!edit) { await this.refresh(); return; }
     const label = written === undefined ? `Reset the theme's ${name}` : `Set the theme's ${name}`;
+    const before = text.slice(tag.start, tag.end);
     if (await this.apply(doc, edit, label)) {
+      const now = doc.getText();
+      const tagNow = findThemeTag(now);
+      const title = this.schemas[name]?.title ?? name;
+      this.saved = tagNow ? { name, before, after: now.slice(tagNow.start, tagNow.end),
+        text: written === undefined ? `${title} is back to the default.` : `${title} set to ${shownValue(written, this.schemas[name])}.` } : undefined;
       this.izzy.log.info(`Theme: ${written === undefined ? `removed ${name}` : `${name}="${written}"`} in ${vscode.workspace.asRelativePath(doc.uri, false)}.`);
       this.scheduleSave(doc);
       clearTimeout(this.refreshTimer);
@@ -745,50 +860,68 @@ export class ThemeEditor implements vscode.Disposable {
 
   // ---- The page ----
 
-  private controlsHtml(tag: ThemeTag | undefined, values: Record<string, string>, signedIn: boolean): string {
+  private controlsHtml(tag: ThemeTag | undefined, values: Record<string, string>, signedIn: boolean, saved?: { name: string; text: string }): string {
     const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     const dis = signedIn ? '' : ' disabled';
     const parts: string[] = [];
     if (!signedIn) {
-      parts.push(`<div class="note"><vscode-icon name="account"></vscode-icon><div>Editing the theme needs a free IzzyBlazor account. <button class="link" data-msg="signin">Sign In</button></div></div>`);
+      parts.push(`<div class="box"><vscode-icon name="account"></vscode-icon><div>Editing the theme needs a free IzzyBlazor account. <button class="link" data-msg="signin">Sign In</button></div></div>`);
     }
     if (!tag) {
-      parts.push(`<div class="note"><vscode-icon name="info"></vscode-icon><div>This app has no <code>&lt;IzzyTheme&gt;</code> in its <code>&lt;head&gt;</code>, so it uses the default theme. Change any setting below to add one, or <button class="link" data-msg="add"${dis}>add it now</button>.</div></div>`);
+      parts.push(`<div class="box"><vscode-icon name="info"></vscode-icon><div>This app has no <code>&lt;IzzyTheme&gt;</code> in its <code>&lt;head&gt;</code>, so it uses the default theme. Change any setting below to add one, or <button class="link" data-msg="add"${dis}>add it now</button>.</div></div>`);
     }
     const fallbackOf = (p: SettingSchema) => p['x-default'] ?? (p.default !== undefined ? String(p.default) : '');
+    const preset = shownValue(values.Preset ?? '', this.schemas.Preset) || (this.schemas.Preset ? fallbackOf(this.schemas.Preset) : '') || 'Standard';
+    const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
     let group = '';
+    const fonts: string[] = [];
+    const fontNotes: string[] = [];
+    const savedLine = (name: string) => saved?.name === name
+      ? `<div class="saved" role="status"><span class="codicon codicon-pass" aria-hidden="true"></span><span>${esc(saved.text)}</span><button class="link" data-msg="undoSaved">Undo</button></div>` : '';
     for (const { name, group: g } of PARAMS) {
       const p = this.schemas[name];
       if (!p) { continue; }
-      if (g !== group) { parts.push(`<h2>${esc(g)}</h2>`); group = g; }
-      const def = fallbackOf(p);
+      const isFont = (FONT_FIELDS as string[]).includes(name) || name === 'HeadingWeight';
+      if (g !== group) {
+        if (fonts.length) { parts.push(this.typeGrid(fonts, fontNotes)); fonts.length = 0; }
+        parts.push(`<h2 class="sec${group ? '' : ' first'}" data-sec="${esc(g)}">${esc(g)}</h2>`);
+        group = g;
+      }
+      const def = shownValue(fallbackOf(p), p) || (name !== 'Brand' && name !== 'Gray' ? PRESET_COLORS[preset]?.[name] ?? '' : '');
       const raw = values[name];
       const set = raw !== undefined;
       const expression = set && raw.startsWith('@');
       const shown = set && !expression ? shownValue(raw, p) : '';
       const label = p.title ?? name;
       const reset = set && !expression
-        ? `<vscode-icon name="discard" action-icon class="reset" data-reset="${esc(name)}" label="Reset ${esc(label)}" title="Reset to the default (remove ${esc(name)} from the tag)"></vscode-icon>` : '';
+        ? `<vscode-icon name="discard" action-icon class="reset" data-reset="${esc(name)}" label="Reset ${esc(label)}" title="Reset to the default (takes ${esc(name)} off the tag)"></vscode-icon>` : '';
       let control: string;
+      let hint = '';
       if (expression) {
         control = `<div class="expr">Set in code: <code>${esc(raw)}</code>. <button class="link" data-msg="openFile">Edit in ${esc(this.uri ? vscode.workspace.asRelativePath(this.uri, false) : 'App.razor')}</button></div>`;
       } else if (name === 'Brand' || name === 'Gray') {
         const names = name === 'Brand' ? BRANDS : GRAYS;
+        const attr = name === 'Brand' ? 'data-ib-brand' : 'data-ib-gray';
         const hex = /^#[0-9a-f]{3,8}$/i.test(shown) ? shown : '';
-        // Dots, named on hover (Radix's ThemePanel): the picked one's name shows beside the label.
+        const defName = (PRESET_COLORS[preset]?.[name] ?? (def.toLowerCase() || names[0])).toLowerCase();
+        const picked = !set ? defName : hex ? '' : shown.toLowerCase();
+        const known = !hex && names.includes(picked);
+        // The colors, named on hover; the hex box beside them keeps in step with the one picked.
         const swatches = names.map((n) => {
-          const on = shown.toLowerCase() === n;
-          return `<button class="sw${on ? ' on' : ''}" data-name="${name}" data-value="${n}" aria-pressed="${on}" title="${esc(n)}" aria-label="${esc(n)}"${dis}><span class="dot" data-probe="${name === 'Brand' ? 'data-ib-brand' : 'data-ib-gray'}:${n}" style="background:${SWATCH_GUESS[`${name === 'Brand' ? 'data-ib-brand' : 'data-ib-gray'}:${n}`] ?? ''}"></span></button>`;
+          const on = picked === n;
+          return `<button class="sw${on ? ' picked' : ''}" role="radio" data-name="${name}" data-value="${n}" aria-checked="${on}" aria-pressed="${on}" title="${esc(cap(n))}${!set && on ? ' (the default)' : ''}" aria-label="${esc(cap(n))}"${dis}><span class="dot" data-probe="${attr}:${n}" style="background:${SWATCH_GUESS[`${attr}:${n}`] ?? ''}"></span></button>`;
         }).join('');
-        control = `<div class="swatches" role="group" aria-label="${esc(label)}">
-  <button class="sw${!set ? ' on' : ''}" data-reset="${name}" aria-pressed="${!set}" title="The preset's ${name === 'Brand' ? 'brand color' : 'grays'}${def ? ` (${esc(def)})` : ''}" aria-label="Default"${dis}><span class="dot def"></span></button>${swatches}
-</div>
-<div class="custom">
-  <input type="color" class="picker" data-name="${name}" value="${esc(hex.length === 7 ? hex : name === 'Brand' ? '#2563eb' : '#f4f4f5')}" aria-label="Pick a custom ${name === 'Brand' ? 'brand color' : 'gray'}"${dis}>
-  <vscode-textfield class="hex" data-name="${name}" data-hex placeholder="${name === 'Brand' ? '#0a7d5a' : '#f4efe6'}" value="${esc(hex)}" aria-label="Custom ${name === 'Brand' ? 'brand color' : 'gray'} (hex)"${dis}></vscode-textfield>
-</div>`;
+        const custom = `<label class="sw custom${hex ? ' picked' : ''}" title="Pick a custom ${name === 'Brand' ? 'brand color' : 'gray'}"><input type="color" class="picker" data-name="${name}" value="${esc(hex.length === 7 ? hex : name === 'Brand' ? '#2563eb' : '#f4f4f5')}" aria-label="Pick a custom ${name === 'Brand' ? 'brand color' : 'gray'}"${dis}><span class="dot"${hex ? ` style="background:${esc(hex)}"` : ''}></span></label>`;
+        control = `<div class="colorrow"><div class="swatches" role="radiogroup" aria-label="${esc(label)}">${swatches}${custom}</div>
+<input class="in hexin" data-name="${name}" data-hex${hex ? '' : ` data-hexof="${attr}:${picked}"`} value="${esc(hex || SWATCH_GUESS[`${attr}:${picked}`] || '')}" placeholder="${name === 'Brand' ? '#0a7d5a' : '#f4efe6'}" spellcheck="false" aria-label="${esc(label)} as a hex color"${dis}></div>`;
+        const what = !set ? `Default · ${cap(defName)}.` : known ? `${cap(picked)}.` : 'Custom.';
+        hint = `${what} ${HINTS[name] ?? ''}`.trim();
       } else if ((FONT_FIELDS as string[]).includes(name)) {
-        control = this.fontControl(name as FontField, shown, label, p, dis, esc);
+        const f = this.fontControl(name as FontField, shown, label, p, dis, esc);
+        fonts.push(`<div class="f${set ? ' mod' : ''}"><div class="lab"><span title="${esc(p.description ?? '')}">${esc(label)}</span>${reset}</div>${f.cell}</div>`);
+        if (saved?.name === name) { fontNotes.unshift(savedLine(name)); }
+        if (f.note) { fontNotes.push(f.note); }
+        continue;
       } else if (name === 'HeadingWeight' && p['x-kind'] !== 'enum') {
         const cur = shown ? (/^\d+$/.test(shown) ? shown : WEIGHTS[shown.toLowerCase()] ?? shown) : '';
         const known = HEADING_WEIGHTS.some(([v]) => v === cur);
@@ -797,14 +930,16 @@ export class ThemeEditor implements vscode.Disposable {
           ...(cur && !known ? [`<vscode-option value="${esc(cur)}" selected>${esc(cur)}</vscode-option>`] : [])].join('');
         control = `<vscode-single-select data-name="${name}" aria-label="${esc(label)}"${dis}>${opts}</vscode-single-select>`;
       } else if (p['x-kind'] === 'enum' && p.enum?.length && p.enum.length <= 5) {
-        // A few choices: a switch showing them all. Unset, the default's is marked lighter, and Reset is hidden.
+        // A few choices: a switch showing them all. Unset, the default's is the one picked.
         const choices = p.enum.filter((o) => o !== 'Inverse' || shown === o);
+        const now = set ? shown : def;
         const segs = choices.map((o) => {
-          const on = set && shown === o, isDef = !set && def === o;
+          const on = now === o;
           const corner = name === 'Radius' && CORNERS[o] ? `<span class="corner" style="border-radius:${CORNERS[o]}" aria-hidden="true"></span>` : '';
-          return `<button type="button" class="seg${isDef ? ' def' : ''}" data-set="${esc(name)}" data-value="${esc(o)}" aria-pressed="${on}" title="${esc(isDef ? `${o} (the default)` : o)}"${dis}>${corner}${esc(o)}</button>`;
+          return `<button type="button" role="radio" class="seg" data-set="${esc(name)}" data-value="${esc(o)}" aria-checked="${on}" aria-pressed="${on}" title="${esc(!set && on ? `${o} (the default)` : o)}"${dis}>${corner}${esc(o)}</button>`;
         }).join('');
-        control = `<span class="segs" role="group" aria-label="${esc(label)}">${segs}</span>`;
+        control = `<span class="segs" role="radiogroup" aria-label="${esc(label)}">${segs}</span>`;
+        hint = name === 'Preset' ? PRESET_HINTS[now] ?? '' : name === 'ColorScheme' ? 'Visitors see this scheme. The preview’s Light and Dark don’t change it.' : '';
       } else if (p['x-kind'] === 'enum' && p.enum?.length) {
         const opts = [`<vscode-option value=""${!set ? ' selected' : ''}>Default${def ? ` (${esc(def)})` : ''}</vscode-option>`,
           ...p.enum.map((o) => `<vscode-option value="${esc(o)}"${shown === o ? ' selected' : ''}>${esc(o)}</vscode-option>`)].join('');
@@ -812,47 +947,51 @@ export class ThemeEditor implements vscode.Disposable {
       } else {
         control = `<vscode-textfield data-name="${name}" value="${esc(shown)}" placeholder="${esc(def || 'Default')}" aria-label="${esc(label)}"${dis}></vscode-textfield>`;
       }
-      const picker = (FONT_FIELDS as string[]).includes(name) && !expression;
-      const hint = name === 'Preset' ? PRESET_HINTS[shown || def] : HINTS[name];
-      const desc = picker || !hint ? '' : `<div class="desc">${esc(hint)}</div>`;
-      // The picked color's name beside the label (the dots are named only on hover).
-      const now = (name === 'Brand' || name === 'Gray') && !expression ? `<span class="now">${esc(shown || (def ? `Default (${def})` : 'Default'))}</span>` : '';
-      parts.push(`<div class="row${set ? ' set' : ''}"><div class="lab"><span title="${esc(p.description ?? '')}">${esc(label)}</span>${now}${reset}</div>${control}${desc}</div>`);
+      const field = `<div class="f${set ? ' mod' : ''}"><div class="lab"><span title="${esc(p.description ?? '')}">${esc(label)}</span>${reset}</div>${control}${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>${savedLine(name)}`;
+      if (isFont) {
+        fonts.push(field.replace(savedLine(name), ''));
+        if (saved?.name === name) { fontNotes.unshift(savedLine(name)); }
+      } else { parts.push(field); }
+      // Contrast sits under the colors, since only they change it.
+      if (name === 'Gray') { parts.push('<div id="contrast"></div>'); }
     }
+    if (fonts.length) { parts.push(this.typeGrid(fonts, fontNotes)); }
     return parts.join('\n');
   }
 
-  /** A font field: a font (typed or picked) and a fallback style, or the raw font list when it's some other shape. */
-  private fontControl(name: FontField, shown: string, label: string, p: SettingSchema, dis: string, esc: (s: unknown) => string): string {
+  /** Type's four fields two by two, the fonts' notes under them, and one switch between the picker and font lists as text. */
+  private typeGrid(fields: string[], notes: string[]): string {
+    return `<div class="typegrid">${fields.join('')}</div>${notes.join('')}<div class="inline"><button type="button" class="link" data-fontmode="text">Edit fonts as text</button><button type="button" class="link" data-fontmode="pick" hidden>Use the font picker</button></div>`;
+  }
+
+  /** A font field: a font, typed or picked, or the raw font list when it's some other shape. Its note goes under the grid. */
+  private fontControl(name: FontField, shown: string, label: string, p: SettingSchema, dis: string, esc: (s: unknown) => string): { cell: string; note: string } {
     const parsed = parseStack(shown, name);
     const font = parsed?.font ?? splitStack(shown)[0] ?? '';
     const fb = parsed?.fallback ?? (name === 'MonoFont' ? 'mono' : 'sans');
     const def = p['x-default'] ?? (p.default !== undefined ? String(p.default) : '');
-    const fbs = (['sans', 'serif', 'mono'] as const).map((f) => `<button type="button" class="view" data-fb="${f}" aria-pressed="${f === fb}"${font ? '' : ' disabled'}${dis}>${f === 'sans' ? 'Sans' : f === 'serif' ? 'Serif' : 'Mono'}</button>`).join('');
+    const fallback = name === 'MonoFont' ? 'Mono' : 'Sans';
     let note = '';
     if (font) {
       const st = fontStatus(font, this.appFonts);
       const fbName = fb === 'mono' ? 'monospace' : fb === 'serif' ? 'serif' : 'sans-serif';
       if (!st.ok && st.suggestion?.google) {
-        note = `<div class="note tip"><vscode-icon name="warning"></vscode-icon><div>Your app doesn\u2019t load ${esc(font)} yet, so most people would see the ${fbName} fallback. The sample loads it for you. <button class="link" data-fontlink="${esc(googleHref([st.suggestion.google]))}"${dis}>Add it to ${esc(this.uri ? vscode.workspace.asRelativePath(this.uri, false).replace(/^.*\//, '') : 'App.razor')}</button></div></div>`;
+        note = `<div class="box"><vscode-icon name="warning"></vscode-icon><div>Your app doesn’t load ${esc(font)} yet, so most people would see the ${fbName} fallback. The sample loads it for you. <button class="link" data-fontlink="${esc(googleHref([st.suggestion.google]))}"${dis}>Add it to ${esc(this.uri ? vscode.workspace.asRelativePath(this.uri, false).replace(/^.*\//, '') : 'App.razor')}</button></div></div>`;
       } else if (!st.ok) {
-        note = `<div class="desc">Your app doesn\u2019t load ${esc(font)}. That\u2019s fine if your users\u2019 devices have it; otherwise they see the ${fbName} fallback.</div>`;
+        note = `<div class="hint">Your app doesn’t load ${esc(font)}. That’s fine if your users’ devices have it; otherwise they see the ${fbName} fallback.</div>`;
       } else if (st.suggestion?.where === 'windows' || st.suggestion?.where === 'mac') {
-        note = `<div class="desc">Built into ${st.suggestion.where === 'mac' ? 'Macs and iPhones' : 'Windows'}; elsewhere the ${fbName} fallback shows.</div>`;
+        note = `<div class="hint">${esc(font)} is built into ${st.suggestion.where === 'mac' ? 'Macs and iPhones' : 'Windows'}; elsewhere the ${fbName} fallback shows.</div>`;
       }
     }
-    const pick = `<div class="fontpick"${parsed ? '' : ' hidden'}>
-  <div class="combo"><input class="fin" data-font="${name}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="lb-${name}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" value="${esc(font)}" placeholder="${esc(def ? `Default (${def})` : 'Default')}"${dis}>
+    const pick = `<div class="fontpick"${parsed || !shown ? '' : ' hidden'}>
+  <div class="combo"><input class="fin" data-font="${name}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="lb-${name}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off" value="${esc(font)}" placeholder="${esc(def ? `Default (${def})` : `Default (${fallback})`)}"${dis}>
   <span class="codicon codicon-chevron-down caret" aria-hidden="true"></span>
   <ul class="lb" id="lb-${name}" role="listbox" aria-label="${esc(label)} suggestions" hidden></ul></div>
-  <div class="fbrow"><span class="muted" title="What shows wherever the font isn\u2019t available">Fallback</span><span class="views" role="group" aria-label="${esc(label)} fallback">${fbs}</span><button type="button" class="link" data-fontmode="text">Edit as text</button></div>
-  ${note}
 </div>`;
-    const text = `<div class="fonttext"${parsed ? ' hidden' : ''}>
+    const text = `<div class="fonttext"${parsed || !shown ? ' hidden' : ''}>
   <vscode-textfield data-name="${name}" value="${esc(shown)}" placeholder="${esc(def || 'Default')}" aria-label="${esc(label)} (CSS font list)"${dis}></vscode-textfield>
-  <div class="desc">A CSS font list. <button type="button" class="link" data-fontmode="pick">Use the font picker</button></div>
 </div>`;
-    return `<div class="fontfield" data-field="${name}">${pick}${text}</div>`;
+    return { cell: `<div class="fontfield" data-field="${name}" data-fbnow="${fb}">${pick}${text}</div>`, note };
   }
 
   /** The Google Fonts stylesheets the sample loads: the app's own, and any web font picked that it doesn't load yet. */
@@ -893,39 +1032,60 @@ export class ThemeEditor implements vscode.Disposable {
     }
   }
 
-  private html(webview: vscode.Webview): string {
-    const nonce = Math.random().toString(36).slice(2);
+  /** The frame's document, in the Settings page: `nonce` is that page's, since a srcdoc frame runs under its policy. */
+  html(webview: vscode.Webview, nonce: string): string {
     return `<!DOCTYPE html><html><head><meta charset="utf-8">
 ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.googleapis.com', font: 'https://fonts.gstatic.com' })}
 <link rel="stylesheet" href="${googleHref(ALL_GOOGLE)}">
 <style>
   ${BASE_CSS}
   body { margin: 0; padding: 0; }
-  /* Two columns that scroll on their own, so the sample stays in view while you go down the settings. */
   html, body { height: 100%; }
-  .page { display: grid; grid-template-columns: minmax(320px, 400px) 1fr; height: calc(100vh - var(--tabs-top, 36px)); }
-  /* The Appearance page's tabs: Theme fills the height under them; Colors and Icons scroll as pages. */
-  #tabs { display: block; }
-  vscode-tab-panel { padding: 0; }
-  .icons { padding: 12px 20px 32px; max-width: 760px; line-height: 1.5; }
-  .icons h1 { font-size: 1.25em; font-weight: 600; margin: 4px 0 8px; }
-  .icons dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0; }
-  .icons dt { font-weight: 600; } .icons dd { margin: 0; }
-  ${COLORS_CSS}
-  .side { padding: 12px 16px 24px; border-right: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); overflow-y: auto; }
-  .look { padding: 12px 16px 24px; min-width: 0; overflow-y: auto; }
-  /* Narrow: one column, the sample first, scrolling as one page. */
-  @media (max-width: 760px) { .page { grid-template-columns: 1fr; height: auto; } .side, .look { overflow: visible; } .look { order: -1; } .side { border-right: 0; } }
-  header { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
-  header h1 { font-size: 1.25em; font-weight: 600; margin: 0; }
-  h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); margin: 18px 0 6px; }
-  h3 { font-size: 1em; font-weight: 600; margin: 18px 0 6px; }
-  .row { margin: 0 0 12px; }
-  .row.set .lab > span:first-child::after { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--vscode-textLink-foreground); margin-left: 6px; vertical-align: middle; }
-  .lab { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-weight: 600; min-height: 22px; }
-  .reset { margin-left: auto; }
-  .desc { color: var(--vscode-descriptionForeground); font-size: .92em; margin-top: 4px; line-height: 1.4; }
+  /* The tab strip, as on the Settings page. */
+  .stabs { display: flex; flex-wrap: wrap; padding: 0 24px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884)); }
+  .stab { font: inherit; background: none; border: 0; border-bottom: 1px solid transparent; margin: 0 18px -1px 0; padding: 9px 2px 7px; color: var(--vscode-descriptionForeground); cursor: pointer; }
+  .stab:hover { color: var(--vscode-foreground); }
+  .stab[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); }
+  .stab:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  [role=tabpanel][hidden] { display: none; }
+  /* Theme: the form on the left; the Sample fills the rest and the height under the tabs, scrolling on its own. */
+  .page { display: flex; gap: 24px; padding: 18px 24px 0; height: calc(100vh - var(--tabs-top, 37px)); box-sizing: border-box; }
+  .side { width: 380px; flex: none; overflow-y: auto; padding: 0 4px 32px 0; }
+  .look { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; border-left: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884)); padding: 0 0 18px 24px; position: relative; }
+  /* Narrow: one column, the Sample under the form, the page scrolling as one. */
+  .page.narrow { flex-direction: column; height: auto; }
+  .page.narrow .side { width: auto; overflow: visible; }
+  .page.narrow .look { border-left: 0; padding-left: 0; }
+  .thead { display: flex; gap: 8px; align-items: baseline; padding-left: 12px; }
+  .thead h1 { font-size: 16px; font-weight: 700; margin: 0; }
+  .thead .file { font-size: 12px; }
+  .thead .grow { flex: 1; }
+  .tlede { font-size: 12px; color: var(--vscode-descriptionForeground); padding: 2px 0 14px 12px; margin: 0; }
+  h2.sec { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--vscode-descriptionForeground);
+           margin: 14px 0 0; padding: 18px 0 2px 12px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884)); }
+  h2.sec.first { margin-top: 0; padding-top: 0; border-top: 0; }
+  h2.sec.fold { cursor: pointer; }
+  h2.sec.fold::before { content: attr(data-mark) ' '; }
+  h2.sec.fold:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+  #controls [hidden] { display: none !important; }
+  /* One left edge (12px in) for headings, labels and notes; a changed setting's bar sits outside it. */
+  .f { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 8px 10px; border-left: 2px solid transparent; }
+  .f.mod { border-left-color: var(--vscode-focusBorder); }
+  .lab { display: flex; align-items: center; gap: 4px; font-weight: 600; min-height: 20px; }
+  .reset { margin-left: auto; visibility: hidden; }
+  .f:hover .reset, .reset:focus-visible { visibility: visible; }
+  .hint { font-size: 12px; color: var(--vscode-descriptionForeground); line-height: 1.4; }
+  .saved, .inline { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: -2px 0 4px 12px; }
+  .inline { margin: 4px 0 0 12px; }
+  .saved .codicon-pass { color: var(--vscode-testing-iconPassed, #3a3); }
   vscode-single-select, vscode-textfield { width: 100%; }
+  .in { box-sizing: border-box; height: 26px; padding: 0 6px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+        border: 1px solid var(--vscode-settings-textInputBorder, var(--vscode-input-border, transparent)); border-radius: 2px; }
+  .in:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  .in::placeholder { color: var(--vscode-input-placeholderForeground); }
+  .in[invalid] { border-color: var(--vscode-inputValidation-errorBorder, #d33); }
+  .typegrid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 4px; }
+  .typegrid .f { min-width: 0; }
   /* Font picker: a text box with suggestions, each shown in its own font. */
   .combo { position: relative; }
   .fin { box-sizing: border-box; width: 100%; height: 26px; padding: 3px 26px 3px 6px; font: inherit; color: var(--vscode-input-foreground);
@@ -933,143 +1093,133 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   .fin:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
   .fin::placeholder { color: var(--vscode-input-placeholderForeground); }
   .caret { position: absolute; right: 6px; top: 5px; pointer-events: none; color: var(--vscode-foreground); }
-  .lb { position: absolute; z-index: 10; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px 0; list-style: none; max-height: 280px; overflow-y: auto;
+  .lb { position: absolute; z-index: 10; left: 0; min-width: 100%; width: 260px; top: 100%; margin: 2px 0 0; padding: 4px 0; list-style: none; max-height: 280px; overflow-y: auto;
         background: var(--vscode-dropdown-background, var(--vscode-input-background)); border: 1px solid var(--vscode-focusBorder); border-radius: 2px; box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0,0,0,.3)); }
+  .typegrid .f:nth-child(even) .lb { left: auto; right: 0; }
   .lb .grp { padding: 4px 8px 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); }
   .lb [role=option] { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 8px; cursor: pointer; }
   .lb [role=option] .fname { font-size: 1.15em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lb [role=option] .where { font-size: .85em; color: var(--vscode-descriptionForeground); white-space: nowrap; }
   .lb [role=option].active, .lb [role=option]:hover { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   .lb [role=option].active .where { color: inherit; }
-  .fbrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-  .fbrow .link { margin-left: auto; }
-  .view:disabled { opacity: .5; cursor: default; }
-  .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
-  .sw { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid transparent;
-        background: transparent; color: var(--vscode-foreground); font: inherit; cursor: pointer; }
-  .sw .dot { width: 20px; height: 20px; }
-  .lab .now { color: var(--vscode-descriptionForeground); font-weight: normal; }
-  #resetAll { margin-left: auto; }
-  /* A switch of a few choices (Preset, Color scheme, Radius, Density): VS Code's segmented look. */
-  .segs { display: flex; border: 1px solid var(--vscode-widget-border, #8886); border-radius: 4px; overflow: hidden; }
+  /* Brand and Gray: the colors as 22px dots, the hex beside them. */
+  .colorrow { display: flex; gap: 12px; align-items: center; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; }
+  .sw { position: relative; display: inline-flex; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+  .sw .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--vscode-descriptionForeground); box-shadow: inset 0 0 0 1px rgba(128,128,128,.35); }
+  .sw.picked { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+  .sw:focus-visible, .sw:focus-within { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+  .sw[disabled] { opacity: .6; cursor: default; }
+  .sw.custom .dot:not([style]) { background: conic-gradient(#e11d48, #f59e0b, #16a34a, #0d9488, #2563eb, #7c3aed, #e11d48); }
+  .sw.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+  .hexin { width: 92px; flex: none; font-family: var(--vscode-editor-font-family, Consolas, monospace); font-size: 12px; }
+  /* A switch of a few choices (Preset, Color scheme, Radius, Density), the same as the Preview's. */
+  .segs { display: flex; border: 1px solid var(--vscode-settings-textInputBorder, var(--vscode-widget-border, #8886)); border-radius: 2px; overflow: hidden; }
   .seg { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: inherit; background: transparent;
-         color: var(--vscode-foreground); border: 0; border-left: 1px solid var(--vscode-widget-border, #8884); padding: 4px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .seg:first-child { border-left: 0; }
+         color: var(--vscode-foreground); border: 0; padding: 2px 8px; line-height: 20px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .seg:hover { background: var(--vscode-list-hoverBackground); }
   .seg[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-  .seg.def { box-shadow: inset 0 -2px 0 var(--vscode-focusBorder); }
   .seg:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
   .seg[disabled] { opacity: .5; cursor: default; }
+  .look .segs { flex: none; } .look .seg { flex: none; padding: 2px 12px; }
   .corner { width: 10px; height: 10px; border: 1.5px solid currentColor; border-right: 0; border-bottom: 0; flex: none; }
-  /* One scheme at a time, at a realistic width, centered in the column. */
-  .updating { display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); font-size: .92em; }
-  .updating vscode-progress-ring { width: 14px; height: 14px; }
-  .shots.single, #contrast, .look > header, .look > .lookNote, #nosrc { max-width: 1200px; margin-left: auto; margin-right: auto; }
-  #contrast summary { cursor: pointer; padding: 6px 0; }
-  #contrast summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-  .sw:hover { background: var(--vscode-list-hoverBackground); }
-  .sw.on { border-color: var(--vscode-focusBorder); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
-  .sw:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
-  .sw[disabled] { opacity: .6; cursor: default; }
-  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--vscode-descriptionForeground); box-shadow: inset 0 0 0 1px #0003; flex: none; }
-  .dot.def { background: conic-gradient(#888 0 25%, transparent 0 50%, #888 0 75%, transparent 0) 0 0 / 7px 7px; }
-  .custom { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
-  .custom .hex { flex: 1; }
-  input[type=color] { width: 32px; height: 26px; padding: 0 2px; border: 1px solid var(--vscode-widget-border, #8884); background: transparent; border-radius: 2px; cursor: pointer; }
-  .note { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin: 8px 0; border-radius: 4px;
-          background: var(--vscode-textBlockQuote-background, #8881); line-height: 1.45; }
+  .box { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin: 4px 0 8px 12px; border-radius: 4px; background: var(--vscode-textBlockQuote-background, #8881); line-height: 1.45; font-size: 12px; }
   .expr { line-height: 1.5; }
-  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .shots.single { grid-template-columns: 1fr; }
-  @media (max-width: 1100px) { .shots { grid-template-columns: 1fr; } }
-  .shot { min-width: 0; }
-  .shots.single .cap { display: none; }
+  /* Contrast, under Gray: one line, the table under it on Details. */
+  #contrast { padding: 2px 0 6px 12px; font-size: 12px; }
+  #contrast:empty { display: none; }
+  .cline { display: flex; gap: 6px; align-items: flex-start; }
+  .cline .codicon { flex: none; margin-top: 1px; }
+  .cline .cok { color: var(--vscode-testing-iconPassed, #3a3); } .cline .cwarn { color: var(--vscode-editorWarning-foreground, #c90); }
+  .ctip { color: var(--vscode-descriptionForeground); padding: 4px 0 2px 20px; }
+  .ctbl { width: 100%; border-collapse: collapse; margin: 6px 0 4px; }
+  .ctbl th { text-align: left; font-weight: 500; color: var(--vscode-descriptionForeground); padding: 4px 6px; }
+  .ctbl td { padding: 4px 6px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884)); }
+  .ctbl td.r { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ctbl tr.bad td { background: var(--vscode-inputValidation-warningBackground, #c901); }
+  .pair { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 6px; }
+  .pair i { width: 12px; height: 14px; display: inline-block; box-sizing: border-box; border: 1px solid var(--vscode-settings-textInputBorder, var(--vscode-widget-border, #8886)); }
+  .pass { color: var(--vscode-testing-iconPassed, #3a3); }
+  .fail { color: var(--vscode-editorWarning-foreground, #c90); }
+  /* The Sample's header: its name, Jump to, and the Preview's switches. */
+  .lhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .jump { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .jump[hidden] { display: none; }
+  .pill { font: inherit; font-size: 12px; padding: 0 6px; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884)); border-radius: 10px; background: none; color: var(--vscode-textLink-foreground); cursor: pointer; }
+  .pill:hover { color: var(--vscode-textLink-activeForeground); }
+  .pill:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+  .lhead .grow { flex: 1; }
+  .pv { display: flex; gap: 10px; align-items: center; }
+  .dim { color: var(--vscode-descriptionForeground); font-size: 12px; }
+  .updating { display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); font-size: 12px; }
+  .updating vscode-progress-ring { width: 14px; height: 14px; }
+  .shots { flex: 1; min-height: 0; display: grid; }
+  .shot { min-width: 0; min-height: 0; display: flex; }
   /* The scheme not shown stays loaded out of sight, so contrast is still checked in both. */
   .shot.away { position: absolute; left: -20000px; top: 0; width: 640px; }
-  .look { position: relative; }
-  .tools { display: flex; gap: 8px; align-items: center; margin-left: auto; flex-wrap: wrap; }
-  .shot .cap { display: flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
-  .frame { position: relative; overflow: hidden; border: 1px solid var(--vscode-widget-border, #8884); border-radius: 4px; background: #fff; }
+  .frame { position: relative; overflow: hidden; flex: 1; border: 1px solid var(--vscode-widget-border, #8884); border-radius: 6px; background: #fff; }
   .frame iframe { position: absolute; top: 0; left: 0; border: 0; width: 1024px; height: 768px; transform-origin: top left; display: block; }
   /* Before the page paints, its scheme's background rather than VS Code's showing through. */
-  .frame iframe[data-scheme=light] { background: #fafafa; } .frame iframe[data-scheme=dark] { background: #0b0b0d; }
-  .msg { padding: 28px 16px; text-align: center; color: var(--vscode-descriptionForeground); border: 1px dashed var(--vscode-widget-border, #8886); border-radius: 4px; line-height: 1.6; }
+  .frame iframe[data-scheme=light], .frame:has(iframe[data-scheme=light]) { background: #fafafa; } .frame iframe[data-scheme=dark], .frame:has(iframe[data-scheme=dark]) { background: #0b0b0d; }
+  .msg { padding: 28px 16px; text-align: center; color: var(--vscode-descriptionForeground); border: 1px dashed var(--vscode-widget-border, #8886); border-radius: 6px; line-height: 1.6; }
   .msg vscode-button { margin-top: 8px; }
   .msg vscode-progress-ring { display: block; margin: 0 auto 10px; }
-  .views { display: inline-flex; border: 1px solid var(--vscode-widget-border, #8886); border-radius: 4px; overflow: hidden; }
-  .view { font: inherit; background: transparent; color: var(--vscode-foreground); border: 0; padding: 3px 10px; cursor: pointer; }
-  .view[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-  .view:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-  .view[disabled] { opacity: .5; cursor: default; }
-  .lookNote { margin: 0 0 8px; } .lookNote:empty { display: none; }
-  .look header { align-items: center; }
-  table { border-collapse: collapse; width: 100%; max-width: 720px; }
-  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--vscode-widget-border, #8883); vertical-align: top; }
-  th { font-weight: 600; color: var(--vscode-descriptionForeground); }
-  td.r { white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .pass { color: var(--vscode-testing-iconPassed, #3a3); }
-  .fail { color: var(--vscode-testing-iconFailed, #d33); }
-  .pair { display: inline-flex; vertical-align: middle; margin-right: 4px; }
-  .pair i { width: 10px; height: 14px; display: inline-block; box-shadow: inset 0 0 0 1px #0003; }
-  .tip { margin-top: 8px; }
-  .foot { margin-top: 18px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .lookNote:empty { display: none; }
+  .lookNote { margin: 0; }
+  ${COLORS_CSS}
+  ${ICONS_CSS}
 </style></head><body>
-<vscode-tabs id="tabs" selected-index="0">
-<vscode-tab-header slot="header">Theme</vscode-tab-header>
-<vscode-tab-header slot="header">Colors</vscode-tab-header>
-<vscode-tab-header slot="header">Icons</vscode-tab-header>
-<vscode-tab-panel>
+<div role="tablist" class="stabs" id="tabs" aria-label="Appearance"><button role="tab" class="stab" id="tab-theme" aria-controls="panel-theme" aria-selected="true" tabindex="0">Theme</button><button role="tab" class="stab" id="tab-colors" aria-controls="panel-colors" aria-selected="false" tabindex="-1">Colors</button><button role="tab" class="stab" id="tab-icons" aria-controls="panel-icons" aria-selected="false" tabindex="-1">Icons</button></div>
+<div role="tabpanel" id="panel-theme" aria-labelledby="tab-theme">
 <div class="page">
   <section class="side" aria-label="Theme settings">
-    <header><h1>Theme</h1><button class="link file" data-msg="openFile" title="Open the file the theme is in"></button><button class="link" id="resetAll" data-msg="resetAll" title="Take every setting off the IzzyTheme tag, so the defaults apply" hidden>Reset All</button></header>
+    <div class="thead"><h1>Theme</h1><button class="link file" data-msg="openFile" title="Open the file the theme is in"></button><span class="grow"></span><button class="link" id="resetAll" data-msg="resetAll" title="Take every setting off the IzzyTheme tag, so the defaults apply" hidden>Reset All</button><button class="link" data-msg="docs" title="IzzyBlazor's theming docs">Docs ↗</button></div>
+    <p class="tlede">Changes save as you make them.</p>
     <div id="controls"></div>
-    <div class="foot"><button class="link" data-msg="docs">Theming docs</button><button class="link" data-msg="feedback">Feedback</button></div>
   </section>
-  <section class="look" aria-label="Your app">
-    <header><h1 id="lookTitle">Sample</h1><span id="updating" class="updating" hidden><vscode-progress-ring></vscode-progress-ring>Updating…</span><span class="tools"><span class="views" role="group" aria-label="Show"><button type="button" class="view" data-view="sample" aria-pressed="true">Sample</button><button type="button" class="view" data-view="app" aria-pressed="false">Your app</button></span><span class="views" role="group" aria-label="Color scheme"><button type="button" class="view scheme" data-scheme="light" aria-pressed="false">Light</button><button type="button" class="view scheme" data-scheme="dark" aria-pressed="false">Dark</button></span></span></header>
-    <p id="lookNote" class="muted lookNote"></p>
+  <section class="look" aria-label="Sample">
+    <div class="lhead"><b id="lookTitle">Sample</b><span class="jump" id="jump"><span class="dim">Jump to</span><button class="pill" data-jump="shell">Shell</button><button class="pill" data-jump="type">Type</button><button class="pill" data-jump="color">Color</button><button class="pill" data-jump="actions">Buttons</button><button class="pill" data-jump="forms">Inputs</button><button class="pill" data-jump="data">Data</button></span><span id="updating" class="updating" hidden><vscode-progress-ring></vscode-progress-ring>Updating…</span><span class="grow"></span><span id="scale" class="dim" title="The sample needs 768 pixels, so a narrower column shows it smaller. Widen the column to see it at 100%." hidden></span><span class="pv"><span class="dim">Preview</span><span class="segs" role="radiogroup" aria-label="Preview"><button type="button" role="radio" class="seg view" data-view="sample" aria-pressed="true">Sample</button><button type="button" role="radio" class="seg view" data-view="app" aria-pressed="false">Your app</button></span><span class="segs" role="radiogroup" aria-label="Preview's color scheme"><button type="button" role="radio" class="seg view scheme" data-scheme="light" aria-pressed="false">Light</button><button type="button" role="radio" class="seg view scheme" data-scheme="dark" aria-pressed="false">Dark</button></span></span></div>
+    <p id="lookNote" class="dim lookNote"></p>
     <div id="nosrc" class="msg" hidden></div>
     <div id="shots" class="shots" hidden>
-      <div class="shot"><div class="cap"><vscode-icon name="color-mode"></vscode-icon>Light</div><div class="frame"><iframe data-scheme="light" title="Your app in light mode" tabindex="-1"></iframe></div></div>
-      <div class="shot"><div class="cap"><vscode-icon name="color-mode"></vscode-icon>Dark</div><div class="frame"><iframe data-scheme="dark" title="Your app in dark mode" tabindex="-1"></iframe></div></div>
+      <div class="shot"><div class="frame"><iframe data-scheme="light" title="The sample in light mode" tabindex="-1"></iframe></div></div>
+      <div class="shot"><div class="frame"><iframe data-scheme="dark" title="The sample in dark mode" tabindex="-1"></iframe></div></div>
     </div>
-    <div id="contrast" class="muted">Contrast is checked on the theme's real colors, in light and dark, once they show above.</div>
   </section>
 </div>
-</vscode-tab-panel>
-<vscode-tab-panel>${COLORS_HTML}</vscode-tab-panel>
-<vscode-tab-panel>
-<section class="icons" aria-label="Icons">
-  <h1>Icons</h1>
-  <p>The icons your pages and IzzyBlazor's components draw come from one icon set.</p>
-  <dl><dt>Icon set</dt><dd>Lucide: 1,890 icons, ISC License. The only set IzzyBlazor has today. Browse them at <a href="https://lucide.dev/icons">lucide.dev/icons</a>.</dd>
-  <dt>Using one</dt><dd>Write its name in an icon option, such as <code>StartIcon="Lucide.Pencil"</code>, or <code>&lt;Icon Name="Lucide.House" /&gt;</code>.</dd></dl>
-  <p class="muted">Coming: choosing another set here when IzzyBlazor has more than one, and picking icons from a list with pictures in the Properties view.</p>
-</section>
-</vscode-tab-panel>
-</vscode-tabs>
+</div>
+<div role="tabpanel" id="panel-colors" aria-labelledby="tab-colors" hidden>${COLORS_HTML}</div>
+<div role="tabpanel" id="panel-icons" aria-labelledby="tab-icons" hidden>${ICONS_HTML}</div>
 <script nonce="${nonce}">
+  // In the Settings page's frame: that page's relay to the IDE (a standalone page, the harness: VS Code's own).
   const vscode = acquireVsCodeApi();
   const PAIRS = ${JSON.stringify(PAIRS)};
   const PROBES = ${JSON.stringify(PROBES)};
   const controls = document.getElementById('controls'), shots = document.getElementById('shots'), nosrc = document.getElementById('nosrc');
   const frames = { light: document.querySelector('iframe[data-scheme=light]'), dark: document.querySelector('iframe[data-scheme=dark]') };
-  let live = { attrs: {}, vars: {} }, head = null, links = [], fonts = {}, fontModes = {}, view = 'sample', probes = {}, results = {}, values = {}, lastProbes = '';
+  let live = { attrs: {}, vars: {} }, head = null, links = [], fonts = {}, view = 'sample', probes = {}, results = {}, values = {}, lastProbes = '';
 
   ${CONTRAST_JS}
   ${COLORS_JS}
+  ${ICONS_JS}
 
   // ---- Frames: the running app's page, forced light and dark, shown at 1024 wide and scaled to fit ----
   // Light, Dark or Both. One scheme fills the column at up to full size; Both shows them side by side.
   // The scheme shown: the one the person picked (kept), else a default that follows the tag and the room there is.
-  const lookEl = document.querySelector('.look');
+  const lookEl = document.querySelector('.look'), pageEl = document.querySelector('.page');
+  // At 600 or less the Sample goes under the form, and Type folds.
+  new ResizeObserver(() => {
+    const narrow = document.body.clientWidth <= 600;
+    if (narrow === pageEl.classList.contains('narrow')) return;
+    pageEl.classList.toggle('narrow', narrow);
+    foldType(); fit();
+  }).observe(document.body);
   let chosen = (() => { try { const c = (vscode.getState() || {}).chosenScheme || ''; return c === 'both' ? '' : c; } catch { return ''; } })();
   let scheme = '';
   const showScheme = (s) => {
     scheme = s;
     document.querySelectorAll('.scheme').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scheme === s)));
-    shots.classList.toggle('single', s !== 'both');
-    for (const [k, f] of Object.entries(frames)) f.closest('.shot').classList.toggle('away', s !== 'both' && k !== s);
+    for (const [k, f] of Object.entries(frames)) f.closest('.shot').classList.toggle('away', k !== s);
     fit();
   };
   const pickScheme = (s) => {
@@ -1086,8 +1236,6 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   };
   const autoPick = () => { if (chosen) return; const s = autoScheme(); if (s !== scheme) showScheme(s); };
   new ResizeObserver(() => autoPick()).observe(lookEl);
-  // Room for the Contrast heading and its table (an estimate until the table is drawn); warnings can scroll.
-  const contrastRoom = () => { const c = document.getElementById('contrast'); return (c ? c.offsetHeight : 40) + 24; };
   // VS Code's zoom (Ctrl+=), which the frames would otherwise get too: devicePixelRatio over the display scaling
   // (from the extension on Windows), else the window.zoomLevel setting. Snapped to VS Code's steps (1.2^n), and
   // left alone when it doesn't fit one, so an odd display scaling isn't mistaken for zoom.
@@ -1105,20 +1253,24 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     for (const [k, f] of Object.entries(frames)) {
       const box = f.parentElement, w = box.clientWidth;
       if (!w) continue;
-      if (scheme === 'both' || box.closest('.away')) {
+      if (box.closest('.away')) {
         const lw = layoutWidth(w), s = Math.min(1 / zoom(), w / lw);
         f.style.transform = 'scale(' + s + ')';
         f.style.width = lw + 'px'; f.style.height = '768px';
         box.style.height = Math.round(640 * s) + 'px';
       } else {
-        // At full size when the column is wide enough, scaled down below that; as tall as the column allows
-        // while leaving the contrast table on screen under it.
+        // At full size when the column is wide enough, scaled down below that; as tall as the column (the
+        // editor's height), or under the form at narrow widths, most of the window's.
         const s = Math.min(1 / zoom(), w / layoutWidth(w));
-        const top = box.getBoundingClientRect().top - lookEl.getBoundingClientRect().top + lookEl.scrollTop;
-        const h = Math.max(280, Math.min(lookEl.clientHeight - top - contrastRoom(), 760));
+        const narrow = pageEl.classList.contains('narrow');
+        box.style.height = narrow ? Math.round(Math.min(640, Math.max(360, innerHeight * 0.6))) + 'px' : '';
+        const h = box.clientHeight || 400;
         f.style.transform = 'scale(' + s + ')';
         f.style.width = (w / s) + 'px'; f.style.height = (h / s) + 'px';
-        box.style.height = Math.round(h) + 'px';
+        // Smaller than a browser would show it (a column under 768): say by how much.
+        const pct = Math.round(s * zoom() * 100), sc = document.getElementById('scale');
+        sc.hidden = pct >= 100;
+        sc.textContent = pct + '%';
       }
     }
   };
@@ -1170,50 +1322,71 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
 
   const paintProbes = () => {
     document.querySelectorAll('[data-probe]').forEach((d) => { const c = probes[d.dataset.probe]; if (c) d.style.background = 'rgb(' + c.join(',') + ')'; });
+    // The hex box beside Brand and Gray shows the picked color's hex while no custom one is set.
+    document.querySelectorAll('[data-hexof]').forEach((d) => {
+      const c = probes[d.dataset.hexof];
+      if (c && document.activeElement !== d) d.value = '#' + c.map((x) => x.toString(16).padStart(2, '0')).join('');
+    });
   };
 
-  // ---- Contrast table ----
-  let contrastOpen = false;
-  document.addEventListener('toggle', (e) => { if (e.target.id === 'contrastDetails') { contrastOpen = e.target.open; fit(); } }, true);
+  // ---- Contrast: one line under Gray, the table under it on Details ----
+  // Open while the person wants it; a new failure opens it with that row marked.
+  let contrastOpen = false, lastFails = '', lastContrast = '';
   const fmt = (r) => r.toFixed(r < 10 ? 1 : 0) + ':1';
   const sw = (c) => '<i style="background:rgb(' + c.join(',') + ')"></i>';
+  const escT = (s) => String(s).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const renderContrast = () => {
     const box = document.getElementById('contrast');
-    if (!results.light && !results.dark) return;
-    let fails = [], rows = '';
-    for (const p of PAIRS) {
-      const cells = ['light', 'dark'].map((s) => {
-        const m = (results[s] || []).find((x) => x.id === p.id);
-        if (!m) return '<td class="r muted">\\u2014</td>';
-        const r = ratio(m.fg, m.bg), ok = r >= p.min - 0.005;
-        if (!ok) fails.push({ p, scheme: s, m, r });
-        return '<td class="r"><span class="pair">' + sw(m.fg) + sw(m.bg) + '</span><span class="' + (ok ? 'pass' : 'fail') + '">' + fmt(r) + (ok ? ' \\u2713' : ' \\u2717') + '</span></td>';
-      });
-      if (cells.every((c) => c.includes('\\u2014'))) continue;
-      rows += '<tr><td>' + p.label + ' <span class="muted">(' + p.min + ':1)</span></td>' + cells.join('') + '</tr>';
+    if (!box) return;
+    let html;
+    if (!results.light && !results.dark) {
+      html = '<div class="cline dim">Contrast is checked on the theme’s real colors once the sample shows.</div>';
+    } else {
+      const fails = [], rows = [];
+      for (const p of PAIRS) {
+        let bad = false;
+        const cells = ['light', 'dark'].map((s) => {
+          const m = (results[s] || []).find((x) => x.id === p.id);
+          if (!m) return '<td class="r dim">—</td>';
+          const r = ratio(m.fg, m.bg), ok = r >= p.min - 0.005;
+          if (!ok) { fails.push({ p, scheme: s, m, r }); bad = true; }
+          return '<td class="r"><span class="pair">' + sw(m.fg) + sw(m.bg) + '</span><span class="' + (ok ? 'pass' : 'fail') + '">' + fmt(r) + (ok ? ' ✓' : ' ✗') + '</span></td>';
+        });
+        if (cells.every((c) => c.includes('—'))) continue;
+        rows.push({ p, bad, html: '<tr' + (bad ? ' class="bad"' : '') + '><td>' + p.label + (p.min !== 4.5 ? ' <span class="dim">(' + p.min + ':1)</span>' : '') + '</td>' + cells.join('') + '</tr>' });
+      }
+      const sig = fails.map((f) => f.p.id + f.scheme).join();
+      if (sig && sig !== lastFails) contrastOpen = true;
+      lastFails = sig;
+      const both = results.light && results.dark ? 'light and dark' : results.light ? 'light' : 'dark';
+      const toggle = '<button class="link" data-ctoggle>' + (contrastOpen ? 'Hide details' : 'Details') + '</button>';
+      let line, tip = '';
+      if (!fails.length) {
+        line = '<div class="cline"><span class="codicon codicon-pass cok" aria-hidden="true"></span><span>All ' + rows.length + ' contrast checks pass in ' + both + '. ' + toggle + '</span></div>';
+      } else {
+        const f = fails[0], passing = rows.filter((r) => !r.bad).length;
+        line = '<div class="cline" role="status"><span class="codicon codicon-warning cwarn" aria-hidden="true"></span><span><b>' + f.p.label + ' is ' + fmt(f.r) + ' in ' + f.scheme + '; it needs ' + f.p.min + ':1.</b> ' + passing + ' of ' + rows.length + ' checks pass. ' + toggle + '</span></div>';
+        const light = fails.find((x) => x.p.id === 'onPrimary' && x.scheme === 'light');
+        const better = light && /^#[0-9a-f]{6}$/i.test(values.Brand || '') ? nearestPassing(light.m.bg, light.m.fg, light.p.min) : null;
+        tip = better
+          ? 'The nearest brand color that passes is <code>' + escT(better) + '</code>. <button class="link" data-set="Brand" data-value="' + escT(better) + '">Use ' + escT(better) + '</button>'
+          : f.p.cause === 'Brand' ? 'Try another Brand color, or one of the built-in ones.' : 'Try another Gray, or one of the built-in ones.';
+        tip = '<div class="ctip">' + tip + '</div>';
+      }
+      const table = contrastOpen
+        ? '<table class="ctbl"><thead><tr><th>Check · needs 4.5:1</th><th>Light</th><th>Dark</th></tr></thead><tbody>' + rows.map((r) => r.html).join('') + '</tbody></table>' : '';
+      html = line + tip + table;
     }
-    // One note per check, naming the schemes it fails in.
-    let tips = '';
-    for (const p of PAIRS) {
-      const mine = fails.filter((f) => f.p === p);
-      if (!mine.length) continue;
-      const where = mine.map((f) => fmt(f.r) + ' in ' + f.scheme).join(' and ');
-      let tip = '<div class="note tip"><vscode-icon name="warning"></vscode-icon><div>' + p.label + ': ' + where + ', under WCAG AA\u2019s ' + p.min + ':1. ';
-      const light = mine.find((f) => f.scheme === 'light');
-      const better = p.id === 'onPrimary' && light && /^#[0-9a-f]{6}$/i.test(values.Brand || '') ? nearestPassing(light.m.bg, light.m.fg, p.min) : null;
-      if (better) tip += 'The nearest brand color that passes in light mode is <code>' + better + '</code>. <button class="link" data-set="Brand" data-value="' + better + '">Use ' + better + '</button>';
-      else if (p.cause === 'Brand') tip += 'Try another brand color, or one of the built-in ones.';
-      else tip += 'Try another gray, or check colors your own CSS sets.';
-      tips += tip + '</div></div>';
-    }
-    box.className = '';
-    const checks = PAIRS.length;
-    const line = fails.length
-      ? '<span class="fail">\u2717</span> Contrast: ' + new Set(fails.map((x) => x.p.id)).size + ' of ' + checks + ' checks fall short of WCAG AA'
-      : '<span class="pass">\u2713</span> Contrast: all ' + checks + ' checks pass WCAG AA in light and dark';
-    box.innerHTML = '<details id="contrastDetails"' + (contrastOpen ? ' open' : '') + '><summary>' + line + '</summary><table><thead><tr><th>Check</th><th>Light</th><th>Dark</th></tr></thead><tbody>' + rows + '</tbody></table></details>' + tips;
-    fit();
+    if (html === lastContrast && box.innerHTML) return;
+    lastContrast = html;
+    box.innerHTML = html;
   };
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-ctoggle]');
+    if (!t) return;
+    contrastOpen = !contrastOpen; lastContrast = ''; renderContrast();
+    const again = document.querySelector('[data-ctoggle]'); if (again) again.focus();
+  });
 
   // ---- Controls ----
   // From a change until the sample has the new theme: "Updating…" by the title (izzy makes the theme's <head>).
@@ -1238,9 +1411,12 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('.seg[data-set], .sw[data-value], .sw[data-reset]');
     if (!t || t.disabled) return;
+    // The one already picked: nothing to change.
+    if (t.getAttribute('aria-pressed') === 'true') { e.stopPropagation(); return; }
     const group = t.parentElement;
-    for (const b of group.querySelectorAll('[aria-pressed]')) { b.setAttribute('aria-pressed', 'false'); b.classList.remove('on'); }
-    t.setAttribute('aria-pressed', 'true'); if (t.classList.contains('sw')) t.classList.add('on');
+    for (const b of group.querySelectorAll('[aria-pressed]')) { b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-checked', 'false'); }
+    group.querySelectorAll('.sw').forEach((b) => b.classList.remove('picked'));
+    t.setAttribute('aria-pressed', 'true'); t.setAttribute('aria-checked', 'true'); if (t.classList.contains('sw')) t.classList.add('picked');
   }, true);
   const valueOf = (el) => String(el.value ?? '').trim();
   document.addEventListener('change', (e) => {
@@ -1280,12 +1456,17 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   const WHERE = { app: 'Your app loads it', device: 'Every device', windows: 'Windows', mac: 'Mac', web: 'Web font' };
   const GROUPS = [['app', 'Your app\u2019s fonts'], ['device', 'Built in'], ['web', 'Web fonts']];
   const fieldOf = (el) => el.closest('.fontfield');
-  const fbOf = (field) => (field.querySelector('[data-fb][aria-pressed=true]') || {}).dataset?.fb || (field.dataset.field === 'MonoFont' ? 'mono' : 'sans');
-  const setFontMode = (name, mode) => {
-    const f = controls.querySelector('.fontfield[data-field=' + name + ']');
-    if (!f) return;
-    f.querySelector('.fontpick').hidden = mode === 'text';
-    f.querySelector('.fonttext').hidden = mode !== 'text';
+  const fbOf = (field) => field.dataset.fbnow || (field.dataset.field === 'MonoFont' ? 'mono' : 'sans');
+  // Edit fonts as text: every font field as its CSS font list, until Use the font picker (kept while the page is open).
+  let fontMode = '';
+  const setFontMode = (mode) => {
+    if (mode) fontMode = mode;
+    if (!fontMode) return;
+    controls.querySelectorAll('.fontfield').forEach((f) => {
+      f.querySelector('.fontpick').hidden = fontMode === 'text';
+      f.querySelector('.fonttext').hidden = fontMode !== 'text';
+    });
+    controls.querySelectorAll('[data-fontmode]').forEach((b) => { b.hidden = b.dataset.fontmode === fontMode; });
   };
   let activeFont = -1, restoring = false;
   const optionsFor = (input) => {
@@ -1327,7 +1508,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   };
   const commitFont = (input, family, fb) => {
     const field = fieldOf(input);
-    if (fb) field.querySelectorAll('[data-fb]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.fb === fb)));
+    if (fb) field.dataset.fbnow = fb;
     input.value = family; input.dataset.typed = '';
     const stack = composeStack(family, fbOf(field));
     if (input.defaultValue === family && !fb) return;
@@ -1363,16 +1544,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     closeList(input); commitFont(input, it.dataset.family, it.dataset.fb);
   });
   document.addEventListener('click', (e) => {
-    const fb = e.target.closest && e.target.closest('[data-fb]');
-    if (fb && !fb.disabled) {
-      const field = fieldOf(fb), input = field.querySelector('.fin');
-      field.querySelectorAll('[data-fb]').forEach((b) => b.setAttribute('aria-pressed', String(b === fb)));
-      const stack = composeStack(input.value, fb.dataset.fb);
-      if (stack) post('set', input.dataset.font, stack);
-      return;
-    }
     const mode = e.target.closest && e.target.closest('[data-fontmode]');
-    if (mode) { const f = fieldOf(mode).dataset.field; fontModes[f] = mode.dataset.fontmode; setFontMode(f, mode.dataset.fontmode); return; }
+    if (mode) { setFontMode(mode.dataset.fontmode); const other = controls.querySelector('[data-fontmode]:not([hidden])'); if (other) other.focus(); return; }
     const link = e.target.closest && e.target.closest('[data-fontlink]');
     if (link && !link.disabled) vscode.postMessage({ type: 'fontlink', value: link.dataset.fontlink });
   });
@@ -1383,7 +1556,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       const active = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-name], [data-reset], [data-font], [data-fb]');
       const key = active ? (active.dataset.name || active.dataset.font || active.dataset.fb || '') + '|' + (active.dataset.value || active.dataset.reset || '') + '|' + active.tagName : '';
       controls.innerHTML = data.html;
-      document.querySelector('header .file').textContent = data.file;
+      document.querySelector('.thead .file').textContent = data.file;
       document.getElementById('resetAll').hidden = !data.canReset;
       values = data.values || {};
       for (const [k, c] of Object.entries(data.swatches || {})) if (!probes[k]) probes[k] = c;
@@ -1395,8 +1568,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       live = data.live; links = data.links || []; fonts = data.fonts || {}; send('light'); send('dark');
       // Your app takes the theme from the column's values (no head from izzy): it's in now.
       if (view !== 'sample') updating(false);
-      // A font field switched to text (or back) stays that way while the page is open.
-      for (const [f, mode] of Object.entries(fontModes)) setFontMode(f, mode);
+      // Fonts switched to text (or back) stay that way while the page is open.
+      setFontMode(); foldType();
       autoPick();
       renderContrast(); note();
     }
@@ -1413,6 +1586,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
       sb.disabled = !data.canSample;
       sb.title = data.canSample ? 'A page made to show the theme, ready at once' : 'izzy couldn\u2019t make the sample. The IzzyBlazor log has the details.';
       document.getElementById('lookTitle').textContent = view === 'sample' ? 'Sample' : 'Your app';
+      document.getElementById('jump').hidden = view !== 'sample';
       note();
       if (data.src) {
         nosrc.hidden = true; shots.hidden = false;
@@ -1444,24 +1618,65 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
     vscode.postMessage({ type: 'view', value: b.dataset.view });
   });
   if (chosen) showScheme(chosen);
-  // The tab shown is kept; the Theme tab's columns fill the height under the tab bar, and its frames fit again.
-  const tabs = document.getElementById('tabs');
+  // The tabs: Theme, Colors, Icons. The one shown is kept; arrow keys, Home and End move between them.
+  const tabEls = [...document.querySelectorAll('#tabs [role=tab]')];
   const placeTabs = () => {
-    const p = document.querySelector('vscode-tab-panel:not([hidden])');
-    const top = p ? Math.round(p.getBoundingClientRect().top) : 0;
+    const top = Math.round(document.getElementById('tabs').getBoundingClientRect().bottom);
     if (top > 0) document.documentElement.style.setProperty('--tabs-top', top + 'px');
   };
-  try { const t = (vscode.getState() || {}).tab; if (typeof t === 'number') tabs.selectedIndex = t; } catch {}
-  tabs.addEventListener('vsc-tabs-select', (e) => {
-    const i = e.detail && typeof e.detail.selectedIndex === 'number' ? e.detail.selectedIndex : tabs.selectedIndex;
+  function showTab(i, focus) {
+    if (!(i >= 0 && i < tabEls.length)) return;
+    tabEls.forEach((t, j) => {
+      t.setAttribute('aria-selected', String(i === j)); t.tabIndex = i === j ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = i !== j;
+    });
+    if (focus) tabEls[i].focus();
+    if (i === 2) iconsWanted();
     try { vscode.setState(Object.assign({}, vscode.getState() || {}, { tab: i })); } catch {}
     vscode.postMessage({ type: 'tabShown' });
     setTimeout(() => { placeTabs(); fit(); }, 0);
+  }
+  document.getElementById('tabs').addEventListener('click', (e) => { const t = e.target.closest('[role=tab]'); if (t) showTab(tabEls.indexOf(t)); });
+  document.getElementById('tabs').addEventListener('keydown', (e) => {
+    const i = tabEls.indexOf(document.activeElement);
+    const to = e.key === 'ArrowRight' ? (i + 1) % tabEls.length : e.key === 'ArrowLeft' ? (i - 1 + tabEls.length) % tabEls.length
+      : e.key === 'Home' ? 0 : e.key === 'End' ? tabEls.length - 1 : -1;
+    if (i < 0 || to < 0) return;
+    e.preventDefault(); showTab(to, true);
   });
+  try { const t = (vscode.getState() || {}).tab; if (typeof t === 'number' && t > 0) showTab(t); } catch {}
   window.addEventListener('resize', placeTabs);
   setTimeout(placeTabs, 100);
+
+  // Jump to: a section of the sample to the top of its box.
+  document.getElementById('jump').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-jump]');
+    const f = frames[scheme];
+    if (b && f && f.contentWindow) f.contentWindow.postMessage({ izzy: 'scrollTo', section: b.dataset.jump }, '*');
+  });
+
+  // Type folds at narrow widths (closed until opened).
+  let typeOpen = false;
+  function foldType() {
+    const h = controls.querySelector('h2.sec[data-sec="Type"]');
+    if (!h) return;
+    const narrow = pageEl.classList.contains('narrow');
+    for (let el = h.nextElementSibling; el; el = el.nextElementSibling) el.hidden = narrow && !typeOpen;
+    h.classList.toggle('fold', narrow);
+    if (narrow) { h.tabIndex = 0; h.setAttribute('role', 'button'); h.setAttribute('aria-expanded', String(typeOpen)); h.dataset.mark = typeOpen ? '▾' : '▸'; }
+    else { h.removeAttribute('tabindex'); h.removeAttribute('role'); h.removeAttribute('aria-expanded'); delete h.dataset.mark; }
+  }
+  controls.addEventListener('click', (e) => { const h = e.target.closest('h2.sec.fold'); if (h) { typeOpen = !typeOpen; foldType(); } });
+  controls.addEventListener('keydown', (e) => { const h = e.target.closest('h2.sec.fold'); if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); typeOpen = !typeOpen; foldType(); } });
+
   // Everything sent before this point was lost: ask for it now.
   vscode.postMessage({ type: 'ready' });
+  // Whether the controls and the icon font loaded: logged when not.
+  Promise.race([customElements.whenDefined('vscode-icon'), new Promise((r) => setTimeout(r, 5000))]).then(() => setTimeout(async () => vscode.postMessage({
+    type: 'loaded', elements: !!customElements.get('vscode-icon'),
+    icons: await document.fonts.load('16px codicon').then((f) => f.length > 0, () => false),
+    theme: !!getComputedStyle(document.documentElement).getPropertyValue('--vscode-foreground').trim() && /vscode-(light|dark|high-contrast)/.test(document.body.className),
+  }), 300));
 </script></body></html>`;
   }
 }

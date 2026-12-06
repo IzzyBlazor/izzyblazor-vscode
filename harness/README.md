@@ -8,7 +8,7 @@ Replaced by `npm test` (`src/test`), which runs the same Apply and Undo checks i
 
 ## Appearance page
 
-`appearance.js` serves the Appearance page (Theme, Colors, Icons) with a stubbed `vscode`, VS Code's dark theme colors and sample data, at http://127.0.0.1:5123/: `node harness/appearance.js "$(pwd)" tokens.json`, where `tokens.json` is `izzy describe tokens --json` for an app. Open it in a browser and pick the Colors tab. Codicons don't show there; everything else does.
+`appearance.js` serves the Appearance page (Theme, Colors, Icons) with a stubbed `vscode`, VS Code's dark theme colors and sample data, at http://127.0.0.1:5123/: `node harness/appearance.js "$(pwd)" tokens.json`, where `tokens.json` is `izzy describe tokens --json` for an app. Open it in a browser; `?tab=1` opens the Colors tab. With `IZZY_THEME_JSON=<izzy show component izzy-theme --json>` the Theme tab has its settings (Brand Violet, Radius Lg just set), and `?measured` (`&fail` for a check that falls short) gives it contrast results. With `IZZY_ICONS_JSON=<izzy list icons --json>`, `?tab=2` shows the Icons tab with them. Codicons don't show there; everything else does.
 
 ## Configure page
 

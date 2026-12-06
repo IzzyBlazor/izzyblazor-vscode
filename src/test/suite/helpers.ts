@@ -1,5 +1,6 @@
 // What the tests share: the app copy, scripted answers to messages, a record of what was shown, izzy's calls,
 // and putting the app back as it started.
+import type { ThemeEditor } from '../../theme';
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -85,7 +86,7 @@ export const shownText = () => shown.map((s) => `  [${s.kind}] ${s.message}${s.b
 
 // ---- The extension and izzy
 
-type Api = { izzy: Izzy; appProvider: vscode.TreeDataProvider<unknown>; preview: Preview; pages: PagesProvider };
+type Api = { izzy: Izzy; appProvider: vscode.TreeDataProvider<unknown>; preview: Preview; pages: PagesProvider; theme: ThemeEditor };
 let api: Api | undefined;
 /** izzy's arguments for every run since the test began. */
 export const izzyRuns: string[][] = [];

@@ -43,7 +43,7 @@ const vars = `--vscode-foreground:#cccccc;--vscode-descriptionForeground:#9d9d9d
   --vscode-textLink-foreground:#4daafc;--vscode-testing-iconPassed:#73c991;--vscode-testing-iconFailed:#f14c4c;--vscode-errorForeground:#f85149;--vscode-textCodeBlock-background:#2b2b2b;
   --vscode-panelTitle-activeForeground:#e7e7e7;--vscode-panelTitle-inactiveForeground:#9d9d9d;--vscode-panelTitle-activeBorder:#0078d4;--vscode-list-hoverBackground:#2a2d2e;`;
 const boot = `<style>html{${vars}} body{background:var(--vscode-editor-background);}</style>
-<script>window.acquireVsCodeApi=()=>({postMessage:(m)=>console.log('post',JSON.stringify(m)),getState:()=>({tab:1}),setState:()=>{}});</script>`;
+<script>window.acquireVsCodeApi=()=>({postMessage:(m)=>console.log('post',JSON.stringify(m)),getState:()=>({tab:Number(new URLSearchParams(location.search).get('tab')||0)}),setState:()=>{}});</script>`;
 html = html.replace('<head>', '<head>' + boot).replace('<body>', '<body class="vscode-dark">');
 const data = { type: 'colors', own, groups, library };
 let controls = '';
@@ -52,10 +52,27 @@ if (themeFile) {
   const desc = JSON.parse(tt.slice(tt.indexOf('{')));
   const ed2 = Object.create(ThemeEditor.prototype);
   ed2.schemas = desc.parameters.properties; ed2.appFonts = { families: [], googleHrefs: [] };
-  const values = { Brand: 'violet' };
-  controls = JSON.stringify({ type: 'controls', html: ed2.controlsHtml({ attrs: [{ name: 'Brand', value: 'violet', expression: false }] }, values, true), values, file: 'Components/App.razor', canReset: true, live: { attrs: {}, vars: {} }, links: [], fonts: {}, swatches: {} });
+  const values = { Brand: 'violet', Radius: 'ThemeRadius.Lg' };
+  controls = JSON.stringify({ type: 'controls', html: ed2.controlsHtml({ attrs: [{ name: 'Brand', value: 'violet', expression: false }, { name: 'Radius', value: 'ThemeRadius.Lg', expression: false }] }, values, true, { name: 'Radius', text: 'Radius set to Lg.' }), values, file: 'Components/App.razor', canReset: true, live: { attrs: {}, vars: {} }, links: [], fonts: {}, swatches: {} });
 }
-const after = `<script>setTimeout(()=>{${controls ? 'window.postMessage(' + controls + ",'*');window.postMessage({type:'src',view:'sample',canSample:true,src:'/frame?page=1'},'*');" : ''}window.postMessage(${JSON.stringify(data)},'*');setTimeout(()=>{libColors=${JSON.stringify(lib)};renderLibrary();},200);},500);</script>`;
+// Contrast results as the frames would measure them (?fail: muted text falls short in dark).
+const pairs = (dark, fail) => [
+  { id: 'onPrimary', fg: [255, 255, 255], bg: dark ? [139, 92, 246] : [124, 58, 237] },
+  { id: 'primaryText', fg: dark ? [196, 181, 253] : [109, 40, 217], bg: dark ? [24, 24, 27] : [255, 255, 255] },
+  { id: 'primaryPage', fg: dark ? [196, 181, 253] : [109, 40, 217], bg: dark ? [11, 11, 13] : [250, 250, 250] },
+  { id: 'body', fg: dark ? [244, 244, 245] : [24, 24, 27], bg: dark ? [24, 24, 27] : [255, 255, 255] },
+  { id: 'muted', fg: dark ? (fail ? [100, 100, 104] : [161, 161, 170]) : [82, 82, 91], bg: dark ? [24, 24, 27] : [255, 255, 255] },
+  { id: 'subtle', fg: dark ? [161, 161, 170] : [113, 113, 122], bg: dark ? [24, 24, 27] : [255, 255, 255] },
+  { id: 'focus', fg: dark ? [96, 165, 250] : [37, 99, 235], bg: dark ? [11, 11, 13] : [250, 250, 250] },
+];
+const contrast = themeFile ? `if(location.search.includes('measured')){results={light:${JSON.stringify(pairs(false))},dark:${JSON.stringify(pairs(true, false))}};if(location.search.includes('fail'))results.dark=${JSON.stringify(pairs(true, true))};renderContrast();}` : '';
+// Optional: IZZY_ICONS_JSON=<izzy list icons --json> fills the Icons tab (two icons marked as used, a cursor in Home.razor).
+let icons = '';
+if (process.env.IZZY_ICONS_JSON) {
+  const it = fs.readFileSync(process.env.IZZY_ICONS_JSON, 'utf8'); const l = JSON.parse(it.slice(it.indexOf('{')));
+  icons = `window.postMessage(${JSON.stringify({ type: 'icons', sets: l.sets, icons: l.icons, used: { 'Lucide.Pencil': 3, 'Lucide.House': 1 }, target: { file: 'Home.razor', line: 3 } })},'*');`;
+}
+const after = `<script>setTimeout(()=>{${controls ? 'window.postMessage(' + controls + ",'*');window.postMessage({type:'src',view:'sample',canSample:true,src:'/frame?page=1'},'*');" : ''}window.postMessage(${JSON.stringify(data)},'*');${icons}setTimeout(()=>{libColors=${JSON.stringify(lib)};renderLibrary();${contrast}},200);},500);</script>`;
 html = html.replace('</body>', after + '</body>');
 http.createServer((req, res) => {
   if (req.url.startsWith('/vendor/')) {

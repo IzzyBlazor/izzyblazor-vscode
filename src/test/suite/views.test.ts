@@ -9,10 +9,19 @@ import type { PageRow } from '../../pagesView';
 import { answer, extension, file } from './helpers';
 import { ancestors } from '../../markup';
 import { findProjects } from '../../project';
-import { findRoutes } from '../../audit';
+import { auditHeader, findRoutes, PageGroup } from '../../audit';
 
 suite('Breadcrumbs and the Preview', () => {
   suiteSetup(async function () { this.timeout(300_000); await extension(); });
+
+  test('the Accessibility view’s header says the last check while it’s closed', () => {
+    const page = (at: string, findings: number) => ({ path: '/', url: '/', at, failed: [], variants: [], findings: Array(findings).fill({}), manual: [] }) as unknown as PageGroup;
+    const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    assert.strictEqual(auditHeader([]), undefined, 'Nothing before the first check: the view says how to start one.');
+    assert.strictEqual(auditHeader([page('2026-11-26T10:00:00Z', 2), page('2026-11-27T10:00:00Z', 1)]), `3 problems · ${day('2026-11-27T10:00:00Z')}`);
+    assert.strictEqual(auditHeader([page('2026-11-27T10:00:00Z', 0)]), `No problems · ${day('2026-11-27T10:00:00Z')}`);
+    assert.strictEqual(auditHeader([page('2026-11-27T10:00:00Z', 1)], 'Nov 20, 9:14'), 'Nov 20, 9:14 · 1 problem', 'A past audit shows its label instead.');
+  });
 
   test('a type argument in @inject or code isn’t a parent', () => {
     const page = fs.readFileSync(file('Components/Account/Pages/Login.razor'), 'utf8');

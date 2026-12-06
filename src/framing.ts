@@ -93,6 +93,23 @@ export const PAGE_SCRIPT = `(() => {
   };
   // Every color in one pass: the probe elements are made first and added to the page once, then read. Reading
   // one at a time made the page restyle for each (about 750 ms on the theme sample, which held up its paint).
+  // The fallback the page's stylesheets give a variable: what follows the comma in the first var(<name>, …).
+  let sheetText = '';
+  const fallbacks = {};
+  const fallbackOf = (t) => {
+    if (t in fallbacks) return fallbacks[t];
+    if (!sheetText) {
+      for (const s of Array.from(document.styleSheets)) { try { sheetText += Array.from(s.cssRules, (r) => r.cssText).join(''); } catch (_) { /* another origin */ } }
+    }
+    const key = 'var(' + t + ',', at = sheetText.indexOf(key);
+    let f = null;
+    if (at >= 0) {
+      let depth = 1, i = at + key.length;
+      for (; i < sheetText.length && depth; i++) { const ch = sheetText[i]; if (ch === '(') depth++; else if (ch === ')') depth--; }
+      f = sheetText.slice(at + key.length, i - 1).trim() || null;
+    }
+    return (fallbacks[t] = f);
+  };
   const measure = (pairs, probes, colors) => {
     const box = document.createElement('div');
     box.setAttribute('aria-hidden', 'true');
@@ -116,7 +133,12 @@ export const PAGE_SCRIPT = `(() => {
     const read = (d) => { const c = getComputedStyle(d).color; return c === NONE ? null : c; };
     const out = { pairs: [], probes: [], colors: {} };
     // Colors by name, as the page draws them (the Appearance page's Colors tab).
-    for (const { t, d } of colorEls) { const c = read(d); out.colors[t] = c ? rgb(c) : null; }
+    // A color the library leaves unset (the halo, the selected row's fill…) is drawn from the fallback its
+    // stylesheets give it, var(--ib-color-halo, color-mix(…)); a see-through one over the page's background.
+    const page = getComputedStyle(document.body || el).backgroundColor;
+    const unset = colorEls.filter(({ t, d }) => !read(d) && fallbackOf(t));
+    for (const { t, d } of unset) d.style.color = fallbackOf(t);
+    for (const { t, d } of colorEls) { const c = read(d); out.colors[t] = c ? rgb(page, c) : null; }
     for (const { p, fg, bg } of pairEls) {
       const f = read(fg), b = read(bg);
       if (!f || !b) continue;
@@ -128,6 +150,13 @@ export const PAGE_SCRIPT = `(() => {
   };
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !e.data) return;
+    // The Appearance page's Jump to: one of the sample's sections to the top.
+    if (e.data.izzy === 'scrollTo') {
+      const s = document.querySelector('[data-izzy-section="' + CSS.escape(String(e.data.section)) + '"]');
+      // Some room above its heading, so it doesn't sit against the frame's top.
+      if (s) window.scrollTo({ top: Math.max(0, s.getBoundingClientRect().top + window.scrollY - 24), behavior: 'smooth' });
+      return;
+    }
     if (e.data.izzy === 'theme') {
       if (e.data.keep) {
         // A Theme page view: remember the theme in window.name, which outlives the reloads hot reload causes.
