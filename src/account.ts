@@ -47,11 +47,11 @@ export class Account implements vscode.Disposable {
       this.izzy.log.info(`Account: ${names[this.state.plan]}${this.state.email ? `, ${this.state.email}` : ''}`);
     }
     const labels: Record<Plan, string> = {
-      signedOut: 'Signed out', free: 'Free', preview: 'Pro preview', pro: 'Pro', ci: 'Build key', unknown: '',
+      signedOut: 'Signed out', free: 'Free', preview: 'PRO preview', pro: 'Pro', ci: 'Build key', unknown: '',
     };
     // The monogram (contributes.icons, an icon font) and the plan: "ib Free", "ib Pro".
     this.item.text = `$(izzy-logo) ${labels[this.state.plan] || 'IzzyBlazor'}`;
-    this.item.tooltip = this.state.plan === 'preview' ? `Pro preview. ${PREVIEW_TIP}` : this.state.email ? `Signed in as ${this.state.email}` : 'IzzyBlazor account';
+    this.item.tooltip = this.state.plan === 'preview' ? `PRO preview. ${PREVIEW_TIP}` : this.state.email ? `Signed in as ${this.state.email}` : 'IzzyBlazor account';
     this.item.show();
     await vscode.commands.executeCommand('setContext', 'izzy.signedIn', isSignedIn(this.state.plan));
     await vscode.commands.executeCommand('setContext', 'izzy.hasPro', hasPro(this.state.plan));
