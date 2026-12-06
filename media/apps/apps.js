@@ -62,7 +62,7 @@
   };
   const HINTS = {
     Interactivity: {
-      None: 'Every page stays static, and IzzyBlazor’s components are still interactive on them. Your own pages take input through links and form posts.',
+      None: 'Every page stays static, and IzzyBlazor’s components are still interactive on them. Your own pages take input through links and form posts. You can add a mode later in Program.cs.',
       Server: 'Pages are static, and IzzyBlazor’s components are interactive on them. A page that needs more runs on the server over a live connection.',
       WebAssembly: 'Pages are static, and IzzyBlazor’s components are interactive on them. A page that needs more runs in the browser.',
       Auto: 'Pages are static, and IzzyBlazor’s components are interactive on them. A page that needs more runs on the server first, then in the browser once its code has downloaded.',
@@ -234,7 +234,7 @@
     const any = HOW.some((n) => s[n]);
     if (!any) { return ''; }
     const kitFixed = !s.Auth && ACCOUNT.some((n) => s[n]);
-    let h = sec(2, 'How it works', kitFixed ? 'Sign-in is fixed: Individual accounts, in an SQLite database.' : 'Hard to change later: choose now.');
+    let h = sec(2, 'How it works', kitFixed ? 'Sign-in is fixed: Individual accounts, in an SQLite database.' : s.Auth || s.Database ? 'Sign-in and the database are hard to change later, so choose them now.' : 'You can change these later.');
     if (s.Interactivity) {
       const mode = val('Interactivity');
       h += field('Interactivity', (shows('AllInteractive') && val('AllInteractive') === true && HINTS.Everywhere[mode]) || HINTS.Interactivity[mode] || '');
