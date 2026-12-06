@@ -16,8 +16,11 @@ import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMove
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
-import { AppProvider, bindGetStarted, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
+import { AppProvider, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
 import { initAppsPage, showApps } from './appsPage';
+import { appFacts, kindPhrase, LAYOUTS } from './appKind';
+import { GetStartedPages, START_VIEWS } from './getStarted';
+import { initSetupPage, showSetup } from './setupPage';
 import { contrastChecks } from './contrast';
 import { findModelClasses, findProjects, hasNavigation, pickProject, ProjectInfo } from './project';
 import { buildApp, lastChangeLabel, registerReviewCommands, reviewChanges, ReviewPage, ReviewResult, undoLastChange } from './review';
@@ -55,6 +58,7 @@ export async function activate(context: vscode.ExtensionContext) {
   initConfigurePage(context.extensionUri);
   initAddPage(context.extensionUri);
   initAppsPage(context.extensionUri);
+  initSetupPage(context.extensionUri);
   setExtensionUri(context.extensionUri);
   context.subscriptions.push(trackRazorEditors(), onDidChangeInsertTarget(() => cursorMoved()));
   const log = vscode.window.createOutputChannel('IzzyBlazor', { log: true });
@@ -120,7 +124,7 @@ export async function activate(context: vscode.ExtensionContext) {
   contrastChecks.init(context.workspaceState);
   context.subscriptions.push(contrastChecks);
   const getStarted = new GetStartedProvider();
-  const getStartedView = vscode.window.createTreeView('izzy.getStartedView', { treeDataProvider: getStarted });
+  const startPages = new GetStartedPages(vscode.Uri.joinPath(context.extensionUri, 'media'), getStarted);
   const appProvider = new AppProvider((project, id) => readConfig(project, id));
   // Project's rows show their state as a badge on the right (a count, ↑), drawn as a file decoration.
   context.subscriptions.push(vscode.window.registerFileDecorationProvider(rowBadges));
@@ -131,7 +135,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // Settings opens on the area that needs a look, else the one viewed last.
   context.subscriptions.push(onDidShowArea(({ tab }) => void context.workspaceState.update('izzy.settings.area', tab)));
   context.subscriptions.push(
-    getStartedView, bindGetStarted(getStartedView, getStarted),
+    ...START_VIEWS.map((id) => vscode.window.registerWebviewViewProvider(id, startPages)), startPages.bind(),
     appView,
     vscode.window.createTreeView('izzy.help', { treeDataProvider: new HelpProvider() }),
     account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = !labelsPro(a.plan); catalog.redraw(); changed(); }),
@@ -450,7 +454,14 @@ function busy<T>(wait: Promise<T>): Promise<T> {
 async function updateProjectContext() {
   const projects = await findProjects();
   await vscode.commands.executeCommand('setContext', 'izzy.hasProject', projects.some((p) => p.izzyVersion));
-  status.hasProject = projects.some((p) => p.izzyVersion); changed();
+  status.hasProject = projects.some((p) => p.izzyVersion);
+  const without = projects.filter((p) => !p.izzyVersion);
+  status.folder = !vscode.workspace.workspaceFolders?.length ? { kind: 'none' }
+    : status.hasProject ? { kind: 'izzy' }
+    : without.length === 1 ? { kind: 'app', name: without[0].name, phrase: kindPhrase((await readAppFacts(without[0]).catch(() => undefined))?.kind ?? '.NET') }
+    : without.length > 1 ? { kind: 'apps', count: without.length }
+    : { kind: 'empty' };
+  changed();
   catalog.setHasProject(status.hasProject);
   // izzy runs from the app's folder, so the app's own izzy (its tool manifest) answers. With several apps,
   // one that pins izzy comes first.
@@ -716,6 +727,7 @@ async function newApp(item?: ListItem) {
     settingFlags: (desc, values) => settingFlags(desc, values),
     log: (l) => izzy.log.info(l),
     output: () => izzy.log.show(),
+    setupApp: () => (status.folder.kind === 'app' ? status.folder.name : undefined),
     defaultLocation: () => extContext.globalState.get<string>('izzy.newAppParent')
       ?? (vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : os.homedir()),
     remember: (location) => { void extContext.globalState.update('izzy.newAppParent', location); },
@@ -1062,34 +1074,64 @@ async function removeColor(arg?: unknown) {
   return out;
 }
 
+/** Set Up IzzyBlazor in This App: its own page for an app without IzzyBlazor (setupPage.ts). */
 async function init() {
-  const project = await pickProject({ requireIzzy: false });
-  if (!project) { return; }
-  if (project.izzyVersion) {
-    void vscode.window.showInformationMessage(`${project.name} already uses IzzyBlazor ${project.izzyVersion}.`);
+  const all = await findProjects();
+  const without = all.filter((p) => !p.izzyVersion);
+  if (!without.length) {
+    void vscode.window.showInformationMessage(all.length ? `${all[0].name} already uses IzzyBlazor.` : 'This folder has no .NET app. Open your app’s folder, or choose New App… to start one.');
     return;
   }
-  const values = await collectWithQuickPick(
-    { id: 'init', name: 'Set up IzzyBlazor', kind: 'page', category: '', tier: 'free', summary: '', proChoices: {}, components: [], modes: {}, accessibility: [], parameters: { type: 'object', properties: {} } },
-    {
-      title: `Set up IzzyBlazor in ${project.name}`,
-      plan: account.state.plan,
-      before: [
-        // TODO(cli): presets and brands as data (describe for init) instead of hard-coded choices.
-        choiceStep('Preset', 'The starting look', ['Standard', 'Compact', 'Soft', 'Editorial'].map((p) => ({ label: p, id: p.toLowerCase() }))),
-        textStep('Brand', 'Type a color name such as blue, or a hex value such as #2563eb. Leave it empty for the default.'),
-        choiceStep('Interactivity', 'Render mode for new pages', [
-          { label: 'None', id: 'None', detail: 'Pages render on the server, and scripts add browser behavior.' },
-          { label: 'Server', id: 'Server', detail: 'Pages that need it run with Interactive Server.' },
-        ]),
-      ],
+  let project = without[0];
+  if (without.length > 1) {
+    const pick = await vscode.window.showQuickPick(without.map((p) => ({ label: p.name, description: vscode.workspace.asRelativePath(p.csproj), p })), { title: 'Set Up IzzyBlazor in which app?' });
+    if (!pick) { return; }
+    project = pick.p;
+  }
+  const descs = new Map<string, ItemDescription>();
+  await showSetup(project, {
+    describe: async (p) => {
+      const d = await izzy.describe({ id: 'init', kind: 'page' }, p.root.fsPath);
+      descs.set('init', d);
+      return d.parameters.properties;
     },
-  );
-  if (!values) { return; }
-  const args = ['init', '--project', project.csproj.fsPath, '--no-build', '--preset', String(values.Preset), '--interactivity', String(values.Interactivity),
-    ...(values.Brand ? ['--brand', String(values.Brand)] : [])];
-  await dryRunAndReview(args, project, 'IzzyBlazor setup');
-  await updateProjectContext();
+    facts: (p) => readAppFacts(p),
+    args: (p, settings, values) => ['init', ...settingFlags({ parameters: { type: 'object', properties: settings } } as ItemDescription, values), '--no-build', '--project', p.csproj.fsPath],
+    dryRun: (p, args, token) => izzy.dryRun(args, p.root.fsPath, token),
+    change: async (p, args, page, refused) => {
+      const result = await dryRunAndReview(args, p, 'IzzyBlazor setup', {
+        page, build: false,
+        refused: async (e) => {
+          if (!(e instanceof CliError) || e.needsAccount || e.needsPro || e.code === -1) { return false; }
+          refused(e.message);
+          return true;
+        },
+      });
+      if (result === 'applied') { await updateProjectContext(); changed(); }
+      return result === 'applied';
+    },
+    undo: async () => {
+      const before = lastChangeLabel();
+      await undoLastChange(false);
+      await updateProjectContext();
+      return !!before && !lastChangeLabel();
+    },
+    build: (p) => buildApp(p.root),
+    commandLine: (args, cwd) => commandLine(args, cwd),
+    appearance: async () => { await vscode.commands.executeCommand('izzy.editTheme'); },
+    newPage: async () => { await vscode.commands.executeCommand('izzy.newPage'); },
+    output: () => izzy.log.show(),
+  });
+}
+
+/** What kind of app a project is, read from its files (appKind.ts; hand-off 59 asks izzy to say it). */
+async function readAppFacts(p: ProjectInfo) {
+  const read = async (rel: string) => { try { return Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(p.root, ...rel.split('/')))).toString('utf8'); } catch { return undefined; } };
+  const csproj = Buffer.from(await vscode.workspace.fs.readFile(p.csproj)).toString('utf8');
+  const program = (await read('Program.cs')) ?? (await read('Startup.cs')) ?? '';
+  const layouts: { path: string; text: string }[] = [];
+  for (const l of LAYOUTS) { const t = await read(l); if (t !== undefined) { layouts.push({ path: l, text: t }); } }
+  return appFacts({ csproj, program, layouts });
 }
 
 /**

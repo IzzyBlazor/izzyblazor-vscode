@@ -1,0 +1,6 @@
+/* Set Up IzzyBlazor in This App, on top of the Add and Apps pages' styles: the bits only this page has. */
+.setup .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; padding: 12px 14px;
+  border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 4px; background: var(--vscode-sideBar-background); }
+.setup .facts dt { color: var(--vscode-descriptionForeground); }
+.setup .facts dd { margin: 0; }
+.setup h3.next { font-size: 13px; font-weight: 600; margin: 8px 0 0; }

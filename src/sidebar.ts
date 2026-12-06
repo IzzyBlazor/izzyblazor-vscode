@@ -25,6 +25,11 @@ export const status = {
   undo: undefined as string | undefined,
   /** Uses of renamed or removed IzzyBlazor names izzy upgrade --json found (undefined until it has looked). */
   renames: undefined as number | undefined,
+  /**
+   * What the open folder has, for Get Started's step 2: no folder, nothing .NET, one app without IzzyBlazor (its name
+   * and kind, "a Razor Pages app"), several, or an IzzyBlazor app.
+   */
+  folder: { kind: 'none' } as { kind: 'none' | 'empty' | 'izzy' } | { kind: 'app'; name: string; phrase: string } | { kind: 'apps'; count: number },
 };
 
 /** The Preview started or stopped an app: the Project view's title bar shows Stop, and its description says so. */
@@ -56,65 +61,58 @@ export async function markDone(step: 'added' | 'agent') {
 
 // ---------------------------------------------------------------- Get started
 
-interface Step { id: string; label: string; detail: string; done: boolean; command: vscode.Command }
+/** A button in a step: its words, the command it runs, the main one. */
+export interface StepButton { label: string; command: string; primary?: boolean }
+/** A step of Get Started: done or not; the one to do now opens with a line and only the buttons that fit. */
+export interface Step { id: string; label: string; done: boolean; line: string; buttons: StepButton[];
+  /** A line under the buttons with one link in it: "Or [open a folder] that has one." */
+  foot?: { before: string; link: StepButton; after: string };
+  /** A note under the buttons ("You review every change first."). */
+  note?: string }
 
-export class GetStartedProvider implements vscode.TreeDataProvider<Step> {
-  readonly onDidChangeTreeData = sidebarChanged as vscode.Event<Step | undefined | void>;
-
+export class GetStartedProvider {
   steps(): Step[] {
     const done = (k: string) => !!memento?.get<boolean>(`izzy.done.${k}`);
     return [
-      { id: 'cli', label: 'Install izzy', detail: status.cli === 'outdated' ? 'Update to a newer izzy' : 'izzy is the command-line tool this extension runs.',
-        done: status.cli === 'ok', command: { command: 'izzy.installCli', title: 'Install izzy' } },
-      { id: 'app', label: 'Create an app or set one up', detail: 'Start from a starter, or add IzzyBlazor to your app',
-        done: status.hasProject, command: { command: 'izzy.newApp', title: 'New App' } },
-      { id: 'signin', label: 'Sign in (free)', detail: 'Signing in adds six shell starters, 12 blocks and the Izzy CRM kit.',
-        done: status.signedIn, command: { command: 'izzy.signIn', title: 'Sign In' } },
-      { id: 'added', label: 'Add a block or component', detail: 'Pick one from the catalog, or right-click in a .razor page',
-        done: done('added'), command: { command: 'izzy.search', title: 'Search Catalog' } },
-      { id: 'agent', label: 'Let your coding agent use izzy', detail: 'Write the IzzyBlazor skill and MCP settings for your coding agent.',
-        done: done('agent'), command: { command: 'izzy.agent', title: 'Write Agent Files' } },
+      { id: 'cli', label: 'Install izzy', done: status.cli === 'ok',
+        line: status.cli === 'outdated' ? 'This extension needs a newer izzy.' : 'izzy is the command-line tool this extension runs.',
+        buttons: [{ label: status.cli === 'outdated' ? 'Update izzy' : 'Install izzy', command: 'izzy.installCli', primary: true }] },
+      { id: 'app', label: 'Create an app or set one up', done: status.hasProject, ...appStep() },
+      { id: 'signin', label: 'Sign in (free)', done: status.signedIn,
+        line: 'A free account adds six shell starters, 12 blocks and the Izzy CRM kit.',
+        buttons: [{ label: 'Sign In', command: 'izzy.signIn', primary: true }] },
+      { id: 'added', label: 'Add a block or component', done: done('added'),
+        line: 'Pick one from the Catalog, or right-click in a .razor page.',
+        buttons: [{ label: 'Search Catalog…', command: 'izzy.search', primary: true }] },
+      { id: 'agent', label: 'Let your coding agent use izzy', done: done('agent'),
+        line: 'Write the IzzyBlazor skill and MCP settings for your coding agent.',
+        buttons: [{ label: 'Write Agent Files', command: 'izzy.agent', primary: true }] },
     ];
   }
 
-  /**
-   * Every step done, the person dismissed the list, or setup is done (izzy works and an app is open): the
-   * rest of the steps are things people find in the Project view anyway. IzzyBlazor: Get Started brings it back.
-   */
+  /** Every step done, or the person hid the list once there's an app (with none, it's the only place to start). */
   finished(): boolean {
     if (globalMemento?.get<boolean>('izzy.getStartedShown')) { return false; }
-    return !!globalMemento?.get<boolean>('izzy.getStartedDismissed') || this.steps().every((s) => s.done)
-      || (status.cli === 'ok' && status.hasProject);
-  }
-
-  getChildren(): Step[] {
-    return this.steps();
-  }
-
-  getTreeItem(step: Step): vscode.TreeItem {
-    const t = new vscode.TreeItem(step.label, vscode.TreeItemCollapsibleState.None);
-    t.id = `step.${step.id}`;
-    t.iconPath = step.done
-      ? new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed'))
-      : new vscode.ThemeIcon('circle-large-outline');
-    t.description = step.done ? 'Done' : undefined;
-    t.tooltip = step.detail;
-    t.command = step.done ? undefined : step.command;
-    t.accessibilityInformation = { label: `${step.label}, ${step.done ? 'done' : 'not done'}` };
-    return t;
+    return !!globalMemento?.get<boolean>('izzy.getStartedDismissed') || this.steps().every((x) => x.done);
   }
 }
 
-/** Shows the checklist's progress in its title ("2 of 5") and hides the section once it's finished. */
-export function bindGetStarted(view: vscode.TreeView<Step>, provider: GetStartedProvider) {
-  const update = () => {
-    const steps = provider.steps();
-    const n = steps.filter((s) => s.done).length;
-    view.description = `${n} of ${steps.length}`;
-    void vscode.commands.executeCommand('setContext', 'izzy.getStartedFinished', provider.finished());
-  };
-  update();
-  return sidebarChanged(update);
+/** Step 2 as the folder allows (the Apps board's Get Started frames): New App for no app, Set Up for one without IzzyBlazor. */
+function appStep(): Pick<Step, 'line' | 'buttons' | 'foot' | 'note'> {
+  const f = status.folder;
+  const newApp: StepButton = { label: 'New App…', command: 'izzy.newApp', primary: true };
+  const openFolder = { before: 'Or ', link: { label: 'open a folder', command: 'workbench.action.files.openFolder' }, after: ' that has an app.' };
+  if (f.kind === 'app' || f.kind === 'apps') {
+    return {
+      line: f.kind === 'app' ? `${f.name} is ${f.phrase} without IzzyBlazor.` : `This folder has ${f.count} .NET apps without IzzyBlazor.`,
+      buttons: [{ label: f.kind === 'app' ? 'Set Up IzzyBlazor in This App…' : 'Set Up IzzyBlazor in an App…', command: 'izzy.init', primary: true }],
+      note: 'izzy adds IzzyBlazor beside your pages. You review every change first.',
+      foot: { before: 'Or ', link: { label: 'start a new app', command: 'izzy.newApp' }, after: ' in another folder.' },
+    };
+  }
+  if (f.kind === 'empty') { return { line: 'This folder has no .NET app. Start a new app from a starter or an app kit.', buttons: [newApp], foot: openFolder }; }
+  if (f.kind === 'izzy') { return { line: 'Your app uses IzzyBlazor.', buttons: [] }; }
+  return { line: 'No folder is open. Start a new app from a starter or an app kit.', buttons: [newApp], foot: openFolder };
 }
 
 export async function dismissGetStarted() {

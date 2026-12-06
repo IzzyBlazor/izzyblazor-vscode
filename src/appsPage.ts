@@ -39,6 +39,8 @@ export interface AppsView {
   open: string | null;
   /** The path separator, for the folder the page says it creates. */
   sep: string;
+  /** The open folder's app that has no IzzyBlazor yet: the list's foot offers Set Up for it. */
+  setup?: string;
 }
 
 /** The steps of making an app. */
@@ -60,7 +62,8 @@ export type AppsMessage =
   | { type: 'docs'; url: string }
   | { type: 'signIn' }
   | { type: 'signUp' }
-  | { type: 'getPro'; id: string };
+  | { type: 'getPro'; id: string }
+  | { type: 'setup' };
 
 /** What the extension does for the page. extension.ts fills it in. */
 export interface AppsHost {
@@ -80,6 +83,8 @@ export interface AppsHost {
   output: () => void;
   defaultLocation: () => string;
   remember: (location: string) => void;
+  /** The open folder's app without IzzyBlazor, if there's one. */
+  setupApp: () => string | undefined;
 }
 
 let panel: vscode.WebviewPanel | undefined;
@@ -133,7 +138,7 @@ export async function showApps(host: AppsHost, id?: string) {
     const open = vscode.workspace.workspaceFolders?.[0];
     current = {
       host, id: id ?? lastItem, ready: false, queue: [], list: [], details: new Map(),
-      view: { items: [], account: host.account(), location: host.defaultLocation(), open: open ? open.name : null, sep: path.sep },
+      view: { items: [], account: host.account(), location: host.defaultLocation(), open: open ? open.name : null, sep: path.sep, setup: host.setupApp() },
     };
     panel.webview.html = html(panel.webview);
   }
@@ -257,6 +262,7 @@ async function onMessage(m: AppsMessage) {
     case 'docs': if (/^https:\/\//.test(m.url)) { await vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
     case 'signIn': await c.host.signIn(); c.details.clear(); await load(); return;
     case 'signUp': await c.host.signUp(); return;
+    case 'setup': await vscode.commands.executeCommand('izzy.init'); return;
     case 'getPro': { const item = c.list.find((i) => i.id === m.id); if (item) { await c.host.getPro(item); c.view.account = c.host.account(); post({ type: 'account', account: c.view.account }); } return; }
   }
 }

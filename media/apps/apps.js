@@ -410,7 +410,8 @@
     const items = (view?.items || []).filter((x) => x.id === item || ((!listTag || x.tags.includes(listTag)) && (!f || x.name.toLowerCase().includes(f))));
     const group = (kind, title) => { const xs = items.filter((x) => x.kind === kind); return xs.length ? `<div class="grp">${title}</div>${xs.map((x) => `<button class="item" role="option" data-item="${esc(x.id)}" aria-selected="${x.id === item}" title="${esc(x.summary)}">${icon(kind === 'kit' ? 'package' : 'window', 'ic')}<span class="name">${esc(x.name)}</span>${tierChip(x.tier)}</button>`).join('')}` : ''; };
     const hiddenN = (view?.items?.length || 0) - items.length;
-    return group('starter', 'Starters') + group('kit', 'App kits') + (hiddenN ? `<p class="lnone dim">${plural(hiddenN, 'app', 'apps')} hidden by the filter. <button class="link" id="clearFilter">Show All</button></p>` : '');
+    const setup = view?.setup ? `<p class="lfoot dim">${esc(view.setup)} is open here. <button class="link" id="setupHere">Set Up IzzyBlazor in This App…</button></p>` : '';
+    return group('starter', 'Starters') + group('kit', 'App kits') + (hiddenN ? `<p class="lnone dim">${plural(hiddenN, 'app', 'apps')} hidden by the filter. <button class="link" id="clearFilter">Show All</button></p>` : '') + setup;
   }
   const allTags = () => [...new Set((view?.items || []).flatMap((x) => x.tags))].sort((a, b) => a.localeCompare(b));
   const tagSelect = (id) => (allTags().length ? `<vscode-single-select id="${id}" class="tagsel" aria-label="Filter by tag"><vscode-option value="" ${listTag ? '' : 'selected'}>All tags</vscode-option>${allTags().map((t) => `<vscode-option value="${esc(t)}" ${t === listTag ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>` : '');
@@ -533,6 +534,7 @@
       });
     }
     $('clearFilter')?.addEventListener('click', () => { listFilter = ''; listTag = ''; keep(); render(); });
+    $('setupHere')?.addEventListener('click', () => host.postMessage({ type: 'setup' }));
   }
 
   function after() {

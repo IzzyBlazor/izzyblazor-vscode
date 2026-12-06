@@ -32,8 +32,8 @@ Changes to your files are shown for review before they're written, and every cha
 
 Open the IzzyBlazor icon in the Activity Bar.
 
-- **Get Started** walks you through five steps: install izzy, create an app or set one up, sign in (free), add a block or component, and let your coding agent use izzy. **IzzyBlazor: Get Started** in the Command Palette opens the full walkthrough.
-- **Project** and **Catalog** start open. **Site Map**, **Accessibility** and **Help & Feedback** start closed. **Properties** opens in the secondary side bar.
+- **Get Started** walks you through five steps: install izzy, create an app or set one up, sign in (free), add a block or component, and let your coding agent use izzy. The step to do now shows only the buttons that fit the folder: **New App…** with no app, **Set Up IzzyBlazor in This App…** for an app that doesn't use IzzyBlazor yet. **IzzyBlazor: Get Started** in the Command Palette opens the full walkthrough.
+- Until the folder has an IzzyBlazor app, Get Started is the only view besides Help & Feedback. Once it has one, Get Started folds and **Project** and **Catalog** start open. **Site Map**, **Accessibility** and **Help & Feedback** start closed. **Properties** opens in the secondary side bar.
 
 ---
 
@@ -96,7 +96,7 @@ The **Catalog** view has **Pages**, **Blocks**, **Components** and **Apps**.
 
 **New App…** opens Catalog › Apps: the starters and app kits with their pictures. Give the app a name and a folder, choose how it works and how it looks, and the page says what izzy will create, with the command to copy. **Create App** writes the files, restores the packages and builds the app in the page, then offers to open it here, in a new window, or beside the folder you have open.
 
-**Set Up IzzyBlazor in This App…** adds IzzyBlazor to an existing Blazor app.
+**Set Up IzzyBlazor in This App…** adds IzzyBlazor to the app you have: a Blazor Web App, or a Razor Pages or MVC app, which gets a Blazor root beside its pages. Its page says what kind of app it is, offers izzy's settings (the interactive mode, the theme preset and brand color, and keeping Bootstrap when the app links it), and shows every change for review before anything is written, with Undo after.
 
 ---
 

@@ -18,6 +18,9 @@
 .apps .anotes { margin: 0; }
 .apps .anotes .help { max-width: 90ch; margin: 0 0 4px; }
 
+/* The list's foot: Set Up for the open folder's app without IzzyBlazor */
+.appscols .lfoot { font-size: 12px; margin: 14px 8px 0; padding-top: 10px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); line-height: 1.5; }
+
 /* The numbered sections */
 .apps .aform { display: flex; flex-direction: column; gap: 14px; margin: 0; }
 .apps .asec { display: flex; flex-direction: column; gap: 2px; }
