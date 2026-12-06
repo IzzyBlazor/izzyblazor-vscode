@@ -1,5 +1,5 @@
 // Three sidebar sections beside the catalog: Get started (a checklist until it's done), Your app (the
-// open IzzyBlazor app and what to do with it) and Help and Feedback.
+// open IzzyBlazor app and what to do with it) and Help & Feedback.
 import { release } from 'node:os';
 import * as vscode from 'vscode';
 import { contrastChecks, failingChecks, failText } from './contrast';
@@ -414,7 +414,7 @@ export async function latestAudit(project: ProjectInfo): Promise<{ at: Date; pro
   return undefined;
 }
 
-// ---------------------------------------------------------------- Help and Feedback
+// ---------------------------------------------------------------- Help & Feedback
 
 /** Addresses for the Help section. To confirm: the docs' extension page and the changelog's address. */
 export const LINKS = {

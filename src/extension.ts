@@ -114,7 +114,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const cmd = (id: string, fn: (...args: any[]) => unknown) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
-  // Sidebar sections: Get started (until done), Your app, Help and Feedback.
+  // Sidebar sections: Get started (until done), Your app, Help & Feedback.
   initSidebarState(context);
   // The theme's contrast as the Appearance page last measured it: Project's Appearance badge and an Accessibility row.
   contrastChecks.init(context.workspaceState);

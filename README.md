@@ -33,7 +33,7 @@ Changes to your files are shown for review before they're written, and every cha
 Open the IzzyBlazor icon in the Activity Bar.
 
 - **Get Started** walks you through five steps: install izzy, create an app or set one up, sign in (free), add a block or component, and let your coding agent use izzy. **IzzyBlazor: Get Started** in the Command Palette opens the full walkthrough.
-- **Project** and **Catalog** start open. **Site Map**, **Accessibility** and **Help and Feedback** start closed. **Properties** opens in the secondary side bar.
+- **Project** and **Catalog** start open. **Site Map**, **Accessibility** and **Help & Feedback** start closed. **Properties** opens in the secondary side bar.
 
 ---
 
@@ -221,7 +221,7 @@ Reserving the founding price gives you Pro free while Pro is in preview. See [iz
 
 ## Help and feedback
 
-If something doesn't work, run **Check Setup** (Project › Tools, or the **…** menu of Help and Feedback). It checks .NET, izzy, your app's versions, your account, the audit's browser, folder trust and whether F5 can run your app, and offers a fix for anything that's off. **Report a Bug** includes the result.
+If something doesn't work, run **Check Setup** (Project › Tools, or the **…** menu of Help & Feedback). It checks .NET, izzy, your app's versions, your account, the audit's browser, folder trust and whether F5 can run your app, and offers a fix for anything that's off. **Report a Bug** includes the result.
 
 - [Documentation](https://izzyblazor.com/docs)
 - [Release notes](https://github.com/IzzyBlazor/izzyblazor/releases)
