@@ -159,17 +159,18 @@
     const s = S()[n], v = String(val(n)), pros = itemOf()?.proChoices?.[n] || [];
     return `<div class="seg" role="radiogroup" aria-label="${esc(labelOf(n))}">${s.enum.map((x) => `<button role="radio" data-seg="${esc(n)}" data-v="${esc(x)}" aria-pressed="${v === x}">${esc(choiceTitle(n, x))}${pros.includes(x) && labelPro() ? ` ${pro()}` : ''}</button>`).join('')}</div>`;
   }
+  const checkNote = (n, note) => `<div class="cbn">${check(n)}<p class="note">${esc(note)}</p></div>`;
   const check = (n, label = labelOf(n)) => `<vscode-checkbox data-f="${esc(n)}" label="${esc(label)}" title="${esc(S()[n]?.description || '')}" ${val(n) === true ? 'checked' : ''}></vscode-checkbox>`;
   /** A setting as the board draws it: a switch for a few choices, a checkbox, a dropdown, a text field. */
   function field(n, help = '') {
     const s = S()[n];
     if (!s) { return ''; }
     let f;
-    if (s.type === 'boolean') { return `<div class="f" data-field="${esc(n)}">${check(n)}${under(n, help)}</div>`; }
+    if (s.type === 'boolean') { return `<div class="f${mod(n) ? ' mod' : ''}" data-field="${esc(n)}">${check(n)}${under(n, help)}</div>`; }
     if (s.enum && s.enum.length > 1 && s.enum.length <= 5) { f = seg(n); }
     else if (s.enum) { f = `<vscode-single-select data-f="${esc(n)}" aria-label="${esc(labelOf(n))}">${s.enum.map((x) => `<vscode-option value="${esc(x)}" ${String(val(n)) === x ? 'selected' : ''}>${esc(choiceTitle(n, x))}</vscode-option>`).join('')}</vscode-single-select>`; }
     else { f = `<vscode-textfield data-f="${esc(n)}" value="${esc(val(n))}" aria-label="${esc(labelOf(n))}"></vscode-textfield>`; }
-    return `<div class="f" data-field="${esc(n)}">${lab(labelOf(n), s.description)}${f}${under(n, help)}${proNote(n)}</div>`;
+    return `<div class="f${mod(n) ? ' mod' : ''}" data-field="${esc(n)}">${lab(labelOf(n), s.description)}${f}${under(n, help)}${proNote(n)}</div>`;
   }
   /** Under a Pro choice picked without Pro: what it is, Get Pro… and the free one instead. */
   function proNote(n) {
@@ -203,13 +204,13 @@
     const dots = names.map((x) => `<button class="bdot" data-brand="${esc(x)}" aria-pressed="${v === x}" title="${esc(x.charAt(0).toUpperCase() + x.slice(1))}" aria-label="${esc(x)}" style="background:${BRAND_HEX[x] || 'var(--vscode-foreground)'}"></button>`).join('');
     const help = brandHelp();
     return `<div class="f" data-field="Brand">${lab('Brand color', S().Brand.description)}<div class="brandrow"><div class="bdots" role="group" aria-label="Brand color">${dots}</div>
-      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
+      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : BRAND_HEX[v || 'blue'] || '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
   }
 
   function whereHtml() {
     const help = whereHelp();
     return `${sec(1, 'Where it goes', 'Checked here, before izzy runs.')}
-      <div class="f" data-field="Name">${lab('Name', 'The project and its namespace take this name.')}<vscode-textfield data-f="Name" value="${esc(E().Name ?? '')}" placeholder="SuperCrm" aria-label="Name"></vscode-textfield>${under('Name', 'The project and its namespace take this name.')}</div>
+      <div class="f${mod('Name') ? ' mod' : ''}" data-field="Name">${lab('Name', 'The project and its namespace take this name.')}<vscode-textfield data-f="Name" value="${esc(E().Name ?? '')}" placeholder="SuperCrm" aria-label="Name"></vscode-textfield>${under('Name', 'The project and its namespace take this name.')}</div>
       <div class="f" data-field="Location">${lab('Location')}<div class="withbtn"><vscode-textfield data-f="Location" class="mono" value="${esc(locationOf())}" aria-label="Location"></vscode-textfield><vscode-button secondary id="browse">Browse…</vscode-button></div>${under('Location', help)}</div>`;
   }
   function howHtml() {
@@ -220,29 +221,30 @@
     let h = sec(2, 'How it works', kitFixed ? 'Sign-in is fixed: Individual accounts, in an SQLite database.' : 'Hard to change later: choose now.');
     if (s.Interactivity) {
       h += field('Interactivity', HINTS.Interactivity[val('Interactivity')] || '');
-      if (shows('AllInteractive') && s.AllInteractive) { h += field('AllInteractive', val('AllInteractive') ? 'Every page is interactive.' : 'Off: pages are static unless they ask for a render mode.'); }
+      if (shows('AllInteractive') && s.AllInteractive) { h += `<div class="aopt">${checkNote('AllInteractive', val('AllInteractive') ? 'Every page is interactive.' : 'Off: pages are static unless they ask for a render mode.')}</div>`; }
     }
     const acct = ACCOUNT.filter((n) => s[n] && shows(n));
     if (s.Auth) {
-      h += `<div class="f" data-field="Auth">${lab('Sign-in', s.Auth.description)}${seg('Auth')}${under('Auth', HINTS.Auth[val('Auth')] || '')}${acct.length ? `<div class="cchips">${acct.map((n) => check(n)).join('')}</div>` : ''}</div>`;
+      h += `<div class="f${mod('Auth') ? ' mod' : ''}" data-field="Auth">${lab('Sign-in', s.Auth.description)}${seg('Auth')}${under('Auth', HINTS.Auth[val('Auth')] || '')}</div>`;
+      if (acct.length) { h += `<div class="aopt agrid">${acct.map((n) => check(n)).join('')}</div>`; }
     } else if (acct.length) {
-      h += `<div class="f" data-field="Auth">${lab('Sign-in')}<div class="cchips">${acct.map((n) => check(n)).join('')}</div></div>`;
+      h += `<div class="f" data-field="Auth">${lab('Sign-in')}</div><div class="aopt agrid">${acct.map((n) => check(n)).join('')}</div>`;
     }
     if (s.Database) { h += field('Database', dbHint()); }
     if (s.UseLocalDB && shows('UseLocalDB')) { h += field('UseLocalDB'); }
-    if (s.SampleRecords) { h += `<div class="f" data-field="SampleRecords">${lab('Sample data')}${check('SampleRecords')}<p class="fl help">${esc(s.SampleRecords.description || '')}</p></div>`; }
-    return h;
+    if (s.SampleRecords) { h += `<div class="f" data-field="SampleRecords">${lab('Sample data')}</div><div class="aopt">${checkNote('SampleRecords', s.SampleRecords.description || '')}</div>`; }
+    return section('How it works', h);
   }
   function lookHtml() {
     const s = S();
     if (!LOOK.some((n) => s[n])) { return ''; }
-    let h = sec(3, 'Look', 'The same controls as Appearance, where you can change all of them later.');
+    let h = sec(3, 'Look', isKit() ? 'The same controls as Appearance.' : 'The same controls as Appearance, where you can change all of them later.');
     if (s.Preset) { h += field('Preset', sentence(parens('Preset')[val('Preset')])); }
     h += brandField();
     if (s.Nav) { h += field('Nav', HINTS.Nav[val('Nav')] || ''); }
     if (s.Shell) { h += field('Shell', sentence(parens('Shell')[val('Shell')])); }
     if (s.ContentWidth) { h += field('ContentWidth', 'The width is in rem. Auto is the full width beside a sidebar and 72 rem under a top bar.'); }
-    return h;
+    return section('Look', h);
   }
   const rest = () => shownNames().filter((n) => !HOW.includes(n) && !LOOK.includes(n));
   /** Details' line: what each is set to, in a few words. */
@@ -264,10 +266,14 @@
     const ns = rest();
     if (!ns.length) { return ''; }
     const n = LOOK.some((x) => S()[x]) ? 4 : 3;
-    return `<details class="dsec" id="more" ${detailsOpen ? 'open' : ''}><summary><span class="num">${n}</span><span class="dhead"><span class="st">Details</span><span class="dim" id="moreSum">${esc(detailsSum())}</span></span></summary>
-      <div class="dbody"><p class="help dmore">Each has a good default.</p>${ns.map((x) => field(x)).join('')}</div></details>`;
+    return section('Details', `${sec(n, 'Details', 'Each has a good default.')}<details class="more amore" id="more" ${detailsOpen ? 'open' : ''}><summary><span class="mt">More settings</span><span class="dim" id="moreSum">${esc(detailsSum())}</span></summary>
+      <div class="dbody">${ns.map((x) => field(x)).join('')}</div></details>`);
   }
-  const sec = (n, title, sub) => `<div class="sec"><span class="num">${n}</span><div><h3 class="st">${esc(title)}</h3><p class="dim">${esc(sub)}</p></div></div>`;
+  /** A numbered section's heading, as the board draws it: the number in a ring, the title and a line under it. */
+  const sec = (n, title, sub) => `<div class="ahead"><span class="anum">${n}</span><div><h3 class="at">${esc(title)}</h3><p class="note">${esc(sub)}</p></div></div>`;
+  const section = (label, inner) => (inner ? `<section class="asec" aria-label="${esc(label)}">${inner}</section>` : '');
+  /** Changed from izzy's default: the field gets the modified bar. */
+  const mod = (n) => (n === 'Name' ? !!nameOf() : n in settingsOut());
 
   // ------------------------------------------------------------ the item's page
 
@@ -297,7 +303,7 @@
     const d = details[item];
     let h = notice?.id === item ? noticeHtml() : '';
     h += gateCard();
-    h += `<div class="thd"><h2 class="title">${esc(it.name)}</h2><span class="chip">${it.kind === 'kit' ? 'App kit' : 'Starter'}</span>${tierChip(it.tier)}${d?.detail?.docs ? `<button class="link" data-docs="${esc(d.detail.docs)}">Docs ↗</button>` : ''}</div>
+    h += `<div class="thd"><h2 class="title">${esc(it.name)}</h2><span class="note">${it.kind === 'kit' ? 'App kit' : 'Starter'}</span>${tierChip(it.tier)}${d?.detail?.docs ? `<button class="link" data-docs="${esc(d.detail.docs)}">Docs ↗</button>` : ''}</div>
       <p class="sub dim">${esc(it.summary)}</p>`;
     if (!d) { return h + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy about ${esc(it.name)}…</span></div>`; }
     if (d.error) { return h + card(`<b>izzy couldn’t describe ${esc(it.name)}.</b> ${esc(d.error)}`, btn('output', 'Show Log', true), 'error', 'err'); }
@@ -305,8 +311,8 @@
     const notes = [...(d.detail?.requires || []).map((t) => ['Needs', t]), ...(d.detail?.considerations || []).map((t) => ['Good to know', t])];
     if (notes.length) { h += `<div class="anotes">${notes.map(([k, t]) => `<p class="help"><b>${esc(k)}:</b> ${md(t)}</p>`).join('')}</div>`; }
     // Signed out on an account item: Where it goes only (P2); the rest fills in after signing in.
-    if (gate() === 'account' || d.gated) { return h + `<div class="form" data-form>${whereHtml()}<p class="help after">The settings fill in after you sign in.</p></div>`; }
-    return h + `<div class="form" data-form>${whereHtml()}${howHtml()}${lookHtml()}${detailsHtml()}</div>`;
+    if (gate() === 'account' || d.gated) { return h + `<div class="form aform" data-form>${section('Where it goes', whereHtml())}<p class="note after">The settings fill in after you sign in.</p></div>`; }
+    return h + `<div class="form aform" data-form>${section('Where it goes', whereHtml())}${howHtml()}${lookHtml()}${detailsHtml()}</div>`;
   }
 
   // ------------------------------------------------------------ creating, and the result
@@ -406,8 +412,8 @@
     app.removeAttribute('aria-busy');
     const where = `${item}:${making?.id === item ? making.kind : ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
-    app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
-      <div class="pane"><main id="main" class="wide apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main>${showBar() ? barHtml() : ''}</div></div>`;
+    app.innerHTML = `<div class="addcols appscols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
+      <div class="pane"><main id="main" class="apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main>${showBar() ? barHtml() : ''}</div></div>`;
     drawnAt = where;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     if (pane) { pane.scrollTop = top; }

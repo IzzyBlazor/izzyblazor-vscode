@@ -1,19 +1,49 @@
 /* Catalog › Apps, on top of the Add page's styles (configure.css, add.css): the bits only this page has. */
 
+/* The P1 board's measures: a 250px list, a 688px column, sections apart by a line, switches filling the field. */
+.appscols { grid-template-columns: 250px minmax(0, 1fr); }
+.appscols .list { padding: 10px 8px; }
+.appscols .list .grp { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; padding: 8px 8px 2px; }
+.appscols .item { padding: 3px 8px; }
+.pane main.apps { max-width: 688px; box-sizing: border-box; padding: 18px 24px 24px; }
+.narrow .pane main.apps { padding: 14px 16px 24px; }
+.apps .tpl { gap: 14px; }
+.apps .tpl .thd h2.title { font-size: 18px; font-weight: 600; }
+.apps .tpl > .sub { margin: -6px 0 0; }
+.apps .note { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 0; }
 .apps .tshot.ashot { cursor: default; }
-.apps .thd .chip { font-size: .85em; padding: 0 6px; border-radius: 2px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.apps .tshot.ashot img { width: 640px; max-width: 100%; height: auto; }
 .apps .anotes { margin: 0; }
 .apps .anotes .help { max-width: 90ch; margin: 0 0 4px; }
-.apps .form .f { max-width: 560px; }
-.apps .help.after { margin: 12px 0 0 12px; }
-.apps .dbody .dmore { margin: 0 0 4px 12px; }
 
-/* Sign-in's options as a row of checkboxes under the switch */
-.apps .cchips { margin-top: 4px; }
+/* The numbered sections */
+.apps .aform { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.apps .asec { display: flex; flex-direction: column; gap: 2px; }
+.apps .asec + .asec { border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); padding-top: 16px; }
+.apps .ahead { display: flex; gap: 10px; align-items: baseline; margin-bottom: 4px; }
+.apps .anum { width: 22px; height: 22px; flex: none; box-sizing: border-box; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+  background: var(--vscode-panel-border, var(--vscode-widget-border)); border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, var(--vscode-contrastBorder, transparent))); color: var(--vscode-foreground); }
+.apps h3.at { font-size: 15px; font-weight: 600; margin: 0; padding: 0; border: 0; }
+
+/* Fields: the full column, bold labels, small notes */
+.apps .f { max-width: none; padding: 6px 0 6px 10px; gap: 3px; }
+.apps .f .lab .ln { font-weight: 600; }
+.apps .f .fl.help, .apps .f .fl.bad { font-size: 12px; }
+.apps .f .seg { display: flex; width: 100%; margin: 0; flex-wrap: nowrap; }
+.apps .f .seg button { flex: 1; padding: 2px 12px; line-height: 20px; white-space: nowrap; }
+.apps .aopt { padding: 2px 0 4px 12px; }
+.apps .agrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.narrow .apps .agrid { grid-template-columns: minmax(0, 1fr); }
+.apps .cbn { padding: 0; }
+.apps .cbn .note { margin-left: 26px; }
+.apps .note.after { margin: 8px 0 0 12px; }
+.apps details.amore { margin: 0 0 0 10px; }
+.apps details.amore summary { gap: 8px; }
+.apps details.amore .dbody { padding-top: 4px; }
 
 /* Brand: the named colors as dots, then a hex box for any other */
-.brandrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.bdots { display: flex; gap: 8px; }
+.brandrow { display: flex; gap: 12px; align-items: center; }
+.bdots { display: flex; gap: 8px; flex: 1; flex-wrap: wrap; }
 .bdot { width: 22px; height: 22px; border-radius: 50%; padding: 0; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); cursor: pointer; }
 .bdot[aria-pressed="true"] { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .bdot:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
