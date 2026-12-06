@@ -56,12 +56,13 @@
   /** Labels the board uses where izzy's differ ("Login" is Sign-in everywhere in the extension). */
   const LABELS = { Auth: 'Sign-in', ConfirmEmail: 'Confirm email before sign-in', AllInteractive: 'Every page interactive', SampleRecords: 'Sample records' };
   const CHOICE = {
+    Interactivity: { None: 'Static' },
     Auth: { Entra: 'Entra ID', Oidc: 'OpenID Connect' },
     Database: { Sqlite: 'SQLite', SqlServer: 'SQL Server', Postgres: 'PostgreSQL' },
   };
   const HINTS = {
     Interactivity: {
-      None: 'None: every page is static. IzzyBlazor’s components still work, and your own pages handle input through links and form posts rather than C# handlers such as @onclick.',
+      None: 'Static: every page is rendered on the server as HTML. IzzyBlazor’s components still work, and your own pages take input through links and form posts rather than C# handlers such as @onclick.',
       Server: 'Server: the interactive parts run on the server over a live connection.',
       WebAssembly: 'WebAssembly: the interactive parts run in the browser.',
       Auto: 'Auto: the interactive parts run on the server first, then move to the browser once their code has downloaded.',
