@@ -134,8 +134,8 @@ dl.facts dd vscode-icon { vertical-align: middle; }
 .item .name { display: block; font-weight: 600; }
 .item .rule { display: block; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item[aria-selected="true"] .rule { color: inherit; opacity: .85; }
-.item.new { color: var(--vscode-textLink-foreground); display: flex; gap: 6px; align-items: center; }
-.item.new vscode-icon { color: inherit; }
+/* New Policy… under the list, a button as on the roles board. */
+.list .newp { padding: 8px; }
 .who { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 /* Pro and Account labels (side bar doc, Dec 6): a word, not an icon, in capitals. Pro is tinted in the link colour,
    so it follows every theme without competing with the main button; Account is outlined. On a selected row, the row's colour. */

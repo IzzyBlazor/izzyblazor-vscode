@@ -716,7 +716,7 @@
     const count = (p) => p.pages.length + p.parts.length;
     const who = (p) => (p.roles.length && !p.claims.length && !p.authenticated ? p.roles.join(', ') : p.rule);
     const list = all.map((p) => `<button class="item" data-policy="${esc(p.name)}" aria-selected="${newPolicy === null && p.name === policy}"><span class="name">${esc(p.name)}</span><span class="rule">${esc(who(p))} · ${plural(count(p), 'use', 'uses')}</span></button>`).join('')
-      + `<button class="item new" id="newPolicy" aria-selected="${newPolicy !== null}">${icon('add')}New Policy</button>`;
+      + `<div class="newp">${btn('newPolicy', 'New Policy…', true, 'icon="add"')}</div>`;
     const where = pv?.file ? ` They’re in <button class="link" data-open="${esc(pv.file)}" data-line="1">${esc(pv.file)}</button>, and izzy lists where each one is used below.` : '';
     const places = all.reduce((n, p) => n + count(p), 0);
     const intro = all.length
