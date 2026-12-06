@@ -61,10 +61,10 @@
   };
   const HINTS = {
     Interactivity: {
-      None: 'None: every page is static, with no interactive components.',
-      Server: 'Server: pages run on the server over a live connection.',
-      WebAssembly: 'WebAssembly: interactive parts run in the browser.',
-      Auto: 'Auto: pages run on the server first, then in the browser once their code has downloaded.',
+      None: 'None: every page is static. IzzyBlazor’s components still work, but your own components can’t handle events such as @onclick.',
+      Server: 'Server: the interactive parts run on the server over a live connection.',
+      WebAssembly: 'WebAssembly: the interactive parts run in the browser.',
+      Auto: 'Auto: the interactive parts run on the server first, then move to the browser once their code has downloaded.',
     },
     Auth: {
       None: 'No sign-in. You can add it later in Settings › Sign-in.',
