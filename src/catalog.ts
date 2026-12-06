@@ -22,6 +22,8 @@ function sameName(a: string, b: string): boolean {
 
 /** Whether this machine has Pro (or its preview): set from the account, so Pro items stop saying "Pro". */
 let havePro = false;
+/** The Pro label where VS Code draws the row (tree rows, Quick Picks): the side bar doc's word in capitals, since a row can't take the page's tinted label. */
+export const PRO = 'PRO';
 export function setHavePro(on: boolean) { havePro = on; }
 
 /**
@@ -29,7 +31,7 @@ export function setHavePro(on: boolean) { havePro = on; }
  * need, so with Pro it's noise), "No account" on open starters, none on free-account items.
  */
 export function tierLabel(item: Pick<ListItem, 'tier' | 'kind'>): string | undefined {
-  if (item.tier === 'pro') { return havePro ? undefined : 'Pro'; }
+  if (item.tier === 'pro') { return havePro ? undefined : PRO; }
   if (item.tier === 'free' && item.kind === 'starter') { return 'No account'; }
   return undefined;
 }

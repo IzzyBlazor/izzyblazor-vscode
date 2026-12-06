@@ -71,7 +71,7 @@ suite('Configure', () => {
     // Add: each row opens its item's page directly.
     const add = await rowsOf('Add');
     assert.deepStrictEqual(add.map((t) => [label(t), t.command?.command]), [['New Blank Page…', 'izzy.newPage'], ['New Component…', 'izzy.newComponent'], ['CRUD Data Grid…', 'izzy.addCrudGrid'], ['CRUD Pages…', 'izzy.addCrudPages']]);
-    assert.strictEqual(add[3].description, status.pro ? undefined : 'Pro');
+    assert.strictEqual(add[3].description, status.pro ? undefined : 'PRO');
     // The Catalog view: izzy's designs by kind.
     const catalog = new CatalogViewProvider();
     const cat = catalog.getChildren().map((r) => catalog.getTreeItem(r));
@@ -79,7 +79,7 @@ suite('Configure', () => {
       [['Pages', 'izzy.catalog', 'pages'], ['Blocks', 'izzy.catalog', 'blocks'], ['Components', 'izzy.catalog', 'components'], ['Apps', 'izzy.catalog', 'apps']]);
     // One rule for every label: "Pro" shows unless the plan is Pro. The preview opens Pro features and keeps the labels.
     assert.deepStrictEqual(['free', 'preview', 'pro', 'ci'].map((p) => [hasPro(p as never), labelsPro(p as never)]), [[false, true], [true, true], [true, false], [true, false]]);
-    assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'Pro');
+    assert.strictEqual(tierLabel({ tier: 'pro', kind: 'block' }), status.pro ? undefined : 'PRO');
   });
 
   test('the Settings list says what the app has, in the order each builds on the one before', async () => {

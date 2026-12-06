@@ -9,7 +9,7 @@ import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { commandLine, friendlyType, itemCommand, ItemDescription, SettingSchema, settingLabel } from './cli';
 // The command line lives in the settings form, where it carries the person's choices (and in the
 // catalog's right-click menu). On this page a bare command would build from defaults with no form.
-import { tierLabel } from './catalog';
+import { PRO, tierLabel } from './catalog';
 import { insertTarget, onDidChangeInsertTarget } from './components';
 import { hasPro, isSignedIn, Plan } from './account';
 
@@ -323,7 +323,7 @@ ${elementsHead(webview, nonce, { img: 'https:' })}
   .cmdnote { display: block; color: var(--vscode-descriptionForeground); font-size: 0.92em; margin-top: 2px; }
 </style></head><body>
 <header>
-  <h1>${esc(desc.name)} ${label ? `<span class="${label === 'Pro' ? 'pro' : 'pro acct'}" ${labelTip ? `title="${esc(labelTip)}"` : ''}>${esc(label)}</span>` : ''}</h1>
+  <h1>${esc(desc.name)} ${label ? `<span class="${label === PRO ? 'pro' : 'pro acct'}" ${labelTip ? `title="${esc(labelTip)}"` : ''}>${esc(label)}</span>` : ''}</h1>
   <p class="meta">${esc(meta)}</p>
   <p class="lead">${esc(desc.summary)}</p>
 </header>

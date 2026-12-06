@@ -14,6 +14,7 @@ import { CliError, Izzy, jsonIn } from './cli';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { pickProject, ProjectInfo } from './project';
+import { PRO } from './catalog';
 
 const PRICING = 'https://izzyblazor.com/pricing';
 const EXCLUDE = '**/{bin,obj,node_modules,.git}/**';
@@ -628,7 +629,7 @@ export class Audit implements vscode.Disposable {
     const plan = this.account.state.plan;
     return {
       label: '$(globe) Whole App',
-      description: labelsPro(plan) ? 'Pro' : undefined,
+      description: labelsPro(plan) ? PRO : undefined,
       detail: 'izzy checks every page the app links to or lists in its sitemap.',
       run: async () => {
         if (!hasPro(plan) && plan !== 'unknown') { await showGate(this.account, 'pro', { id: 'audit', name: 'Auditing the whole app', kind: 'recipe' } as never); return; }

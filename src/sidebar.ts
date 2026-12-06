@@ -4,7 +4,7 @@ import { release } from 'node:os';
 import * as vscode from 'vscode';
 import { contrastChecks, failingChecks, failText } from './contrast';
 import { CONFIG_IDS, ConfigId, ConfigState, settingsAreas, settingsNote } from './configure';
-import { tierLabel } from './catalog';
+import { PRO, tierLabel } from './catalog';
 import { isOlder } from './cli';
 import { findProjects, ProjectInfo } from './project';
 
@@ -251,7 +251,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       case 'Tools': {
         // The tooling, not the app: its versions, updates and setup.
         return [
-          act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : 'Pro',
+          act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : PRO,
             'See what moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, the files that need you (global.json, Docker, CI) and the names to change. Then update it. You review the change before it’s written.'),
           act('Update izzy', 'cloud-download', 'izzy.installCli', [], undefined,
             [status.cliVersion ? `izzy is ${status.cliVersion}${status.cli === 'outdated' ? ', which is too old for this extension' : ''}.` : '',

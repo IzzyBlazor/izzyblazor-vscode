@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { ItemDescription, SettingSchema, settingLabel } from './cli';
 import { hasPro, labelsPro, Plan } from './account';
 import { testHooks } from './testHooks';
+import { PRO } from './catalog';
 
 export type Values = Record<string, string | boolean | number | string[]>;
 const BACK = Symbol('back');
@@ -113,7 +114,7 @@ async function askSetting(ctx: StepContext, desc: ItemDescription, name: string,
     const r = await pick(ctx, schema.enum.map((v) => ({
       label: v,
       id: v,
-      description: [v === fallback ? 'Default' : '', pro.has(v) && labelsPro(plan) ? 'Pro' : ''].filter(Boolean).join(' · ') || undefined,
+      description: [v === fallback ? 'Default' : '', pro.has(v) && labelsPro(plan) ? PRO : ''].filter(Boolean).join(' · ') || undefined,
       picked: v === (ctx.values[name] ?? fallback),
     })), settingLabel(name, schema), schema.description);
     if (r === BACK || r === CANCEL) { return r; }
