@@ -9,7 +9,7 @@ Every screen gets a design pass before it's built or reworked (Israel, Dec 4): a
 | 3 | Check (Check Accessibility, Past Audits) and Maintain (Update IzzyBlazor, Update izzy CLI, Generated), and the Project view as a whole | `project.md` describes them | | Not started |
 | 4 | First run: Get Started, New App, Check Setup | | | Not started |
 | 5 | Catalog: the view, Search Catalog, the item page | | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y (Components board) | The view, Pages, Blocks and Components built (alpha.137 to 149) |
-| 5a | Catalog › Apps: starters and kits, New App, Set Up IzzyBlazor in This App | `apps.md` | | Spec written Dec 6, for the design agent |
+| 5a | Catalog › Apps: starters and kits, New App, Set Up IzzyBlazor in This App | `apps.md` | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y#play-e10c132c19d3 | Board done Dec 6, recommends concept C; waiting for Israel's yes |
 | 6 | Editing a page: Components, insert and drag and drop, Properties, Set Option…, Wrap/Unwrap/Extract, the editor helpers | | | Not started |
 | 7 | Site Map, the Accessibility view, Help | | | Not started |
 | 8 | Appearance, Preview with Hot Reload (both had some review) | | | Last |
