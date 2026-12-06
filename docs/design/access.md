@@ -145,6 +145,8 @@ For each section: the usual case in SuperCRM (the data above), empty (no sign-in
 
 ## Decisions
 
+Later (Dec 6, Israel): account buttons are fixed verbs (Give Roles, Confirm Email, Add the Person); the line above the button names who gets what. Names and roles in a button don't scale.
+
 From the board "Roles and access" (`project/RolesAccess.dc.html` on the Configure canvas, https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y, Dec 6; no comments on it, so its recommendations stand). Build order: 45, 47, 44, 41, one build and test each.
 
 ### Preview as (41), boards A1 to A10

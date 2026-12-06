@@ -788,28 +788,29 @@
     // Confirm Email opens the row for that alone; Change Roles for the roles alone (the board's U1).
     if (accts.confirm) {
       return `<p class="note rownote">${esc(who)} can sign in once the email is confirmed. Changes go straight to the database, and there’s no Undo.</p>
-      <div class="rowbar">${btn('acctSet', accts.busy ? 'Confirming…' : `Confirm ${esc(who)}’s Email`, false, accts.busy ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
+      <div class="rowbar">${btn('acctSet', accts.busy ? 'Confirming…' : 'Confirm Email', false, accts.busy ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
     }
     const boxes = roleNames(u, x).map((r) => had.includes(r)
       ? `<vscode-checkbox label="${esc(r)}" checked disabled title="izzy can’t take a role away yet, so ${esc(who)}’s current roles stay checked."></vscode-checkbox>`
       : `<vscode-checkbox data-acctrole="${esc(r)}" label="${esc(r)}" ${accts.picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
-    const label = give.length ? `Give ${who} ${andList(give)}` : 'Give Roles';
+    // The button stays one verb whatever the roles; the line above it says who gets what (Israel: names in the button don't scale).
+    const gets = give.length ? `${esc(who)} gets ${esc(andList(give))}. ` : '';
     return `<div class="rolechecks">${boxes}</div>
-      <p class="note rownote">Changes go straight to the database, and there’s no Undo.${had.length ? ' izzy can’t take a role away yet.' : ''}</p>
-      <div class="rowbar">${btn('acctSet', accts.busy ? 'Changing…' : esc(label), false, accts.busy || !give.length ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
+      <p class="note rownote">${gets}Changes go straight to the database, and there’s no Undo.${had.length ? ' izzy can’t take a role away yet.' : ''}</p>
+      <div class="rowbar">${btn('acctSet', accts.busy ? 'Changing…' : 'Give Roles', false, accts.busy || !give.length ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
   }
 
   function addPersonHtml(u) {
     const a = accts.add;
     const picks = a.picks || [];
     const who = /@/.test(a.email) ? nameOf(a.email.trim()) : '';
-    const label = !who ? 'Add the Person' : picks.length ? `Add ${who} as ${andList(picks)}` : `Add ${who}`;
+    const gets = who ? `${esc(who)} gets an account${picks.length ? ` with ${esc(andList(picks))}` : ''}. ` : '';
     return `<div class="card addp"><div class="head"><span>Add a Person</span></div>
       <p class="dim">izzy makes an account in your app’s database, with its email confirmed. Use this when nobody can sign in yet.</p>
       <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="addEmail" placeholder="morgan@example.com" value="${esc(a.email)}"></vscode-textfield><p class="help">Their email is their user name, and izzy marks it confirmed.</p></div>
       ${roleNames(u).length ? `<div class="f"><vscode-label>Roles</vscode-label><div class="rolechecks">${roleNames(u).map((r) => `<vscode-checkbox data-addrole="${esc(r)}" label="${esc(r)}" ${picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>` : ''}
-      <p class="note rownote">Changes go straight to the database, and there’s no Undo.</p>
-      <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : esc(label), false, accts.busy || !who ? 'disabled' : '')}${btn('addCancel', 'Cancel', true)}</div></div>`;
+      <p class="note rownote">${gets}Changes go straight to the database, and there’s no Undo.</p>
+      <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : 'Add the Person', false, accts.busy || !who ? 'disabled' : '')}${btn('addCancel', 'Cancel', true)}</div></div>`;
   }
 
   /** izzy's link to choose a password, after Add a Person. */
