@@ -189,10 +189,14 @@
     return ind ? 'With Individual sign-in, accounts still go in an SQLite file, Data/app.db.' : 'No database. You can add one later in Settings › Database.';
   }
   const brandNames = () => /\^\(([a-z|]+)\)\$/.exec(S().Brand?.pattern || '')?.[1]?.split('|') || [];
+  /** The preset's own brand, which an empty Brand keeps (the Theme tab's PRESET_COLORS; a kit has no Preset: Standard's). */
+  const PRESET_BRAND = { Standard: 'blue', Compact: 'indigo', Soft: 'teal', Editorial: 'ink' };
+  const presetBrand = () => PRESET_BRAND[S().Preset ? val('Preset') : 'Standard'] || 'blue';
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const BRAND_HEX = { blue: '#2563eb', ink: '#18181b', indigo: '#4f46e5', violet: '#7c3aed', teal: '#0d9488', green: '#16a34a', rose: '#e11d48' };
   function brandHelp() {
     const v = String(val('Brand') || '').trim().toLowerCase();
-    if (!v) { return 'The preset picks the color. Buttons, links and selection use it.'; }
+    if (!v) { return `${cap(presetBrand())}, the ${S().Preset ? `${val('Preset')} preset’s` : 'default'} color. Buttons, links and selection use it.`; }
     return `${brandNames().includes(v) ? v.charAt(0).toUpperCase() + v.slice(1) : v}. Buttons, links and selection use it.`;
   }
   const whereHelp = () => (!nameOf() || !locationOf() ? '' : `izzy creates ${targetOf()}.${locationOf() === view.location ? ' This is the last location you used.' : ''}`);
@@ -201,10 +205,11 @@
     const v = String(val('Brand') || '').trim().toLowerCase();
     const names = brandNames();
     const custom = v && !names.includes(v);
-    const dots = names.map((x) => `<button class="bdot" data-brand="${esc(x)}" aria-pressed="${v === x}" title="${esc(x.charAt(0).toUpperCase() + x.slice(1))}" aria-label="${esc(x)}" style="background:${BRAND_HEX[x] || 'var(--vscode-foreground)'}"></button>`).join('');
+    const shown = v || presetBrand();
+    const dots = names.map((x) => `<button class="bdot" data-brand="${esc(x)}" aria-pressed="${!custom && shown === x}" title="${esc(x.charAt(0).toUpperCase() + x.slice(1))}" aria-label="${esc(x)}" style="background:${BRAND_HEX[x] || 'var(--vscode-foreground)'}"></button>`).join('');
     const help = brandHelp();
     return `<div class="f" data-field="Brand">${lab('Brand color', S().Brand.description)}<div class="brandrow"><div class="bdots" role="group" aria-label="Brand color">${dots}</div>
-      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : BRAND_HEX[v || 'blue'] || '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
+      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : BRAND_HEX[shown] || '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
   }
 
   function whereHtml() {
@@ -542,7 +547,7 @@
       const sg = e.target.closest?.('[data-seg]');
       if (sg) { E()[sg.dataset.seg] = sg.dataset.v; again(`[data-seg="${sg.dataset.seg}"][data-v="${sg.dataset.v}"]`); return; }
       const bd = e.target.closest?.('[data-brand]');
-      if (bd) { E().Brand = bd.dataset.brand; again(`[data-brand="${bd.dataset.brand}"]`); return; }
+      if (bd) { E().Brand = bd.dataset.brand === presetBrand() ? '' : bd.dataset.brand; again(`[data-brand="${bd.dataset.brand}"]`); return; }
       const fx = e.target.closest?.('[data-fix]');
       if (fx) { E()[fx.dataset.fix] = fx.dataset.to; render(); send(); document.querySelector(`[data-f="${fx.dataset.fix}"]`)?.focus(); return; }
       const rv = e.target.closest?.('[data-reveal]');
