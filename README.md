@@ -45,7 +45,7 @@ The **Project** view has **Settings**, **Appearance**, **Tools** and **Add**, pl
   - **App:** the app's name, description, language, site icons, header icon, link preview and publishing details.
   - **Database:** SQLite, SQL Server or PostgreSQL. **Check the Connection** says which migrations the database lacks, and **Tables** makes C# models from the tables you pick (Pro).
   - **Sign-in:** accounts, Google, Microsoft, GitHub, Entra ID or OpenID Connect, each set up in a few steps, and **Give a User Roles**.
-  - **Policies:** who may open which pages, and **New Policy**.
+  - **Policies:** who may open which pages, every place each is used, and changing who gets in, renaming or removing one; **New Policy**.
   - **Email:** Mailpit, Resend, SendGrid or another server. **Check the Connection** signs in to it without sending anything.
 
   You review each change in the page, with each file's diff beside it, then apply it. Passwords go to user secrets on this machine, never into a file.

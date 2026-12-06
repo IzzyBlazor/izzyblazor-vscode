@@ -80,12 +80,13 @@
       case 'applied': {
         delete reviewing[m.tab]; applied[m.tab] = m.what;
         // A pull leaves the database's settings as typed.
-        if (!pull.busy) { edits[ekey(m.tab)] = {}; preset = null; useString = false; newPolicy = null; }
+        if (!pull.busy) { edits[ekey(m.tab)] = {}; preset = null; useString = false; newPolicy = null; if (m.tab === 'policies') { renaming = null; pRefused = null; for (const k of Object.keys(pEdits)) { delete pEdits[k]; } } }
         pull.busy = false; render(); break;
       }
       case 'checking': checking[m.tab] = true; render(); break;
       case 'imageDone': imageBusy = false; if (m.what) { for (const f of m.fields) { delete E(m.tab)[f]; } applied[m.tab] = m.what; } render(); break;
-      case 'select': policy = m.name; keep(); render(); break;
+      case 'select': policy = m.name; renaming = null; pRefused = null; delete pEdits[m.name]; keep(); render(); break;
+      case 'policyRefused': pRefused = m; render(); break;
       case 'rolesResult': roles.busy = false; roles.result = m; if (m.done) { roles.email = ''; roles.picked = []; roles.more = ''; roles.confirm = false; } render(); break;
       case 'browsed': {
         const files = m.files || [{ value: m.value, image: m.image }];
@@ -712,30 +713,99 @@
     const all = pv?.policies || [];
     if (!all.length && newPolicy === null) { newPolicy = {}; }
     if (newPolicy === null && !all.some((p) => p.name === policy)) { policy = all[0]?.name; }
-    const list = all.map((p) => `<button class="item" data-policy="${esc(p.name)}" aria-selected="${newPolicy === null && p.name === policy}"><span class="name">${esc(p.name)}</span><span class="rule">${esc(p.rule)}</span></button>`).join('')
+    const count = (p) => p.pages.length + p.parts.length;
+    const who = (p) => (p.roles.length && !p.claims.length && !p.authenticated ? p.roles.join(', ') : p.rule);
+    const list = all.map((p) => `<button class="item" data-policy="${esc(p.name)}" aria-selected="${newPolicy === null && p.name === policy}"><span class="name">${esc(p.name)}</span><span class="rule">${esc(who(p))} · ${plural(count(p), 'use', 'uses')}</span></button>`).join('')
       + `<button class="item new" id="newPolicy" aria-selected="${newPolicy !== null}">${icon('add')}New Policy</button>`;
-    const where = pv?.file ? ` They’re in <button class="link" data-open="${esc(pv.file)}" data-line="1">${esc(pv.file)}</button>.` : '';
+    const where = pv?.file ? ` They’re in <button class="link" data-open="${esc(pv.file)}" data-line="1">${esc(pv.file)}</button>, and izzy lists where each one is used below.` : '';
+    const places = all.reduce((n, p) => n + count(p), 0);
     const intro = all.length
-      ? status('ok', 'shield', `<b>${plural(all.length, 'policy decides', 'policies decide')} who may open a page, or use a part of one.</b>${where}`)
+      ? status('ok', 'shield', `<b>${plural(all.length, 'policy guards', 'policies guard')} ${plural(places, 'place', 'places')} in ${esc(pv.app)}.</b>${where}`)
       : status('none', 'shield', '<b>Your app has no policies yet.</b> A policy lets people in by their roles or claims, and pages name it.');
     return intro + `<div class="split"><nav class="list" aria-label="Policies">${list}</nav><section>${newPolicy !== null ? policyForm(pv) : policyDetail(all.find((p) => p.name === policy))}</section></div>`;
   }
 
+  /** A policy's edits on the page, by name: the rule and description as changed, or a new name. */
+  const pEdits = {};
+  let renaming = null;
+  /** izzy's refusal to remove one: `{ name, message, uses }`. */
+  let pRefused = null;
+  const sameSet = (x, y) => x.length === y.length && x.every((v) => y.includes(v));
+  /** What's edited of a policy, by izzy's setting names; only what differs from the policy as it is. */
+  function policyChanges(p) {
+    const e = pEdits[p.name];
+    if (!e) { return {}; }
+    const out = {};
+    const roles = e.Role ?? p.roles, claims = e.Claim ?? p.claims, auth = e.Authenticated ?? p.authenticated;
+    if (!sameSet(roles, p.roles) || !sameSet(claims, p.claims) || auth !== p.authenticated) { Object.assign(out, { Role: roles, Claim: claims, Authenticated: auth }); }
+    if (e.Description !== undefined && e.Description.trim() !== (p.summary || '').trim()) { out.Description = e.Description; }
+    return out;
+  }
+  /** "Changes EditRecords: Viewer gets in too. 14 places use it." */
+  function setSentence(p, ch) {
+    const parts = [];
+    if (ch.Role) {
+      const added = ch.Role.filter((r) => !p.roles.includes(r)), gone = p.roles.filter((r) => !ch.Role.includes(r));
+      if (added.length) { parts.push(`${list(added)} ${added.length > 1 ? 'get' : 'gets'} in too`); }
+      if (gone.length) { parts.push(`${list(gone)} no longer ${gone.length > 1 ? 'get' : 'gets'} in`); }
+      if (ch.Authenticated !== p.authenticated) { parts.push(ch.Authenticated ? 'anyone signed in gets in' : 'being signed in is no longer enough'); }
+      if (!sameSet(ch.Claim, p.claims)) { parts.push('the claims change'); }
+    }
+    if ('Description' in ch) { parts.push('the description changes'); }
+    const n = p.pages.length + p.parts.length;
+    const text = parts.join(', ');
+    return `izzy changes ${p.name}: ${text.charAt(0).toUpperCase()}${text.slice(1)}.${n ? ` ${plural(n, 'place uses', 'places use')} it.` : ''}`;
+  }
+  const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  /** "Renames EditRecords to ChangeRecords in 12 files (14 places)." The policies file counts as one. */
+  function renameSentence(p, to) {
+    const uses = [...p.pages, ...p.parts];
+    const files = new Set([...(p.path ? [p.path] : []), ...uses.map((u) => u.path)]).size;
+    return `izzy renames ${p.name} to ${to || '…'} in ${plural(files, 'file', 'files')}${uses.length ? ` (${plural(uses.length, 'place', 'places')})` : ''}.`;
+  }
+  const policyBar = (id, what, label) => `<div class="bar" id="${id}Bar"><div class="line"><span class="what" id="${id}What">${esc(what)}</span>${btn(`${id}Review`, label)}${btn(`${id}Cancel`, 'Cancel', true)}</div>
+    <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands.policies || '')}</span><vscode-icon name="copy" action-icon id="${id}Copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+
   function policyDetail(p) {
     if (!p) { return ''; }
-    const who = [];
-    if (p.roles.length) { who.push(`<div class="who"><span>People with ${p.roles.length > 1 ? 'any of the roles' : 'the role'}</span>${p.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join('<span class="dim">or</span>')}</div>`); }
-    for (const c of p.claims) { who.push(`<div class="who"><span>People with the claim</span><span class="chip">${esc(c.replace('=', ' = '))}</span></div>`); }
-    if (p.authenticated) { who.push('<div>Anyone signed in</div>'); }
-    const LONG = 8;
+    const LONG = 3;
     const cut = (key, xs) => (xs.length > LONG && !showAll.has(`${p.name}.${key}`) ? xs.slice(0, LONG) : xs);
     const more = (key, xs) => (xs.length > LONG && !showAll.has(`${p.name}.${key}`) ? `<button class="link showall" data-showall="${esc(p.name)}.${key}">Show All ${xs.length}</button>` : '');
-    const uses = (xs, row) => `<ul class="uses">${xs.map((u) => `<li><button data-open="${esc(u.path)}" data-line="${u.line}" title="Open ${esc(u.path)}">${row(u)}</button></li>`).join('')}</ul>`;
-    return `<h2 class="title">${esc(p.name)}</h2>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}
-      <h3 class="first">Who gets in</h3>${who.join('<div class="dim" style="margin:4px 0">or</div>') || '<div>Anyone</div>'}
-      <p class="note">${icon('info')}<span>izzy can’t change a policy yet. To change who gets in, edit it in ${p.path ? `<button class="link" data-open="${esc(p.path)}" data-line="${p.line || 1}">${esc(p.path)}</button>` : 'the policies file'}.</span></p>
-      <h3>Pages behind it <span class="dim">${p.pages.length}</span></h3>${p.pages.length ? uses(cut('pages', p.pages), (u) => `<span>${esc(u.title)}</span><span class="addr">${esc(u.address || '')}</span>`) + more('pages', p.pages) : '<p class="dim">No page names it.</p>'}
-      <h3>Also checked in <span class="dim">${p.parts.length}</span></h3>${p.parts.length ? uses(cut('parts', p.parts), (u) => `<span>${esc(u.path)}</span><span class="addr">line ${u.line}</span>`) + more('parts', p.parts) : '<p class="dim">No other file checks it.</p>'}`;
+    const uses = (xs, row) => `<ul class="uses">${xs.map((u) => `<li><button data-open="${esc(u.path)}" data-line="${u.line}" title="Open ${esc(u.path)} at line ${u.line}">${row(u)}</button></li>`).join('')}</ul>`;
+    const at = (u) => `${esc(u.path)}:${u.line}`;
+    const code = (u) => (u.text ? `<code class="useline">${esc(u.text)}</code>` : '');
+    const usesHtml = `<h3>Pages behind it <span class="dim">${p.pages.length}</span></h3>${p.pages.length ? uses(cut('pages', p.pages), (u) => `<span class="use"><span class="usehead"><span>${esc(u.address || u.path)}</span><span class="addr">${at(u)}</span></span>${code(u)}</span>`) + more('pages', p.pages) : '<p class="dim">No page names it.</p>'}
+      <h3>Also checked in <span class="dim">${p.parts.length}</span></h3>${p.parts.length ? uses(cut('parts', p.parts), (u) => `<span class="use"><span class="usehead"><span>${at(u)}</span></span>${code(u)}</span>`) + more('parts', p.parts) : '<p class="dim">No other file checks it.</p>'}`;
+    const refused = pRefused?.name === p.name ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>${esc(p.name)} is used in ${plural((pRefused.uses || []).length || p.pages.length + p.parts.length, 'place', 'places')}. Take it out of these first, then remove it.</span></div>
+      ${(pRefused.uses || []).length ? `<ul class="uses">${pRefused.uses.map((u) => `<li><button data-open="${esc(u.path)}" data-line="${u.line}">${u.route ? `<span>${esc(u.route)}</span>` : ''}<span class="addr">${esc(u.path)}:${u.line}</span></button></li>`).join('')}</ul>` : `<p>${esc(pRefused.message)}</p>`}</div>` : '';
+
+    // A Roles page's permission: who gets in is set in the running app.
+    if (p.permission) {
+      return `<h2 class="title">${esc(p.name)}</h2>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}
+        <h3 class="first">Who gets in</h3><div class="who">${p.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join('') || '<span class="dim">No role yet</span>'}</div>
+        <p class="note">${icon('info')}<span>This app uses permissions, so who gets in is set on the Roles page while your app runs. You can’t change or rename these policies here.</span></p>
+        <div class="pacts">${btn('pRolesPage', 'Open the Roles Page in the Preview', true)}</div>${usesHtml}`;
+    }
+
+    const e = pEdits[p.name] || {};
+    const props = policyProps();
+    const roles = e.Role ?? p.roles, claims = e.Claim ?? p.claims, authd = e.Authenticated ?? p.authenticated;
+    const known = [...new Set([...(props.Role?.items?.['x-suggestions'] || view.policies?.roles || []), ...p.roles])];
+    const ch = policyChanges(p);
+    const changed = Object.keys(ch).length > 0;
+    const head = renaming?.name === p.name
+      ? `<div class="f"><vscode-label for="pTo">New name for ${esc(p.name)}</vscode-label><vscode-textfield id="pTo" value="${esc(renaming.to)}" placeholder="${esc(p.name)}"></vscode-textfield>
+          <p class="help">Use a C# name. Every use in the app changes with it.</p><p class="bad" id="pToBad" hidden></p></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`
+        + policyBar('pRen', renameSentence(p, renaming.to), 'Review Changes')
+      : `<div class="titlerow"><h2 class="title">${esc(p.name)}</h2><span class="tacts">${btn('pRename', 'Rename…', true)}${btn('pRemove', 'Remove…', true)}</span></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`;
+    const form = renaming?.name === p.name ? '' : `<h3 class="first">Who gets in</h3>
+      <div class="f"><vscode-label>Roles</vscode-label><div class="checks">${known.map((r) => `<vscode-checkbox data-erole="${esc(r)}" label="${esc(r)}" ${roles.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>
+      ${props.Authenticated ? `<div class="f"><vscode-checkbox id="eAuth" label="Or anyone signed in" ${authd ? 'checked' : ''}></vscode-checkbox><p class="help">Every account gets in, whatever its roles.</p></div>` : ''}
+      ${props.Claim ? `<div class="f"><vscode-label>Claims <span class="dim">optional</span></vscode-label><vscode-textfield id="eClaims" placeholder="department=Sales, team" value="${esc(claims.join(', '))}"></vscode-textfield></div>` : ''}
+      <div class="f"><vscode-label>Description</vscode-label><vscode-textfield id="eDesc" value="${esc(e.Description ?? p.summary ?? '')}" placeholder="What it lets people do"></vscode-textfield><p class="help">The description shows here and when you preview your app as someone this policy lets in.</p></div>
+      <p class="bad" id="eWhoBad" hidden></p>
+      ${changed ? policyBar('pSet', setSentence(p, ch), 'Review Changes') : ''}`;
+    return head + refused + form + usesHtml;
   }
 
   /** izzy's settings for `policy add` in this app: the CRM kit's have no Authenticated or Claim. */
@@ -789,7 +859,69 @@
     const ask = props.Claim && props.Authenticated ? 'a role, a claim or anyone signed in' : props.Claim ? 'a role or a claim' : props.Authenticated ? 'a role or anyone signed in' : 'a role';
     $('pWhoBad').hidden = !none; $('pWhoBad').textContent = none ? `Choose who gets in: ${ask}.` : '';
     if (why || none) { return; }
-    host.postMessage({ type: 'addPolicy', values: policyValues(d) });
+    host.postMessage({ type: 'policy', op: 'add', values: policyValues(d) });
+  }
+
+  /** An edit on the selected policy: kept, then the page drawn again with the focus where it was. */
+  function editPolicy(e) {
+    const p = (view.policies?.policies || []).find((x) => x.name === policy);
+    if (!p) { return; }
+    const target = e.composedPath?.()[0];
+    if (renaming?.name === p.name) {
+      renaming.to = String($('pTo')?.value ?? '').trim();
+      const w = $('pRenWhat');
+      if (w) { w.textContent = renameSentence(p, renaming.to); }
+      askPolicyChange();
+      return;
+    }
+    const ed = pEdits[p.name] = pEdits[p.name] || {};
+    ed.Role = [...document.querySelectorAll('[data-erole]')].filter((c) => c.checked).map((c) => c.dataset.erole);
+    if ($('eAuth')) { ed.Authenticated = !!$('eAuth').checked; }
+    if ($('eClaims')) { ed.Claim = split($('eClaims').value); }
+    ed.Description = String($('eDesc')?.value ?? '');
+    const ch = policyChanges(p);
+    const shown = !!$('pSetBar'), want = Object.keys(ch).length > 0;
+    if (shown !== want) {
+      // The bar comes or goes: draw again, then put the focus (and the caret) back.
+      const field = e.target?.closest?.('vscode-textfield[id], vscode-checkbox[id], vscode-checkbox[data-erole]');
+      const sel = field ? (field.id ? `#${field.id}` : `[data-erole="${CSS.escape(field.dataset.erole)}"]`) : '';
+      const pos = target?.selectionStart;
+      render();
+      const el = sel && document.querySelector(sel);
+      if (el) { el.focus(); if (pos != null) { setTimeout(() => { const inner = el.shadowRoot?.querySelector('input'); inner?.setSelectionRange?.(pos, pos); }); } }
+    } else if (want) { $('pSetWhat').textContent = setSentence(p, ch); }
+    if (want) { askPolicyChange(); }
+  }
+  /** What the bar shown would send: the rename, or the rule and description as changed. */
+  function policyChangeValues() {
+    const p = (view.policies?.policies || []).find((x) => x.name === policy);
+    if (!p) { return null; }
+    if (renaming?.name === p.name) { return { op: 'rename', Name: p.name, To: renaming.to }; }
+    const ch = policyChanges(p);
+    return Object.keys(ch).length ? { op: 'set', Name: p.name, ...ch } : null;
+  }
+  let changeTimer;
+  function askPolicyChange() {
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => { const v = policyChangeValues(); if (v && (v.op !== 'rename' || v.To)) { host.postMessage({ type: 'command', tab: 'policies', values: v }); } else { commands.policies = ''; const c = $('cmd'); if (c) { c.innerHTML = ''; } } }, 250);
+  }
+  function submitRename() {
+    const all = view.policies?.policies || [];
+    const to = renaming?.to || '';
+    const pattern = new RegExp(policyProps().Name?.pattern || '^[A-Z][A-Za-z0-9_]*$');
+    const why = !to ? 'Type the new name.' : !pattern.test(to) ? 'Start the name with a capital letter, then use only letters, digits and underscores.'
+      : to === renaming.name ? 'That’s its name now.' : all.some((p) => p.name.toLowerCase() === to.toLowerCase()) ? `Your app has a policy named ${to} already.` : '';
+    $('pToBad').hidden = !why; $('pToBad').textContent = why;
+    if (!why) { host.postMessage({ type: 'policy', op: 'rename', values: { Name: renaming.name, To: to } }); }
+  }
+  function submitSet() {
+    const v = policyChangeValues();
+    if (!v) { return; }
+    const props = policyProps();
+    const none = v.Role && !v.Role.length && !(v.Claim || []).length && !v.Authenticated;
+    const ask = props.Claim && props.Authenticated ? 'a role, a claim or anyone signed in' : props.Claim ? 'a role or a claim' : props.Authenticated ? 'a role or anyone signed in' : 'a role';
+    $('eWhoBad').hidden = !none; $('eWhoBad').textContent = none ? `Choose who gets in: ${ask}.` : '';
+    if (!none) { const { op, ...values } = v; host.postMessage({ type: 'policy', op, values }); }
   }
 
   // ------------------------------------------------------------ App
@@ -984,6 +1116,7 @@
     const main = $('main');
     main?.addEventListener('input', (e) => {
       if (tab === 'policies' && $('pName')) { setTimeout(() => { readPolicy(); askPolicyCommand(); }); return; }
+      if (tab === 'policies') { setTimeout(() => editPolicy(e)); return; }
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
       E(tab)[el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
@@ -991,15 +1124,27 @@
     });
     main?.addEventListener('change', (e) => {
       if (tab === 'policies' && $('pName')) { readPolicy(); askPolicyCommand(); return; }
+      if (tab === 'policies') { return; } // the capture listener below
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
       E(tab)[el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? String(el.checked) : String(el.value);
       // SQL Server's sign-in decides which fields show.
       if (el.dataset.f === 'Auth') { render(); askCommand(); } else { refreshForm(); }
     });
+    // A policy's checkboxes: Elements' change doesn't bubble, so it's heard on the way down.
+    main?.addEventListener('change', (e) => { if (tab === 'policies' && !$('pName') && e.target.closest?.('[data-erole], #eAuth')) { editPolicy(e); } }, true);
     for (const b of document.querySelectorAll('[data-diff]')) { b.addEventListener('click', () => host.postMessage({ type: 'openDiff', path: b.dataset.diff })); }
     for (const b of document.querySelectorAll('[data-open]')) { b.addEventListener('click', () => host.postMessage({ type: 'openFile', path: b.dataset.open, line: Number(b.dataset.line || 1) })); }
-    for (const b of document.querySelectorAll('[data-policy]')) { b.addEventListener('click', () => { newPolicy = null; policy = b.dataset.policy; keep(); render(); }); }
+    for (const b of document.querySelectorAll('[data-policy]')) { b.addEventListener('click', () => { newPolicy = null; renaming = null; pRefused = null; policy = b.dataset.policy; keep(); render(); }); }
+    $('pRename')?.addEventListener('click', () => { renaming = { name: policy, to: '' }; pRefused = null; render(); $('pTo')?.focus(); askPolicyChange(); });
+    $('pRemove')?.addEventListener('click', () => { pRefused = null; host.postMessage({ type: 'policy', op: 'remove', values: { Name: policy } }); });
+    $('pRenCancel')?.addEventListener('click', () => { renaming = null; render(); });
+    $('pSetCancel')?.addEventListener('click', () => { delete pEdits[policy]; render(); });
+    $('pRenReview')?.addEventListener('click', submitRename);
+    $('pSetReview')?.addEventListener('click', submitSet);
+    for (const id of ['pRenCopy', 'pSetCopy']) { $(id)?.addEventListener('click', () => { const v = policyChangeValues(); if (v) { host.postMessage({ type: 'copy', tab: 'policies', values: v }); } }); }
+    $('pRolesPage')?.addEventListener('click', () => host.postMessage({ type: 'rolesPage' }));
+    if ($('pSetBar') || $('pRenBar')) { askPolicyChange(); }
     $('newPolicy')?.addEventListener('click', () => { newPolicy = {}; render(); $('pName')?.focus(); });
     $('pCancel')?.addEventListener('click', () => { newPolicy = null; render(); });
     $('pReview')?.addEventListener('click', submitPolicy);

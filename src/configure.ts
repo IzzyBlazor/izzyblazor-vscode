@@ -65,9 +65,15 @@ export interface Policy {
   authenticated: boolean;
   /** `department=Sales`, or a type alone. */
   claims: string[];
+  /** izzy's rule in words ("roles Admin or Manager"). */
+  rule?: string;
+  /** A Roles page's permission: changed on that page, in the running app, not here. */
+  permission?: boolean;
   /** From the app's project folder. */
   path?: string;
   line?: number;
+  /** Every place the app names it. */
+  uses?: PolicyUse[];
 }
 
 /** A way to sign in the app has (`auth --json`'s `providers`). */
@@ -409,47 +415,11 @@ export function appRoles(a: AuthState): string[] {
   return (a.roles ?? []).map((r) => r.name);
 }
 
-/** A file that names a policy: a page behind it (its `@attribute [Authorize(Policy = …)]`), or a part checked in code. */
-export interface PolicyUse { path: string; line: number; page?: { title: string; address?: string } }
-
-/** Comments blanked out, keeping every line where it was, so a policy named in one doesn't count. */
-function uncommented(text: string): string {
-  const blank = (m: string) => m.replace(/[^\n]/g, ' ');
-  return text.replace(/@\*[\s\S]*?\*@|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, blank);
-}
-
 /**
- * Where each policy is used, from the app's .razor and .cs files (the extension's reading until izzy lists uses,
- * hand-off 45): `Policies.Name` outside comments. A page whose `@attribute [Authorize(Policy = Policies.Name)]`
- * names it is behind it; anything else (AuthorizeView, AuthorizeAsync) is a part shown or allowed only to its people.
+ * A place the app names a policy, as izzy lists it (`auth --json`'s `uses`): a routed page's `[Authorize]` line (`kind`
+ * page, with its `route`), or a part: a nav link, an `AuthorizeView`, code. `text` is the line as written.
  */
-export function policyUses(files: { path: string; text: string }[], names: string[], title: (path: string, text: string) => string): Map<string, { pages: PolicyUse[]; parts: PolicyUse[] }> {
-  const out = new Map(names.map((n) => [n, { pages: [] as PolicyUse[], parts: [] as PolicyUse[] }]));
-  if (!names.length) { return out; }
-  const re = new RegExp(`\\bPolicies\\.(${names.map((n) => n.replace(/[^A-Za-z0-9_]/g, '')).join('|')})\\b`, 'g');
-  for (const f of files) {
-    const text = uncommented(f.text);
-    const address = /@page\s+"([^"]*)"/.exec(text)?.[1];
-    const lines = text.split('\n');
-    const seen = new Set<string>();
-    lines.forEach((l, i) => {
-      for (const m of l.matchAll(re)) {
-        const name = m[1];
-        const behind = address !== undefined && /@attribute\s*\[\s*(?:Microsoft\.AspNetCore\.Authorization\.)?Authorize\b/.test(l);
-        const key = `${name}:${behind ? 'page' : 'part'}`;
-        if (seen.has(key)) { continue; } // one entry per file and kind
-        seen.add(key);
-        const use: PolicyUse = { path: f.path, line: i + 1, ...(behind ? { page: { title: title(f.path, f.text), address } } : {}) };
-        (behind ? out.get(name)!.pages : out.get(name)!.parts).push(use);
-      }
-    });
-  }
-  for (const u of out.values()) {
-    u.pages.sort((a, b) => (a.page!.address ?? '').localeCompare(b.page!.address ?? ''));
-    u.parts.sort((a, b) => a.path.localeCompare(b.path));
-  }
-  return out;
-}
+export interface PolicyUse { path: string; line: number; column?: number; kind: 'page' | 'part' | string; route: string | null; text?: string }
 
 /**
  * `app set`'s arguments for what changed on the App tab: each setting's option, the site icons as the whole new list
@@ -486,6 +456,32 @@ export function policyArgs(desc: ItemDescription, v: Record<string, unknown>): s
     if (x === true || x === 'true') { out.push(flag); continue; } // --authenticated alone
     if (typeof x === 'string' && x.trim()) { out.push(flag, x.trim()); }
   }
+  return out;
+}
+
+/** What the Policies tab does to a policy. */
+export type PolicyOp = 'add' | 'set' | 'rename' | 'remove';
+
+/**
+ * izzy's arguments for a change on the Policies tab. `set` sends the whole rule when any of it changed (izzy: Role,
+ * Authenticated and Claim given together are the new rule) and the description only when it changed; the flags are
+ * the app's schema's (`policy add --help --json`, the same settings `policy set` takes). `rename` takes `To`.
+ */
+export function policyChangeArgs(desc: ItemDescription | undefined, op: PolicyOp, v: Record<string, unknown>): string[] {
+  const name = String(v.Name ?? '').trim();
+  if (op === 'add') { return desc ? policyArgs(desc, v) : ['policy', 'add', name]; }
+  if (op === 'rename') { return ['policy', 'rename', name, '--to', String(v.To ?? '').trim()]; }
+  if (op === 'remove') { return ['policy', 'remove', name]; }
+  const props = desc?.parameters.properties ?? {};
+  const flag = (n: string, f: string) => `--${props[n]?.['x-option'] || f}`;
+  const out = ['policy', 'set', name];
+  const list = (x: unknown) => (Array.isArray(x) ? x : []).map((e) => String(e).trim()).filter(Boolean);
+  if ('Role' in v || 'Authenticated' in v || 'Claim' in v) {
+    for (const r of list(v.Role)) { out.push(flag('Role', 'role'), r); }
+    if (props.Authenticated) { out.push(flag('Authenticated', 'authenticated'), String(v.Authenticated === true)); }
+    if (props.Claim) { for (const c of list(v.Claim)) { out.push(flag('Claim', 'claim'), c); } }
+  }
+  if ('Description' in v) { out.push(flag('Description', 'description'), String(v.Description ?? '').trim()); }
   return out;
 }
 

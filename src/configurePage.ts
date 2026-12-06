@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, ItemDescription, jsonIn } from './cli';
 import { copyText } from './copy';
-import { appArgs, AppState, DbTables, policyArgs, PullChoice, pullArgs } from './configure';
+import { appArgs, AppState, DbTables, policyChangeArgs, PolicyOp, PolicyUse, PullChoice, pullArgs } from './configure';
 import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SettingsArea, SettingsAreaId, settingsAreas, settingsTabsHtml, SignInWay, signInView } from './configure';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
@@ -58,7 +58,7 @@ export type PageMessage =
   | { type: 'ready' }
   | { type: 'tab'; tab: ConfigTab }
   /** `way`: on the Sign-in tab, the way of signing in the values are for (`auth add <way>`). */
-  /** On Policies, the New Policy form's values (`policy add`). */
+  /** On Policies, the values carry `op` (`add`, `set`, `rename`, `remove`; New Policy's when left out). */
   | { type: 'command'; tab: ConfigTab; values: Record<string, unknown>; way?: string }
   | { type: 'copy'; tab: ConfigTab; values: Record<string, unknown>; way?: string }
   | { type: 'review'; tab: ConfigId; values: Record<string, unknown>; way?: string }
@@ -68,7 +68,10 @@ export type PageMessage =
   | { type: 'undo' }
   | { type: 'build' }
   | { type: 'openFile'; path: string; line?: number }
-  | { type: 'addPolicy'; values: Record<string, unknown> }
+  /** A change to a policy, reviewed in the page; izzy's refusal (remove, while it's used) comes back as `policyRefused`. */
+  | { type: 'policy'; op: PolicyOp; values: Record<string, unknown> }
+  /** A permissions app's Roles page, in the Preview. */
+  | { type: 'rolesPage' }
   /** Give a User Roles from the Sign-in tab: izzy checks, the IDE asks once, the answer comes back as `rolesResult`. */
   | { type: 'giveRoles'; email: string; roles: string[]; confirmEmail: boolean }
   | { type: 'link'; url: string }
@@ -108,11 +111,15 @@ export interface ConfigureHost {
   giveRoles: (project: ProjectInfo, values: { email: string; roles: string[]; confirmEmail: boolean }) => Promise<{ done?: string; error?: string } | undefined>;
   /** izzy's `policy add --help --json` for the app (kept). */
   policyDesc: (project: ProjectInfo) => Promise<ItemDescription>;
-  addPolicy: (project: ProjectInfo, values: Record<string, unknown>, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  /** `policy add|set|rename|remove`, reviewed in the page; true when applied. `refused`: izzy said no, with its sentence and the uses in the way. */
+  policy: (project: ProjectInfo, args: string[], label: string, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void },
+    refused: (r: { message: string; uses?: PolicyUse[] }) => void) => Promise<boolean>;
   /** `database tables --json`; izzy's JSON when it exits 1 with it. */
   tables: (project: ProjectInfo) => Promise<DbTables>;
   /** `database pull` (Pro, asked before izzy runs), reviewed in the page with what CRUD pages are behind. */
   pull: (project: ProjectInfo, args: string[], page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  /** Shows the app's Roles page (where a permissions app sets who gets in) in the Preview. */
+  rolesPage: (project: ProjectInfo) => Promise<void>;
   /** A Pro plan: no "Pro" labels (the preview opens Pro features but keeps them). */
   pro: () => boolean;
 }
@@ -194,7 +201,7 @@ async function load() {
   const [email, database, auth, app] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth'), read<AppState>('app')]);
   const images = app ? await appImages(c.project, app) : {};
   if (current !== c) { return; }
-  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, areas: settingsAreas({ email, database, auth, app }), policies: auth ? await policiesViewOf(c.project, auth, auth.providers.length ? await c.host.policyDesc(c.project).catch(() => undefined) : undefined).catch(() => null) : null, signIn: auth ? signInView(auth) : null };
+  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, areas: settingsAreas({ email, database, auth, app }), policies: auth ? policiesViewOf(c.project, auth, auth.providers.length ? await c.host.policyDesc(c.project).catch(() => undefined) : undefined) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });
 }
 
@@ -215,9 +222,7 @@ async function onMessage(m: PageMessage) {
       if (m.tab === 'policies') {
         // No name yet: no command to show.
         if (!String(m.values.Name ?? '').trim()) { if (m.type === 'command') { post({ type: 'command', tab: m.tab, text: '' }); } return; }
-        const desc = c.view.policies?.desc;
-        if (!desc) { return; }
-        a = { args: policyArgs(desc, m.values), hide: [] };
+        a = { args: policyChangeArgs(c.view.policies?.desc, (m.values.op as PolicyOp | undefined) ?? 'add', m.values), hide: [] };
       } else {
         const s = state(m.tab);
         if (!s) { return; }
@@ -278,16 +283,22 @@ async function onMessage(m: PageMessage) {
       await vscode.window.showTextDocument(uri, { selection: new vscode.Range(line, 0, line, 0), viewColumn: vscode.ViewColumn.Beside });
       return;
     }
-    case 'addPolicy': {
+    case 'policy': {
       if (c.review) { return; }
+      const name = String(m.values.Name ?? '');
+      const args = [...policyChangeArgs(c.view.policies?.desc, m.op, m.values), '--project', c.project.csproj.fsPath];
+      const label = m.op === 'rename' ? `the ${name} policy’s name` : `the ${name} policy`;
       post({ type: 'preparing', tab: 'policies' });
-      const applied = await c.host.addPolicy(c.project, m.values, pageReview(c, 'policies')).catch(() => false);
+      let refusal: { message: string; uses?: PolicyUse[] } | undefined;
+      const applied = await c.host.policy(c.project, args, label, pageReview(c, 'policies'), (r) => { refusal = r; }).catch(() => false);
       c.review = undefined;
       if (!applied) { post({ type: 'reviewEnd', tab: 'policies' }); }
+      if (refusal) { post({ type: 'policyRefused', op: m.op, name, ...refusal }); }
       await load();
-      if (applied) { post({ type: 'select', name: String(m.values.Name) }); }
+      if (applied && m.op !== 'remove') { post({ type: 'select', name: m.op === 'rename' ? String(m.values.To) : name }); }
       return;
     }
+    case 'rolesPage': await c.host.rolesPage(c.project); return;
     case 'giveRoles': {
       const r = await c.host.giveRoles(c.project, { email: m.email, roles: m.roles, confirmEmail: m.confirmEmail });
       post({ type: 'rolesResult', ...(r ?? { cancelled: true }) });

@@ -21,11 +21,13 @@ for (const p of app ? [...app.icons.map((i) => i.path), app.settings.properties.
   const f = path.join(app.project.folder, p);
   if (fs.existsSync(f)) { images[p] = `data:${TYPES[path.extname(f).toLowerCase()] || 'image/png'};base64,${fs.readFileSync(f).toString('base64')}`; }
 }
-const policies = {
-  app: 'SuperCRM', file: 'Security/Policies.cs', signIn: true, roles: ['Admin', 'Manager', 'Viewer'],
-  policies: (auth.policies || []).map((p) => ({ name: p.name, summary: p.summary, rule: p.roles.join(' or '), roles: p.roles, claims: p.claims, authenticated: p.authenticated, path: p.path, line: p.line,
-    pages: p.name === 'ViewRecords' ? [{ title: 'Contacts', address: '/contacts', path: 'Components/Pages/Contacts/Index.razor', line: 2 }, { title: 'Deal pipeline', address: '/deals', path: 'Components/Pages/Deals/Index.razor', line: 2 }] : [],
-    parts: [{ path: 'Components/Layout/MainLayout.razor', line: 30 }] })),
+// The Policies tab from izzy's own JSON (auth.json's policies with their uses), as the extension builds it; policy-add.json
+// (`izzy policy add --help --json`) for the form's settings when it's there. &permission makes every policy a Roles page's.
+const policyDesc = fs.existsSync(path.join(dataDir, 'policy-add.json')) ? read('policy-add.json')
+  : { parameters: { properties: { Name: { type: 'string', 'x-positional': true, pattern: '^[A-Z][A-Za-z0-9_]*$' }, Role: { type: 'array', 'x-option': 'role', items: { type: 'string', 'x-suggestions': (auth.roles || []).map((r) => r.name) } }, Description: { type: 'string', 'x-option': 'description' } } } };
+const policiesOf = (q) => {
+  const a = q.has('permission') ? { ...auth, policies: (auth.policies || []).map((p) => ({ ...p, permission: true })) } : auth;
+  return require(path.join(repo, 'out', 'policies.js')).policiesViewOf({ name: 'SuperCRM' }, a, policyDesc);
 };
 // Email set up, for &state=setup and the check states.
 const setupEmail = JSON.parse(JSON.stringify(email));
@@ -51,11 +53,12 @@ function page(q) {
     : st === 'failed' ? { email: { at: Date.now(), check: { ok: false, error: { kind: 'auth', message: '535 Authentication failed: the user name or password is wrong.' } } } } : {};
   const signIn = require(path.join(repo, 'out', 'configure.js')).signInView(auth);
   const areas = require(path.join(repo, 'out', 'configure.js')).settingsAreas({ email: mail, database, auth, app });
+  const policies = policiesOf(q);
   const view = { name: 'SuperCRM', email: mail, database, auth, policies, signIn, app, images, areas, checks, errors: {}, pro: q.has('pro'), tables: tables ? { at: Date.now() - 20000, result: tables } : undefined };
   const after = st === 'review' ? `post({type:'review',tab:'${tab}',files:[{path:'appsettings.json',kind:'changed',added:9,removed:0},{path:'Program.cs',kind:'changed',added:6,removed:1},{path:'Email/EmailSender.cs',kind:'new',added:48,removed:0}],packages:[],secret:'Email:Password'});`
     : st === 'applied' ? `post({type:'applied',tab:'${tab}',what:'Changed 2 files and created 1'});` : '';
   // &click=<selector> (again for more): clicked in turn once the page is drawn, to show a state a click makes.
-  const clicks = q.getAll('click').map((s, i) => `setTimeout(()=>document.querySelector(${JSON.stringify(s)})?.click(),${300 + i * 300});`).join('');
+  const clicks = q.getAll('click').map((s, i) => `setTimeout(()=>{const e=document.querySelector(${JSON.stringify(s)});if(e?.tagName==='VSCODE-CHECKBOX'){e.checked=!e.checked;e.dispatchEvent(new Event('change'));}else{e?.click();}},${300 + i * 300});`).join('');
   // As VS Code does: its variables on <html>'s style attribute, its default styles in #_defaultStyles.
   const rootStyle = `${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;`.replace(/\s+/g, ' ').replace(/"/g, '&quot;');
   const boot = `<style id="_defaultStyles">body { background-color: transparent; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); margin: 0; padding: 0; } html { background: var(--vscode-editor-background); }</style>
@@ -63,7 +66,8 @@ function page(q) {
  if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}});
  if(m.type==='giveRoles')setTimeout(()=>post({type:'rolesResult',error:'izzy found no account for '+m.email+'. They need to sign up first.'}),400);
  if(m.type==='pull'&&m.command){const pulled=${JSON.stringify((tables?.tables || []).filter((t) => t.pulled).map((t) => t.name))};post({type:'pullCommand',text:['izzy database pull',...m.pull.tables.filter(t=>!pulled.includes(t)).map(t=>'--table '+t),...m.pull.remove.map(t=>'--remove '+t),!pulled.length&&m.pull.store==='dapper'?'--store dapper':''].filter(Boolean).join(' ')});return;}
- if(m.type==='command'&&m.tab==='policies'){const v=m.values;post({type:'command',tab:'policies',text:v.Name?['izzy policy add',v.Name,...v.Roles.map(r=>'--role '+r),v.Authenticated?'--authenticated':'',...v.Claims.map(c=>'--claim '+c),v.Description?'--description "'+v.Description+'"':''].filter(Boolean).join(' '):''});return;}
+ if(m.type==='command'&&m.tab==='policies'){fetch('/policyargs',{method:'POST',body:JSON.stringify(m.values)}).then(r=>r.text()).then(t=>post({type:'command',tab:'policies',text:t}));return;}
+ if(m.type==='policy'&&m.op==='remove'){const p=${JSON.stringify((auth.policies || []).map((p) => ({ name: p.name, uses: p.uses || [] })))}.find(x=>x.name===m.values.Name);setTimeout(()=>{post({type:'reviewEnd',tab:'policies'});if(p&&p.uses.length)post({type:'policyRefused',op:'remove',name:p.name,message:'The app still uses '+p.name+'.',uses:p.uses});},300);post({type:'preparing',tab:'policies'});return;}
  if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'||m.tab==='app'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en" style="${rootStyle}"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
@@ -77,6 +81,12 @@ http.createServer((req, res) => {
     const f = path.join(repo, 'media', m[1], path.basename(m[2]));
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';
     fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { 'content-type': type }); res.end(b); } });
+    return;
+  }
+  if (u.pathname === '/policyargs') {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => { const v = JSON.parse(body); res.end(v.Name ? 'izzy ' + require(path.join(repo, 'out', 'configure.js')).policyChangeArgs(policyDesc, v.op || 'add', v).map((x) => (/[\s"]/.test(x) || x === '' ? JSON.stringify(x) : x)).join(' ') : ''); });
     return;
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page(u.searchParams));

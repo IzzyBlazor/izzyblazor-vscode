@@ -151,6 +151,13 @@ body.vscode-high-contrast .pro, body.vscode-high-contrast-light .pro { border-co
 .uses button:hover { background: var(--vscode-list-hoverBackground); }
 .uses .addr { color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family); }
 .checks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+/* Policies: a policy's name with Rename and Remove; each use with its line as written, in the editor's font. */
+.titlerow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.titlerow .tacts { display: flex; gap: 8px; margin-left: auto; }
+.uses .use { display: flex; flex-direction: column; gap: 2px; min-width: 0; width: 100%; }
+.uses .usehead { display: flex; gap: 12px; align-items: baseline; }
+.uses code.useline { font-family: var(--vscode-editor-font-family); font-size: .92em; color: var(--vscode-descriptionForeground); background: none; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pacts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
 /* Sign-in: the ways grouped, a picked way's steps, options chosen once. */
 .list .grp { font-size: .85em; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); margin: 14px 10px 4px; }

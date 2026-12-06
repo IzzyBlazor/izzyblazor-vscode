@@ -126,10 +126,13 @@ export function differences(): string[] {
   const now = walk(APP), was = walk(PRISTINE);
   const wasFiles = new Set(was.files), wasDirs = new Set(was.dirs);
   const out: string[] = [];
+  // SQLite's own side files come and go with its connections (a check that opened the database): not the app's.
+  const sqlite = (f: string) => /\.db-(shm|wal|journal)$/.test(f);
   for (const f of now.files) {
+    if (sqlite(f)) { continue; }
     if (!wasFiles.has(f)) { out.push(`added ${f}`); } else if (!fs.readFileSync(path.join(APP, f)).equals(fs.readFileSync(path.join(PRISTINE, f)))) { out.push(`changed ${f}`); }
   }
-  for (const f of was.files) { if (!fs.existsSync(path.join(APP, f))) { out.push(`removed ${f}`); } }
+  for (const f of was.files) { if (!sqlite(f) && !fs.existsSync(path.join(APP, f))) { out.push(`removed ${f}`); } }
   for (const d of now.dirs) { if (!wasDirs.has(d)) { out.push(`added folder ${d}`); } }
   return out.sort();
 }

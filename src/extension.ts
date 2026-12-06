@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, appRoles, policyRule, providerName } from './configure';
+import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, PolicyUse, appRoles, policyRule, providerName } from './configure';
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
@@ -1207,7 +1207,19 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
     build: (p) => buildApp(p.root),
     giveRoles: (p, v) => giveRoles({ project: p, ...v, page: true }),
     policyDesc,
-    addPolicy: (p, values, page) => addPolicy(p, values, page),
+    policy: async (p, args, label, page, refused) => {
+      const result = await dryRunAndReview(args, p, label, {
+        page, build: false,
+        // izzy's no (remove, while the app uses it: exit 7 with the uses) goes to the page; a crash is the IDE's.
+        refused: async (e) => {
+          if (!(e instanceof CliError) || e.needsAccount || e.needsPro || e.code === -1) { return false; }
+          refused({ message: e.message, uses: refusalUses(e) as PolicyUse[] | undefined });
+          return true;
+        },
+      });
+      if (result === 'applied') { izzy.forget(); changed(); }
+      return result === 'applied';
+    },
     tables: (p) => izzy.json<DbTables>(['database', 'tables', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }),
     pull: async (p, args, page) => {
       // Pro: asked before izzy runs, as the other Pro items are.
@@ -1216,6 +1228,12 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
         more: (cs) => { const x = cs as ChangeSet & { behind?: Parameters<typeof behindText>[0]; notes?: string[] }; return [...behindText(x.behind), ...(x.notes ?? [])]; } });
       if (result === 'applied') { izzy.forget(); changed(); }
       return result === 'applied';
+    },
+    rolesPage: async (p) => {
+      // The Roles page izzy adds (`add page roles`): the app's page at an address ending in /roles.
+      const route = (await findRoutes(p).catch(() => [] as Route[])).find((r) => /\/roles$/i.test(r.template));
+      if (route) { await previewRef?.showPage(route); return; }
+      void vscode.window.showInformationMessage('Your app has no Roles page at an address ending in /roles. Open the page that sets permissions in the Preview, and change who gets in there.');
     },
     pro: () => !labelsPro(account.state.plan),
   };

@@ -1,12 +1,12 @@
-// The Configure page's Policies tab: the app's policies with the pages behind each and the parts checked in code.
-// izzy lists the policies (`auth --json`); where each is used is the extension's reading until it lists uses too
-// (hand-off 45).
-import * as path from 'node:path';
-import * as vscode from 'vscode';
+// The Settings page's Policies tab: the app's policies, who gets in, and every place each is used, all from izzy
+// (`auth --json`'s `policies` with their `uses`, alpha.34).
 import type { ItemDescription } from './cli';
-import { appRoles, AuthState, policyRule, policyUses } from './configure';
-import { pageTitle, plainAddress } from './pages';
+import { appRoles, AuthState, policyRule, PolicyUse } from './configure';
+import { plainAddress } from './pages';
 import { ProjectInfo } from './project';
+
+/** A place a policy is used: a page behind it (its address) or a part, with the line as written. */
+export interface PolicyPlace { path: string; line: number; text?: string; address?: string }
 
 /** What the page shows, sent to it whole each time. */
 export interface PoliciesView {
@@ -14,35 +14,31 @@ export interface PoliciesView {
   file?: string;
   signIn: boolean;
   roles: string[];
-  /** izzy's `policy add --help --json`: New Policy's settings (the CRM kit's has no Authenticated or Claim). */
+  /** izzy's `policy add --help --json`: the settings New Policy and editing a policy show (the CRM kit's has no Authenticated or Claim). */
   desc?: ItemDescription;
   policies: {
     name: string; summary?: string; rule: string; roles: string[]; claims: string[]; authenticated: boolean; path?: string; line?: number;
-    pages: { title: string; address?: string; path: string; line: number }[];
-    parts: { path: string; line: number }[];
+    /** A Roles page's permission: read-only here. */
+    permission: boolean;
+    pages: PolicyPlace[];
+    parts: PolicyPlace[];
   }[];
 }
 
-export async function policiesViewOf(project: ProjectInfo, a: AuthState, desc?: ItemDescription): Promise<PoliciesView> {
-  const policies = a.policies ?? [];
-  const found = await vscode.workspace.findFiles(new vscode.RelativePattern(project.root, '**/*.{razor,cs}'), '**/{bin,obj,node_modules}/**', 5000);
-  const files = await Promise.all(found.map(async (u) => ({
-    path: path.relative(project.root.fsPath, u.fsPath).split(path.sep).join('/'),
-    text: Buffer.from(await vscode.workspace.fs.readFile(u)).toString('utf8'),
-  })));
-  const own = a.policiesFile?.path;
-  const uses = policyUses(files.filter((f) => f.path !== own), policies.map((p) => p.name), (p, t) => pageTitle(p, t));
+export function policiesViewOf(project: ProjectInfo, a: AuthState, desc?: ItemDescription): PoliciesView {
+  const place = (u: PolicyUse): PolicyPlace =>
+    ({ path: u.path, line: u.line, text: u.text?.trim(), ...(u.route ? { address: plainAddress(u.route) } : {}) });
   return {
     app: project.name,
-    file: own,
+    file: a.policiesFile?.path,
     signIn: a.providers.length > 0,
     roles: appRoles(a),
     desc,
-    policies: policies.map((p) => ({
+    policies: (a.policies ?? []).map((p) => ({
       name: p.name, summary: p.summary ?? undefined, rule: policyRule(p), roles: p.roles, claims: p.claims, authenticated: p.authenticated,
-      path: p.path, line: p.line,
-      pages: (uses.get(p.name)?.pages ?? []).map((u) => ({ title: u.page!.title, address: u.page!.address && plainAddress(u.page!.address), path: u.path, line: u.line })),
-      parts: uses.get(p.name)?.parts ?? [],
+      path: p.path, line: p.line, permission: !!p.permission,
+      pages: (p.uses ?? []).filter((u) => u.kind === 'page').map(place).sort((x, y) => (x.address ?? '').localeCompare(y.address ?? '')),
+      parts: (p.uses ?? []).filter((u) => u.kind !== 'page').map(place),
     })),
   };
 }

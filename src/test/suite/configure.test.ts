@@ -398,25 +398,69 @@ suite('Configure', () => {
     closeConfigure();
   });
 
-  test('the Policies tab: who each lets in, the pages behind it and the parts checked in code', async () => {
+  test('the Policies tab: who each lets in, and every place izzy says it’s used', async () => {
     await vscode.commands.executeCommand('izzy.policies');
     const view = (await until(() => lastState()?.view.policies ?? undefined))!;
     assert.ok(view, 'The page should have been shown.');
     assert.strictEqual(view.file, 'Security/Policies.cs');
-    assert.deepStrictEqual(view.policies.map((p) => [p.name, p.rule]), [
-      ['ViewRecords', 'Admin, Manager or Viewer'], ['EditRecords', 'Admin or Manager'], ['ManageUsers', 'Admin'], ['ViewAudit', 'Admin'],
+    assert.deepStrictEqual(view.policies.map((p) => [p.name, p.rule, p.permission]), [
+      ['ViewRecords', 'Admin, Manager or Viewer', false], ['EditRecords', 'Admin or Manager', false], ['ManageUsers', 'Admin', false], ['ViewAudit', 'Admin', false],
     ]);
     assert.deepStrictEqual(view.roles, ['Admin', 'Manager', 'Viewer']);
     const records = view.policies[0];
-    // Pages behind it: by their @attribute [Authorize(Policy = …)], with their address (no route constraints).
-    assert.ok(records.pages.some((p) => p.address === '/contacts' && p.path === 'Components/Pages/Contacts/Index.razor'), JSON.stringify(records.pages));
-    assert.ok(records.pages.some((p) => p.address === '/contacts/{Id}'));
+    // izzy's uses: a page by its [Authorize] line, with its address (no route constraints) and the line as written.
+    const tasks = records.pages.find((p) => p.path === 'Components/Pages/Activities/Tasks.razor');
+    assert.ok(tasks && tasks.address === '/activities' && /Authorize\(Policy = Policies\.ViewRecords\)/.test(tasks.text ?? ''), JSON.stringify(records.pages));
     assert.ok(!records.pages.some((p) => p.path.startsWith('Components/Layout/')));
-    // A part: the layout's AuthorizeView. A name in a comment doesn't count.
-    assert.ok(records.parts.some((p) => p.path === 'Components/Layout/MainLayout.razor'));
-    const audit = view.policies.find((p) => p.name === 'ViewAudit')!;
-    assert.deepStrictEqual(audit.pages.map((p) => p.path), ['Components/Pages/Settings/AuditLog.razor']);
-    assert.ok(!audit.parts.some((p) => p.path === 'Components/Pages/Settings/AuditLog.razor'), 'AuditLog names it in a comment too.');
+    // A part: the layout's AuthorizeView.
+    assert.ok(records.parts.some((p) => p.path === 'Components/Layout/MainLayout.razor' && /AuthorizeView/.test(p.text ?? '')), JSON.stringify(records.parts));
+    const users = view.policies.find((p) => p.name === 'ManageUsers')!;
+    assert.deepStrictEqual(users.pages.map((p) => p.address), ['/settings', '/settings/workspace']);
+    closeConfigure();
+  });
+
+  test('a policy changed in place: who gets in, its name, and Remove refused while it’s used', async () => {
+    await vscode.commands.executeCommand('izzy.policies');
+    await until(() => lastState()?.view.policies?.desc);
+    const command = async (values: Record<string, unknown>) => {
+      posted.length = 0;
+      await fromPage({ type: 'command', tab: 'policies', values });
+      return (posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined)?.text ?? '';
+    };
+    // The whole rule when it changed; the description alone when only it did; a rename.
+    assert.match(await command({ op: 'set', Name: 'EditRecords', Role: ['Admin', 'Manager', 'Viewer'], Claim: [], Authenticated: false }),
+      /^(dotnet )?izzy policy set EditRecords --role Admin --role Manager --role Viewer$/);
+    assert.match(await command({ op: 'set', Name: 'EditRecords', Description: 'Changing records.' }), /^(dotnet )?izzy policy set EditRecords --description ["']Changing records\.["']$/);
+    assert.match(await command({ op: 'rename', Name: 'EditRecords', To: 'ChangeRecords' }), /^(dotnet )?izzy policy rename EditRecords --to ChangeRecords$/);
+
+    // Remove, while pages use it: izzy says no, its uses go to the page, nothing is written.
+    posted.length = 0;
+    await fromPage({ type: 'policy', op: 'remove', values: { Name: 'ManageUsers' } });
+    const no = posted.find((m) => (m as { type: string }).type === 'policyRefused') as { name: string; uses?: { path: string }[] } | undefined;
+    assert.ok(no && no.name === 'ManageUsers' && (no.uses ?? []).some((u) => u.path === 'Components/Pages/Settings/Team.razor'), JSON.stringify(posted));
+    assert.deepStrictEqual(differences(), [], 'A refused remove writes nothing.');
+
+    // Viewer gets in too: reviewed in the page, written with --expect, read again, undone.
+    posted.length = 0;
+    const done = fromPage({ type: 'policy', op: 'set', values: { Name: 'EditRecords', Role: ['Admin', 'Manager', 'Viewer'], Claim: [], Authenticated: false } });
+    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.deepStrictEqual(r.files.map((f) => f.path), ['Security/Policies.cs']);
+    await fromPage({ type: 'decide', apply: true });
+    await done;
+    assert.ok(izzyRuns.some((a) => a[0] === 'policy' && a[1] === 'set' && a.includes('--expect')), 'Written with --expect.');
+    await until(() => (lastState()?.view.policies?.policies.find((p) => p.name === 'EditRecords')?.roles.includes('Viewer') ? true : undefined));
+    assert.ok(posted.some((m) => (m as { type: string; name?: string }).type === 'select' && (m as { name?: string }).name === 'EditRecords'));
+    await fromPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+
+    // A rename changes the constant and every use: many files, one review.
+    posted.length = 0;
+    const renamed = fromPage({ type: 'policy', op: 'rename', values: { Name: 'ViewAudit', To: 'SeeAudit' } });
+    const rr = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.ok(rr.files.some((f) => f.path === 'Security/Policies.cs') && rr.files.length >= 2, JSON.stringify(rr.files));
+    await fromPage({ type: 'decide', apply: false });
+    await renamed;
+    assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
     closeConfigure();
   });
 

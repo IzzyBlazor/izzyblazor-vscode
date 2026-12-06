@@ -145,4 +145,43 @@ For each section: the usual case in SuperCRM (the data above), empty (no sign-in
 
 ## Decisions
 
-(Filled in from the product owner's answers on the canvas.)
+From the board "Roles and access" (`project/RolesAccess.dc.html` on the Configure canvas, https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y, Dec 6; no comments on it, so its recommendations stand). Build order: 45, 47, 44, 41, one build and test each.
+
+### Preview as (41), boards A1 to A10
+
+- **Where:** a person button in the Preview's toolbar, after the address field. As **Me** it's quiet: a person icon and "Me" in the toolbar's own colour. As anyone else it's loud on purpose, like a private window: the button in one theme colour (`statusBarItem.warningBackground`, the same in every theme; the board's orange is illustrative) with the name, a band under the toolbar ("Previewing as Viewer (acts as taylor@northstar.example). Your own account isn't used." **Back to Me**), and a frame of that colour round the page.
+- **Narrow (under 620 px):** the person button never goes into ⋯; it shrinks to the name. The band and frame stay.
+- **The list** (izzy's order, groups): Built in (Me "As you're signed in now", Signed out "A visitor"), Roles ("Acts as <email>"), Policies · someone who has it (the name, then izzy's description cut on a second line, then the roles), Your own (name, then roles and claims). Then **Add a Person to Preview As…** (opens Settings › Sign-in's people) and **Check This Page as Everyone** (the audit). Picking reloads the page.
+- **Refused:** the band says the app's sentence ("Preview refused: …"), "The page is shown as Me.", **Retry**, **Back to Me**; the button shows what the page really is (Me) with a warning, never the person asked for.
+- **Didn't take** (no `X-Izzy-Preview` answer): the button reads **Unknown**; the band: "Not sure who this page is shown as. The app didn't say: it may not be running in Development, or its IzzyBlazor is older than alpha.34." Retry, Back to Me.
+- **First use without izzy's piece:** the Preview shows a card instead of the page: "Preview as Admin needs izzy's preview piece in Program.cs", what the two lines do, **Review the Change** (the usual review, `preview add`), **Not Now**; after Apply the app restarts and opens as the person chosen.
+- **No sign-in:** the list holds only "<App> has no sign-in, so there's no one else to be: every visitor sees the same pages." and **Add Individual Accounts…**.
+- **Accessibility (A9):** a **Check as** menu in the view's title (the same list). Each result says who: "/deals as Viewer · 2 problems". A page that person can't open is skipped and says so ("not allowed: skipped"); its lock offers the people who may open it, and **Check as Everyone** runs it once per role.
+- **Your own people (A10)** live on Settings › Sign-in under the accounts, "People to preview as": rows (name, roles · claims · account or "no account", Preview As) and a New person form (Name, Roles from the app's roles as checkboxes, Claims optional with + Claim, Acts as an account optional, "None: a made-up person"). A reviewed change to `.izzy/preview.json` (`preview persona add|remove`), with the bar and command.
+
+### Users (44), boards U1 to U6
+
+- On the Sign-in tab under Individual accounts, a section **Accounts** ("Accounts are read from <App>'s database."): a filter, then a table (account, roles, actions). With thousands, the first 50 show; the filter searches them all.
+- **Change Roles** opens the row in place with the roles as checkboxes. The confirm is **in the page, in words, not a modal**: "Changes the database now. There's no Undo: change them back the same way." and a button naming the result ("Give Alex Manager and Viewer"), Cancel. After: "Alex now has Manager and Viewer. They get them at their next sign-in."
+- An unconfirmed account says **Not confirmed** and offers **Confirm Email**.
+- **Add a Person…** (above the table): Email, Roles, button "Add Morgan as Admin", Cancel, "Changes the database now. No Undo." After: "Added morgan@… with Admin. They set their password with this link:" izzy's link with copy, **Open in the Preview**, **Open in Browser**; "The link works in Development. An app that signs in by email sends people to its login page instead."
+- **No accounts:** "Nobody has an account yet. Add the first one here, or let people register at /Account/Register." Add a Person….
+- **Can't open the database:** "izzy can't read the accounts." izzy's reason quoted, what to do, **Open Settings › Database**, Copy `dotnet ef database update`.
+- The Sign-in row's inline Give a User Roles (Quick Picks) stays as the shortcut.
+
+### Policies (45), boards P1 to P4
+
+- The status line: "4 policies guard 37 places in <App>." (the uses' total). The list's rows: name, roles · N uses.
+- **Who gets in is the selected policy's form**: Roles as checkboxes, "Or Anyone signed in" (every account, whatever its roles), Claims optional with + Claim, Description ("Shown in Preview as's list and on this page."). Once something changes, the bar: "Changes EditRecords: Viewer gets in too. 14 places use it.", **Review Changes**, the command (`policy set …`).
+- **Rename… and Remove…** sit by the name. Rename turns the heading into a field ("A C# name. Every use in the app changes with it."); the bar: "Renames EditRecords to ChangeRecords in 12 files (14 places).", `policy rename … --to …`, Review Changes.
+- **Remove refused** (in use), as the Colors tab: "ManageUsers is used in 3 places. Take it out of these first, then remove it." with each use a link. Unused: Remove reviewed.
+- **Uses from izzy**, with the line's text in the editor's font under each: Pages behind it (address, file:line) and Also checked in (file:line, text), each cut with Show all N.
+- **Preview as someone who has it / someone who hasn't** under the description (built with 41).
+- **Permissions app:** Who gets in read-only as chips, no Rename or Remove, "This app uses permissions: who gets in is set on the Roles page, in the running app. They can't be changed or renamed here." **Open /admin/roles in the Preview**.
+
+### Removing a way to sign in (47), boards R1 to R4
+
+- **Remove…** on each way that's set up, opening a card **in place under the row**, not a modal: "Remove Google sign-in", what people lose ("People who signed in with Google keep their accounts, but can't use Google until they set a password or it's added back."), what goes (Program.cs's call, the package, the settings), what stays (the client secret in user secrets, izzy doesn't touch it), **Review the Removal**, Cancel, "The review shows each change; Undo puts it all back."
+- **Refused:** izzy's sentence and the things to delete first, each a link (a login on top: "Remove it first").
+- **"Replaces Individual accounts" becomes Switch to <Way>…**: one flow, two reviews. A card: "Switch to Microsoft Entra ID. Two changes, each reviewed and each with Undo. Nobody can sign in between them, so do both in one sitting." Steps 1 Remove Individual accounts (the accounts' data stays), 2 Add the way; **Review Step 1: Remove**, Cancel.
+- **After removing Individual:** the result says what was deleted, Undo, Build the App; "The 3 accounts, ApplicationDbContext and its migrations are still there: nothing was deleted from the database."; izzy's warning about pages that still ask for sign-in; **Next: Continue: Add Entra ID** when switching.
