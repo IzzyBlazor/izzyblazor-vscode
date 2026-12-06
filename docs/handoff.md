@@ -476,3 +476,10 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** `user add` fills the account's required columns the way the app's Register page would (the kit's `Created` is the time it's made), or, where it can't know a value, the dry run refuses with which column and why, so the page can say so before anyone clicks Add.
     - **Why:** Add a Person… is how an app gets its first admin; in the CRM kit app it fails after the person confirmed a database change.
     - **Stopgap:** izzy's sentence shows in the page ("Nothing changed").
+
+## Settings › Email (Dec 6)
+
+62. **`email add smtp --from` takes a name and only warns.** In SuperCRM (izzy 0.1.0-alpha.35), `izzy email add smtp --host localhost --port 1025 --from Maliwaln8 --dry-run --json` succeeds with the warning `--from is an email address, such as noreply@example.com, not "Maliwaln8": the name goes in --from-name.`, and Apply would write it. The schema's `From` (`email add smtp --help --json`) has no `format` or `pattern`, so the Email page can't tell before the review.
+    - **Asked:** `From` in the schema with `"format": "email"` (or a `pattern` with `x-pattern-message`), and the dry run refusing a value that isn't an address (exit 1, the same sentence), as `set` and `add` refuse other values that can't work. Same for `email set --from`.
+    - **Why:** an app that sends from a name fails at the first email, long after the setting was made. The page checks fields as they're typed from izzy's schema; this one has nothing to check against.
+    - **Stopgap:** the Email page checks From itself (`fromBad` in `configure.js`: something@something) and says "Add an email address, such as noreply@example.com. Put the name in From name." under the field, with Review Changes waiting.

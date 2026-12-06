@@ -147,15 +147,19 @@ suite('Configure', () => {
   test('Email in the page: review beside it, Apply, Undo; Discard writes nothing', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'email' });
     const st = await until(() => lastState());
-    // izzy's presets reach the page (Start from), each with the settings it fills.
-    const presets = (st.view.email!.settings as unknown as { 'x-presets'?: { id: string; values: Record<string, unknown> }[] })['x-presets'] ?? [];
-    assert.deepStrictEqual(presets.map((p) => p.id), ['mailpit', 'resend', 'sendgrid', 'other']);
-    assert.strictEqual(presets[0].values.Host, 'localhost');
+    // An app with email set up gets `email set` (Israel's SuperCRM has had it since Dec 6); one without, `email add smtp` and izzy's presets.
+    const add = !st.view.email!.provider;
+    if (add) {
+      // izzy's presets reach the page (Start from), each with the settings it fills.
+      const presets = (st.view.email!.settings as unknown as { 'x-presets'?: { id: string; values: Record<string, unknown> }[] })['x-presets'] ?? [];
+      assert.deepStrictEqual(presets.map((p) => p.id), ['mailpit', 'resend', 'sendgrid', 'other']);
+      assert.strictEqual(presets[0].values.Host, 'localhost');
+    }
     // The command shown as the settings are typed.
     posted.length = 0;
     await fromPage({ type: 'command', tab: 'email', values: { Host: 'smtp.example.com', From: 'noreply@example.com' } });
     const cmd = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
-    assert.match(cmd?.text ?? '', /izzy email add smtp --host smtp\.example\.com --from noreply@example\.com/);
+    assert.match(cmd?.text ?? '', add ? /izzy email add smtp --host smtp\.example\.com --from noreply@example\.com/ : /izzy email set --host smtp\.example\.com --from noreply@example\.com/);
     assert.ok(!/--project/.test(cmd!.text), 'The shown command leaves out --project.');
     posted.length = 0;
     await fromPage({ type: 'command', tab: 'email', values: { Host: 'smtp.example.com', From: 'noreply@example.com', Password: 'not-sent' } });
@@ -170,8 +174,12 @@ suite('Configure', () => {
       return { r, done };
     };
     let { r, done } = await review();
-    assert.ok(r.files.some((f) => f.path === 'Email/EmailSender.cs' && f.kind === 'new' && f.added > 0), JSON.stringify(r.files));
-    assert.ok(r.files.some((f) => f.path === 'Program.cs' && f.kind === 'changed'));
+    if (add) {
+      assert.ok(r.files.some((f) => f.path === 'Email/EmailSender.cs' && f.kind === 'new' && f.added > 0), JSON.stringify(r.files));
+      assert.ok(r.files.some((f) => f.path === 'Program.cs' && f.kind === 'changed'));
+    } else {
+      assert.ok(r.files.some((f) => f.path === 'appsettings.json' && f.kind === 'changed'), JSON.stringify(r.files));
+    }
     assert.ok(!shown.some((s) => /Apply\?$|^Before you review/.test(s.message)), `Nothing asked outside the page: ${shownText()}`);
     await fromPage({ type: 'decide', apply: false });
     await done;
@@ -185,8 +193,8 @@ suite('Configure', () => {
     const applied = posted.find((m) => (m as { type: string }).type === 'applied') as { what: string } | undefined;
     assert.ok(applied, 'The page should say it was applied.');
     const changed = differences();
-    assert.ok(changed.includes('added Email/EmailSender.cs') && changed.includes('changed Program.cs'), changed.join(', '));
-    const write = izzyRuns.find((a) => a[0] === 'email' && a[1] === 'add' && a.includes('--expect'));
+    assert.ok(add ? changed.includes('added Email/EmailSender.cs') && changed.includes('changed Program.cs') : changed.includes('changed appsettings.json'), changed.join(', '));
+    const write = izzyRuns.find((a) => a[0] === 'email' && a[1] === (add ? 'add' : 'set') && a.includes('--expect'));
     assert.ok(write && !write.includes('--password-stdin'), 'Written with --expect, no password.');
     await fromPage({ type: 'undo' });
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');

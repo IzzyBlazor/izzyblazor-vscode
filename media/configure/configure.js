@@ -317,7 +317,8 @@
     // Settings: izzy's, in its order, Port beside Security.
     const picked = set ? undefined : presetsOf().find((x) => x.id === preset);
     // A preset's password hint replaces the field's own line.
-    const f = (n) => (p[n] ? field('email', n, p[n], n === 'Password' ? { ...EMAIL[n], has: !!e.password?.set, ...(picked?.passwordHint ? { help: picked.passwordHint } : {}) } : EMAIL[n]) : '');
+    const f = (n) => (p[n] ? field('email', n, p[n], n === 'Password' ? { ...EMAIL[n], has: !!e.password?.set, ...(picked?.passwordHint ? { help: picked.passwordHint } : {}) }
+      : n === 'From' ? { ...EMAIL[n], ...(fromBad() ? { help: '' } : {}), note: `<p class="bad" id="fromBad"${fromBad() ? '' : ' hidden'}>${esc(FROM_BAD)}</p>` } : EMAIL[n]) : '');
     const list = presetsOf();
     const presets = set || !list.length ? '' : `<vscode-label>Start from</vscode-label><div class="seg" role="group" aria-label="Start from">${list.map((x) => `<button data-preset="${esc(x.id)}" aria-pressed="${preset === x.id}">${esc(x.title)}</button>`).join('')}</div>${picked ? `<p class="preset">${esc(picked.description)}${picked.docs ? ` <button class="link" data-link="${esc(picked.docs)}">Learn More</button>` : ''}</p>` : ''}`;
     const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up Email'}</h2>${presets}
@@ -326,8 +327,17 @@
     return st + `<div class="cols">${left}${right}</div>`;
   }
 
+  /** izzy only warns when From isn't an email address (it sends the name as one), so the page says so as it's typed and waits. */
+  const FROM_BAD = 'Add an email address, such as noreply@example.com. Put the name in From name.';
+  function fromBad() {
+    const p = view.email?.settings?.properties;
+    const v = p?.From ? String(shownValue('email', 'From', p.From) || '').trim() : '';
+    return v !== '' && !/^[^@\s]+@[^@\s]+$/.test(v);
+  }
+
   function emailBar() {
     const e = view.email, p = e.settings.properties, set = !!e.provider;
+    if (fromBad()) { return barHtml('email', 'From address needs an email address, such as noreply@example.com.', false); }
     if (!set) {
       const ready = shownValue('email', 'Host', p.Host) !== '' && shownValue('email', 'From', p.From) !== '';
       return barHtml('email', ready ? 'izzy shows the files it changes before anything is written.' : 'Fill in Server and From address. Then izzy shows the files it will change before anything is written.', ready);
@@ -1264,6 +1274,12 @@
     if (!hasForm(tab)) { return; }
     const p = FORMS[tab].props();
     for (const el of document.querySelectorAll('[data-field]')) { if (p[el.dataset.field]) { el.classList.toggle('mod', modified(tab, el.dataset.field, p[el.dataset.field])); } }
+    if (tab === 'email' && $('fromBad')) {
+      const bad = fromBad();
+      $('fromBad').hidden = !bad;
+      const help = document.querySelector('[data-field="From"] .help');
+      if (help) { help.hidden = bad; } else if (!bad) { $('fromBad').insertAdjacentHTML('beforebegin', `<p class="help">${esc(EMAIL.From.help)}</p>`); }
+    }
     const old = $('bar');
     const t = document.createElement('div');
     t.innerHTML = FORMS[tab].bar();
