@@ -439,6 +439,8 @@
   /** izzy's note splits in two: the model's own, and the address its pages would take that another page has (hand-off 40). */
   const ROUTE_NOTE = /[^.:]*is already the route of[^:]*:[^.]*\.?/;
   const modelNotes = (m) => { const n = String(m.note || ''), r = n.match(ROUTE_NOTE)?.[0] || ''; return [n.replace(r, '').trim(), r.trim()]; };
+  /** The picked model's own note from izzy, under the list (the rows carry names only): "UserRow's key Id is typed by people…". */
+  const pickedNote = () => { const m = !several() && modelOf(); const own = m && m.modes.length ? modelNotes(m)[0] : ''; return own ? noteText(own) : ''; };
   /** izzy's refusal of a taken address from its preview of the values shown now; "" once they change. */
   function routeTaken() {
     const s = summary[K(item)];
@@ -481,15 +483,14 @@
       const links = (m.references || []).map((r) => r.target).filter((x, i, a) => a.indexOf(x) === i);
       const facts = `${plural(cs.length, 'field', 'fields')}${links.length ? ` · links ${links.slice(0, 3).join(', ')}${links.length > 3 ? '…' : ''}` : ''}`;
       const only = usable && m.modes.length === 1;
-      const chips = !usable ? '' : only ? `<span class="chip">${m.modes[0] === 'Pages' ? 'Pages only' : 'Grid only'}</span>${m.modes[0] === 'Pages' ? pro() : ''}` : m.modes.map((x) => `<span class="chip">${x}</span>`).join('');
-      const [own, route] = modelNotes(m);
-      // The address note is about izzy's address: gone once the person has typed their own for this model.
-      const routeNote = route && usable && !(on && !sev && String(C().Route ?? '').trim()) ? `<div class="mnote">${esc(noteText(route))}</div>` : '';
-      const note = (!own ? '' : usable ? `<div class="mnote">${only ? `This model can use ${m.modes[0] === 'Pages' ? 'Pages' : 'Data Grid'} only: ` : ''}${esc(noteText(own))}</div>`
-        : `<div class="mnote">This model can’t be used: ${esc(noteText(own))} <button class="link" data-openmodel="${esc(m.path)}" data-line="${m.line}">Open ${esc(base(m.path))}</button></div>`) + routeNote;
+      // Names only (D1): a label just where a model differs, one mode only or why it can't be used; the rest in the tooltip.
+      const chips = only ? `<span class="chip">${m.modes[0] === 'Pages' ? 'Pages only' : 'Grid only'}</span>${m.modes[0] === 'Pages' ? pro() : ''}` : '';
+      const own = modelNotes(m)[0];
+      const note = usable || !own ? '' : `<div class="mnote">${esc(noteText(own))} <button class="link" data-openmodel="${esc(m.path)}" data-line="${m.line}">Open ${esc(base(m.path))}</button></div>`;
+      const tip = [facts, usable && own ? noteText(own) : ''].filter(Boolean).join('. ');
       const mark = !usable ? icon('circle-slash', 'mx') : `<span class="${sev ? 'mbx' : 'mrd'} ${on ? 'on' : ''}">${sev && on ? icon('check') : ''}</span>`;
-      return `<div class="mrow ${on ? 'on' : ''} ${usable ? '' : 'off'}" role="${sev ? 'checkbox' : 'radio'}" aria-checked="${on}" aria-disabled="${!usable}" tabindex="${usable ? 0 : -1}" data-model="${esc(m.name)}">
-        ${mark}<div class="mtext"><div><b>${esc(m.name)}</b> <span class="mf">${esc(facts)}</span></div>${note}</div><div class="mchips">${chips}</div></div>`;
+      return `<div class="mrow ${on ? 'on' : ''} ${usable ? '' : 'off'}" role="${sev ? 'checkbox' : 'radio'}" aria-checked="${on}" aria-disabled="${!usable}" tabindex="${usable ? 0 : -1}" data-model="${esc(m.name)}" title="${esc(tip)}">
+        ${mark}<div class="mtext"><div><b>${esc(m.name)}</b></div>${note}</div><div class="mchips">${chips}</div></div>`;
     }).join('');
     const t = view.tables;
     const foot = t && t.noModel.length ? `<div class="mfoot">${icon('database', 'dim')}<span>${plural(t.noModel.length, 'table has', 'tables have')} no model: ${esc(t.noModel.slice(0, 4).join(', '))}${t.noModel.length > 4 ? '…' : ''}.</span><vscode-button secondary id="toTables">Make Models from Tables…${pro() ? ` ${pro()}` : ''}</vscode-button></div>` : '';
@@ -497,7 +498,7 @@
       <div class="mtop"><vscode-textfield id="mfilter" value="${esc(filterText)}" placeholder="Filter the ${all.length} models" aria-label="Filter the models"></vscode-textfield>
         <vscode-checkbox id="several" label="Several at once" ${sev ? 'checked' : ''}></vscode-checkbox>${pro()}</div>
       <div class="mbox" role="${sev ? 'group' : 'radiogroup'}" aria-label="Model">${rows || `<div class="mnone dim">No model is called “${esc(filterText)}”.</div>`}${foot}</div>
-      ${under('Model', 'Every model class in the app. One that can’t be used says why. Picking one only shows its fields below.')}</div>`;
+      ${under('Model', pickedNote() || 'Every model class in the app. A label shows only where one is different: Pages only, or why it can’t be used.')}</div>`;
   }
 
   function tabsHtml() {
