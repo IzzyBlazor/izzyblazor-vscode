@@ -387,6 +387,38 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('Remove a way to sign in: refused for the CRM kit’s accounts; Google removed in the page, then undone', async () => {
+    await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
+    await until(() => lastState()?.view.signIn);
+    // The CRM kit's accounts: izzy's sentence comes back to the page, nothing written, nothing shown outside.
+    posted.length = 0;
+    await fromPage({ type: 'removeWay', way: 'individual' });
+    const no = posted.find((m) => (m as { type: string }).type === 'wayRefused') as { way: string; message: string } | undefined;
+    assert.ok(no && no.way === 'individual' && /CRM kit/.test(no.message), JSON.stringify(posted));
+    assert.deepStrictEqual(differences(), [], 'A refused removal writes nothing.');
+    assert.ok(!shown.some((s) => /CRM kit/.test(s.message)), `Nothing shown outside the page: ${shownText()}`);
+
+    // Google added (no secret), then removed: reviewed in the page, written with --expect, undone.
+    const added = fromPage({ type: 'review', tab: 'auth', way: 'google', values: { ClientId: 'test-client' } });
+    await until(() => posted.find((m) => (m as { type: string }).type === 'review'), 60_000);
+    await fromPage({ type: 'decide', apply: true });
+    await added;
+    await until(() => (lastState()?.view.signIn?.ways.find((w) => w.id === 'google')?.has ? true : undefined));
+    const withGoogle = fs.readFileSync(file('Program.cs'), 'utf8');
+    posted.length = 0;
+    const removed = fromPage({ type: 'removeWay', way: 'google' });
+    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.ok(r.files.some((f) => f.path === 'Program.cs'), JSON.stringify(r.files));
+    await fromPage({ type: 'decide', apply: true });
+    await removed;
+    assert.ok(izzyRuns.some((a) => bare(a).slice(0, 3).join(' ') === 'auth remove google' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join(' | '));
+    assert.ok(posted.some((m) => (m as { type: string; way?: string }).type === 'wayRemoved' && (m as { way?: string }).way === 'google'), JSON.stringify(posted));
+    await until(() => (lastState()?.view.signIn?.ways.find((w) => w.id === 'google')?.has === false ? true : undefined));
+    await fromPage({ type: 'undo' });
+    assert.strictEqual(fs.readFileSync(file('Program.cs'), 'utf8'), withGoogle, 'Undo puts Google back.');
+    closeConfigure();
+  });
+
   test('Check the Connection in the page: izzy’s answer is kept with the time', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     await until(() => lastState());

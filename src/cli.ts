@@ -193,6 +193,8 @@ export interface ChangeSet {
   creates: { path: string; text?: string; base64?: string }[];
   inserts: { path: string; offset: number; length: number; text: string; originalHash: string }[];
   packages: { id: string; version: string }[];
+  /** Files izzy deletes (auth remove), relative to the app folder. */
+  deletes: string[];
   conflicts: string[];
   warnings: string[];
   settings: Record<string, unknown>;
@@ -215,6 +217,7 @@ export function changeset(raw: Partial<ChangeSet> | null | undefined): ChangeSet
     creates: r.creates ?? [],
     inserts: r.inserts ?? [],
     packages: r.packages ?? [],
+    deletes: (r.deletes ?? []).map((d) => (typeof d === 'string' ? d : (d as { path: string }).path)).filter(Boolean),
     conflicts: r.conflicts ?? [],
     warnings: r.warnings ?? [],
     settings: r.settings ?? {},

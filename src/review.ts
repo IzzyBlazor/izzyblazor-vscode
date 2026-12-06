@@ -37,7 +37,7 @@ export interface ReviewOptions {
 }
 
 /** A file in a page's review: made, or changed with its added and removed lines. */
-export interface ReviewFile { path: string; kind: 'new' | 'changed'; added: number; removed: number }
+export interface ReviewFile { path: string; kind: 'new' | 'changed' | 'deleted'; added: number; removed: number }
 
 /** What a page shows to review a change, and the diff a click on a file opens. */
 export interface PageReview { files: ReviewFile[]; packages: string[]; open: (path: string) => void;
@@ -74,7 +74,7 @@ async function closeProposed() {
 }
 
 export async function reviewChanges(cs: ChangeSet, opts: ReviewOptions): Promise<ReviewResult> {
-  if (!cs.creates.length && !cs.inserts.length && !cs.packages.length && !cs.secrets) {
+  if (!cs.creates.length && !cs.inserts.length && !cs.deletes.length && !cs.packages.length && !cs.secrets) {
     void vscode.window.showInformationMessage(`${opts.label}: nothing to change. The app already has it.`);
     return 'empty';
   }
@@ -149,6 +149,8 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
     try { snapshot.set(rel, await vscode.workspace.fs.readFile(vscode.Uri.joinPath(opts.root, rel))); } catch { snapshot.set(rel, undefined); }
   };
   for (const f of changed) { await keep(f); }
+  // Deleted files too: Undo writes them back.
+  for (const f of cs.deletes) { await keep(f); }
   await keep('.izzy/items.json');
   if (cs.packages.length) {
     for (const p of await vscode.workspace.findFiles(new vscode.RelativePattern(opts.root, '*.csproj'))) { await keep(path.relative(opts.root.fsPath, p.fsPath).split(path.sep).join('/')); }
@@ -170,10 +172,10 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   }
   const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
   if (!opts.direct && !opts.page) { await openMainFile(created, opts.root); }
-  const what = await offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct || !!opts.page);
+  const what = await offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct || !!opts.page, cs.deletes);
   // A page says it itself, with Undo and Build the App beside it.
   if (opts.page) { opts.page.applied?.(what, created.map((c) => c.path), [...changed]); return 'applied'; }
-  if ((cs.inserts.length || cs.packages.length) && opts.build !== false && !opts.direct) { await afterApply(opts.root); }
+  if ((cs.inserts.length || cs.deletes.length || cs.packages.length) && opts.build !== false && !opts.direct) { await afterApply(opts.root); }
   return 'applied';
 }
 
@@ -224,9 +226,17 @@ async function askInPage(cs: ChangeSet, opts: ReviewOptions, changed: string[], 
     if (cs.conflicts.includes(c.path)) { continue; }
     files.push({ path: c.path, kind: 'new', added: c.text !== undefined ? c.text.split(/\r?\n/).length : 0, removed: 0 });
   }
+  for (const d of cs.deletes) {
+    let lines = 0;
+    try { lines = Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(opts.root, d))).toString('utf8').split(/\r?\n/).length; } catch { /* gone already */ }
+    files.push({ path: d, kind: 'deleted', added: 0, removed: lines });
+  }
   const open = (file: string) => {
     const uri = vscode.Uri.joinPath(opts.root, file);
-    if (changed.includes(file)) {
+    if (cs.deletes.includes(file)) {
+      // Still there until izzy deletes it: the file as it is.
+      void vscode.window.showTextDocument(uri, { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
+    } else if (changed.includes(file)) {
       void vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.from({ scheme: PROPOSED, path: `/${file}` }),
         `${path.basename(file)}: proposed change`, { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
     } else {
@@ -262,6 +272,7 @@ async function askToApply(cs: ChangeSet, opts: ReviewOptions, changed: string[])
   const parts = [
     cs.creates.length ? `${cs.creates.length} new ${cs.creates.length === 1 ? 'file' : 'files'}` : '',
     changed.length ? `${changed.length} changed ${changed.length === 1 ? 'file' : 'files'}` : '',
+    cs.deletes.length ? `${cs.deletes.length} deleted ${cs.deletes.length === 1 ? 'file' : 'files'}` : '',
     cs.packages.length ? `${cs.packages.map((p) => p.id).join(', ')} added` : '',
     cs.secrets ? 'the secret to user secrets on this machine' : '',
   ].filter(Boolean);
@@ -360,16 +371,18 @@ export async function undoLastChange(confirm = true) {
  * is kept unless the person says to put it back anyway.
  */
 async function offerUndo(label: string, created: ChangeSet['creates'], root: vscode.Uri, folders: string[] = [],
-  files?: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> }, changedPaths: string[] = [], quiet = false) {
+  files?: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> }, changedPaths: string[] = [], quiet = false, deleted: string[] = []) {
   const names = created.map((c) => c.path);
   // The files the change edits, as the review showed them; not the project files kept only for added packages.
   const changedFiles = changedPaths;
   const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
   // "Created Hero.razor." "Changed Reports.razor." "Created 2 files and changed 2."
-  const what = names.length && changedFiles.length
-    ? `Created ${count(names.length)} and changed ${changedFiles.length}`
-    : names.length ? `Created ${fileList(names)}` : changedFiles.length ? `Changed ${fileList(changedFiles)}` : `Added ${label} to the app`;
-  setLastChange({ label, run: (confirm) => undo(label, created, root, folders, files, changedFiles, confirm) });
+  const what = deleted.length
+    ? `Deleted ${deleted.length === 1 ? path.basename(deleted[0]) : count(deleted.length)}${changedFiles.length && names.length ? ',' : changedFiles.length ? ' and' : ''}${changedFiles.length ? ` changed ${changedFiles.length === 1 ? path.basename(changedFiles[0]) : changedFiles.length}` : ''}${names.length ? ` and created ${names.length}` : ''}`
+    : names.length && changedFiles.length
+      ? `Created ${count(names.length)} and changed ${changedFiles.length}`
+      : names.length ? `Created ${fileList(names)}` : changedFiles.length ? `Changed ${fileList(changedFiles)}` : `Added ${label} to the app`;
+  setLastChange({ label, run: (confirm) => undo(label, created, root, folders, files, changedFiles, confirm, deleted) });
   if (quiet) { return what; }
   void vscode.window.showInformationMessage(`${what}.`, 'Undo').then((choice) => { if (choice === 'Undo') { void undoLastChange(false); } });
   return what;
@@ -378,7 +391,7 @@ async function offerUndo(label: string, created: ChangeSet['creates'], root: vsc
 /** Takes a change back. False when the person cancelled, so it can still be undone later. */
 async function undo(label: string, created: ChangeSet['creates'], root: vscode.Uri, folders: string[],
   files: { before: Map<string, Uint8Array | undefined>; written: Map<string, Uint8Array | undefined> } | undefined, changedFiles: string[],
-  confirm: boolean): Promise<boolean> {
+  confirm: boolean, deleted: string[] = []): Promise<boolean> {
   // Changed files edited since: Undo would lose those edits, so ask.
   const edited: string[] = [];
   for (const rel of files?.before.keys() ?? []) {
@@ -404,6 +417,7 @@ async function undo(label: string, created: ChangeSet['creates'], root: vscode.U
     const parts = [
       made.length ? `deletes ${made.length === 1 ? `${path.basename(made[0])}, which it made` : `the ${made.length} files it made`}` : '',
       changedFiles.length ? `puts back ${names(changedFiles)} as ${changedFiles.length === 1 ? 'it was' : 'they were'}` : '',
+      deleted.length ? `brings back ${deleted.length === 1 ? `the deleted ${path.basename(deleted[0])}` : `the ${deleted.length} deleted files`}` : '',
     ].filter(Boolean);
     const detail = parts.length ? `${parts.join(' and ').replace(/^./, (c) => c.toUpperCase())}.` : undefined;
     const go = await vscode.window.showWarningMessage(`Undo ${label}?`, { modal: true, detail }, 'Undo');
@@ -416,7 +430,11 @@ async function undo(label: string, created: ChangeSet['creates'], root: vscode.U
     if (edited.includes(rel) && !restoreEdited) { continue; }
     const uri = vscode.Uri.joinPath(root, rel);
     try {
-      if (bytes) { await vscode.workspace.fs.writeFile(uri, bytes); } else { await vscode.workspace.fs.delete(uri); }
+      if (bytes) {
+        // A deleted file's folder may have gone with it.
+        await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, '..'));
+        await vscode.workspace.fs.writeFile(uri, bytes);
+      } else { await vscode.workspace.fs.delete(uri); }
       // An open editor with unsaved edits doesn't reload from disk: revert it to what was just put back.
       const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
       if (open?.isDirty) {

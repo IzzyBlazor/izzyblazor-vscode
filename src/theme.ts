@@ -1059,7 +1059,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.go
   body { margin: 0; padding: 0; }
   html, body { height: 100%; }
   /* The tab strip, as on the Settings page. */
-  .stabs { display: flex; flex-wrap: wrap; padding: 0 24px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884)); }
+  .stabs { display: flex; flex-wrap: wrap; padding: 0 24px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884));
+    position: sticky; top: 0; z-index: 20; background: var(--vscode-editor-background); }
   .stab { font: inherit; background: none; border: 0; border-bottom: 1px solid transparent; margin: 0 18px -1px 0; padding: 9px 2px 7px; color: var(--vscode-descriptionForeground); cursor: pointer; }
   .stab:hover { color: var(--vscode-foreground); }
   .stab[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); }

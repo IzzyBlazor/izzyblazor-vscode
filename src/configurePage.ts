@@ -70,6 +70,8 @@ export type PageMessage =
   | { type: 'openFile'; path: string; line?: number }
   /** A change to a policy, reviewed in the page; izzy's refusal (remove, while it's used) comes back as `policyRefused`. */
   | { type: 'policy'; op: PolicyOp; values: Record<string, unknown> }
+  /** Removes a way to sign in (`auth remove`), reviewed in the page. `then`: the way a Switch adds next. */
+  | { type: 'removeWay'; way: string; then?: string }
   /** A permissions app's Roles page, in the Preview. */
   | { type: 'rolesPage' }
   /** Give a User Roles from the Sign-in tab: izzy checks, the IDE asks once, the answer comes back as `rolesResult`. */
@@ -118,6 +120,9 @@ export interface ConfigureHost {
   tables: (project: ProjectInfo) => Promise<DbTables>;
   /** `database pull` (Pro, asked before izzy runs), reviewed in the page with what CRUD pages are behind. */
   pull: (project: ProjectInfo, args: string[], page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  /** `auth remove <way>`, reviewed in the page: applied with izzy's notes, or izzy's refusal. */
+  removeWay: (project: ProjectInfo, way: string, label: string, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void },
+    refused: (message: string) => void) => Promise<{ applied: boolean; notes: string[] }>;
   /** Shows the app's Roles page (where a permissions app sets who gets in) in the Preview. */
   rolesPage: (project: ProjectInfo) => Promise<void>;
   /** A Pro plan: no "Pro" labels (the preview opens Pro features but keeps them). */
@@ -299,6 +304,19 @@ async function onMessage(m: PageMessage) {
       return;
     }
     case 'rolesPage': await c.host.rolesPage(c.project); return;
+    case 'removeWay': {
+      if (c.review) { return; }
+      const title = c.view.signIn?.ways.find((w) => w.id === m.way)?.title ?? m.way;
+      post({ type: 'preparing', tab: 'auth' });
+      let refusal: string | undefined;
+      const r = await c.host.removeWay(c.project, m.way, title, pageReview(c, 'auth'), (msg) => { refusal = msg; }).catch(() => ({ applied: false, notes: [] }));
+      c.review = undefined;
+      if (!r.applied) { post({ type: 'reviewEnd', tab: 'auth' }); }
+      if (refusal) { post({ type: 'wayRefused', way: m.way, message: refusal }); }
+      if (r.applied) { post({ type: 'wayRemoved', way: m.way, then: m.then, notes: r.notes }); }
+      await load();
+      return;
+    }
     case 'giveRoles': {
       const r = await c.host.giveRoles(c.project, { email: m.email, roles: m.roles, confirmEmail: m.confirmEmail });
       post({ type: 'rolesResult', ...(r ?? { cancelled: true }) });

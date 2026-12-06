@@ -1229,6 +1229,21 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
       if (result === 'applied') { izzy.forget(); changed(); }
       return result === 'applied';
     },
+    removeWay: async (p, way, title, page, refused) => {
+      let notes: string[] = [];
+      const result = await dryRunAndReview(['auth', 'remove', way, '--project', p.csproj.fsPath], p, `${title} sign-in`, {
+        page, build: false,
+        // izzy's notes (what stays, what's next) in the review, and kept for the page after.
+        more: (cs) => { notes = (cs as ChangeSet & { notes?: string[] }).notes ?? []; return notes; },
+        refused: async (e) => {
+          if (!(e instanceof CliError) || e.needsAccount || e.needsPro || e.code === -1) { return false; }
+          refused(e.message);
+          return true;
+        },
+      });
+      if (result === 'applied') { izzy.forget(); changed(); }
+      return { applied: result === 'applied', notes };
+    },
     rolesPage: async (p) => {
       // The Roles page izzy adds (`add page roles`): the app's page at an address ending in /roles.
       const route = (await findRoutes(p).catch(() => [] as Route[])).find((r) => /\/roles$/i.test(r.template));

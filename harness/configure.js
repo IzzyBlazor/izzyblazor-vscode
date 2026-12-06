@@ -4,7 +4,7 @@
 // (`izzy app --json`) for the App tab, whose pictures are read from the folder it names, and tables.json
 // (`izzy database tables --json`) for the Database tab's Tables, read as if just now (&pro for a Pro account). Open
 // http://127.0.0.1:5126/?tab=email (or database, auth, policies, app); add &state=review, &state=applied, &state=checked,
-// &state=failed, &state=pending (a migration not applied) or &state=setup (email set up) to see those states, &light for the light theme, &click=<selector> to click something once drawn (repeatable). On Sign-in, &click=[data-way=google] picks a way.
+// &state=failed, &state=pending (a migration not applied) or &state=setup (email set up) to see those states, &light for the light theme, &click=<selector> to click something once drawn (repeatable), &scroll=<px> to scroll the page after the clicks. On Sign-in, &click=[data-way=google] picks a way.
 // Codicons show; VS Code Elements load from media/vendor. Run npm run compile first.
 const path = require('path');
 const fs = require('fs');
@@ -63,10 +63,11 @@ function page(q) {
   const rootStyle = `${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;`.replace(/\s+/g, ' ').replace(/"/g, '&quot;');
   const boot = `<style id="_defaultStyles">body { background-color: transparent; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); margin: 0; padding: 0; } html { background: var(--vscode-editor-background); }</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
- if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}});
+ if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}${q.get('scroll') ? `setTimeout(()=>{window.scrollTo(0,${Number(q.get('scroll'))});setTimeout(()=>{document.body.dataset.scrolled=window.scrollY+':'+Math.round(document.getElementById('areas').getBoundingClientRect().top);},100);},${400 + q.getAll('click').length * 300});` : ''}});
  if(m.type==='giveRoles')setTimeout(()=>post({type:'rolesResult',error:'izzy found no account for '+m.email+'. They need to sign up first.'}),400);
  if(m.type==='pull'&&m.command){const pulled=${JSON.stringify((tables?.tables || []).filter((t) => t.pulled).map((t) => t.name))};post({type:'pullCommand',text:['izzy database pull',...m.pull.tables.filter(t=>!pulled.includes(t)).map(t=>'--table '+t),...m.pull.remove.map(t=>'--remove '+t),!pulled.length&&m.pull.store==='dapper'?'--store dapper':''].filter(Boolean).join(' ')});return;}
  if(m.type==='command'&&m.tab==='policies'){fetch('/policyargs',{method:'POST',body:JSON.stringify(m.values)}).then(r=>r.text()).then(t=>post({type:'command',tab:'policies',text:t}));return;}
+ if(m.type==='removeWay'){post({type:'preparing',tab:'auth'});setTimeout(()=>{post({type:'reviewEnd',tab:'auth'});post({type:'wayRefused',way:m.way,message:'The CRM kit’s team, roles and invites (Security/Policies.cs) are written for Individual accounts, and izzy can’t take them out, so SuperCRM keeps its Individual accounts.'});},300);return;}
  if(m.type==='policy'&&m.op==='remove'){const p=${JSON.stringify((auth.policies || []).map((p) => ({ name: p.name, uses: p.uses || [] })))}.find(x=>x.name===m.values.Name);setTimeout(()=>{post({type:'reviewEnd',tab:'policies'});if(p&&p.uses.length)post({type:'policyRefused',op:'remove',name:p.name,message:'The app still uses '+p.name+'.',uses:p.uses});},300);post({type:'preparing',tab:'policies'});return;}
  if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'||m.tab==='app'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en" style="${rootStyle}"><head><meta charset="utf-8">${boot}

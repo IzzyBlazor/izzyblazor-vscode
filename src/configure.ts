@@ -360,6 +360,12 @@ export interface SignInWay {
   blocked?: string;
   /** The app has it, but this machine has no client secret for it. */
   noSecret?: boolean;
+  /** This machine keeps a client secret for it (user secrets), which removing it leaves there. */
+  secret?: boolean;
+  /** The ways the app has that this one replaces (x-exclusive): Switch removes them first. */
+  replaces?: string[];
+  /** Logins set up on top of this one (x-requires): izzy removes it only after them. */
+  onTop?: string[];
   /** Its settings as `auth add` takes them, defaults the app's values (`authForm`). */
   props: Record<string, SettingSchema>;
   /** Settings shown but not changeable: always on (readOnly), or chosen when it was added (x-fixed). */
@@ -388,6 +394,9 @@ export function signInView(a: AuthState): { ways: SignInWay[]; roles: string[] }
       id: c.id, title: c.title, has: c.has, blocked: c.blocked,
       group: c.id === 'individual' ? 'accounts' : requires[c.id] ? 'login' : 'instead',
       noSecret: !!(have?.secret && !have.secret.set),
+      secret: !!have?.secret?.set,
+      replaces: have ? [] : (list?.['x-exclusive'] ?? []).filter((g) => g.includes(c.id)).flat().filter((o) => o !== c.id && a.providers.some((p) => p.id === o)),
+      onTop: have ? Object.entries(requires).filter(([on, need]) => need === c.id && a.providers.some((p) => p.id === on)).map(([on]) => on) : [],
       props: form.desc.parameters.properties as Record<string, SettingSchema>,
       locked,
       redirectUris: schema?.['x-redirect-uris'] ?? have?.redirectUris ?? [],

@@ -87,6 +87,9 @@
       case 'imageDone': imageBusy = false; if (m.what) { for (const f of m.fields) { delete E(m.tab)[f]; } applied[m.tab] = m.what; } render(); break;
       case 'select': policy = m.name; renaming = null; pRefused = null; delete pEdits[m.name]; keep(); render(); break;
       case 'policyRefused': pRefused = m; render(); break;
+      // A removal izzy refused (its sentence), or one applied with izzy's notes (what stays, what's next).
+      case 'wayRefused': wayRefused = m; way = m.way; switching = null; keep(); render(); break;
+      case 'wayRemoved': removed = m; if (!m.then) { switching = null; } render(); break;
       case 'rolesResult': roles.busy = false; roles.result = m; if (m.done) { roles.email = ''; roles.picked = []; roles.more = ''; roles.confirm = false; } render(); break;
       case 'browsed': {
         const files = m.files || [{ value: m.value, image: m.image }];
@@ -138,7 +141,9 @@
     const done = tab === 'app' && imageBusy ? `<div class="done" role="status"><vscode-progress-ring></vscode-progress-ring><span class="t">Saving…</span></div>` : applied[tab] ? doneHtml(tab) : '';
     if (tab === 'email') { return done + emailHtml(); }
     if (tab === 'database') { return done + databaseHtml(); }
-    if (tab === 'auth') { return done + authHtml(); }
+    // After a removal, izzy's notes under the line with Undo: what stays (the accounts' data) and what's next.
+    const notes = tab === 'auth' && applied.auth && removed?.notes?.length ? `<ul class="warnings notes">${removed.notes.map((x) => `<li>${icon('info')}<span>${esc(x)}</span></li>`).join('')}</ul>` : '';
+    if (tab === 'auth') { return done + notes + authHtml(); }
     if (tab === 'app') { return done + appHtml(); }
     return done + policiesHtml();
   }
@@ -166,9 +171,14 @@
   function reviewHtml(r) {
     const n = r.files.length;
     const head = n ? `Review: ${plural(n, 'file', 'files')} will change` : 'Review: no files change';
-    const files = r.files.map((f) => `<li><button class="file" data-diff="${esc(f.path)}" title="${f.kind === 'new' ? 'Show the new file' : 'Show the change'} beside this page">
-      ${icon(f.kind === 'new' ? 'new-file' : 'diff-modified')}<span class="p">${esc(f.path)}</span><span class="kind">${f.kind === 'new' ? 'New' : 'Changed'}</span>
-      ${f.added ? `<span class="plus">+${f.added}</span>` : ''}${f.removed ? `<span class="minus">−${f.removed}</span>` : ''}</button></li>`).join('');
+    const KIND = { new: ['new-file', 'New', 'Show the new file'], changed: ['diff-modified', 'Changed', 'Show the change'], deleted: ['trash', 'Deleted', 'Show the file as it is now'] };
+    const row = (f) => `<li><button class="file" data-diff="${esc(f.path)}" title="${KIND[f.kind][2]} beside this page">
+      ${icon(KIND[f.kind][0])}<span class="p">${esc(f.path)}</span><span class="kind">${KIND[f.kind][1]}</span>
+      ${f.added ? `<span class="plus">+${f.added}</span>` : ''}${f.removed ? `<span class="minus">−${f.removed}</span>` : ''}</button></li>`;
+    // Deleted files (removing a way to sign in deletes dozens): folded under one line when there are many.
+    const gone = r.files.filter((f) => f.kind === 'deleted');
+    const files = r.files.filter((f) => f.kind !== 'deleted').map(row).join('')
+      + (gone.length > 5 ? `<li><details class="gone"><summary>${icon('trash')}<span>Deletes ${gone.length} files</span>${icon('chevron-down', 'chev')}</summary><ul class="files">${gone.map(row).join('')}</ul></details></li>` : gone.map(row).join(''));
     const pkgs = (r.packages || []).map((p) => `<li class="pkg">${icon('package')}<span>${esc(p)} added to the project</span></li>`).join('');
     const secret = r.secret ? `<li class="secret">${icon('lock')}<span>${tab === 'email' || tab === 'database' ? 'The password' : 'The secret'} goes to user secrets on this machine, not shown (${esc(r.secret)})</span></li>` : '';
     return `<section class="review" aria-label="Review"><h2>${head}</h2>
@@ -179,7 +189,7 @@
   }
 
   function doneHtml(t) {
-    const files = /^(Created|Changed)/.test(applied[t]);
+    const files = /^(Created|Changed|Deleted)/.test(applied[t]);
     return `<div class="done" role="status">${icon('pass')}<span class="t">${esc(applied[t])}.</span>${btn('undo', 'Undo', true)}${files ? btn('build', 'Build the App', true) : ''}<vscode-icon name="close" action-icon id="doneClose" label="Dismiss" title="Dismiss (Undo Last Change in the Project view still takes it back)"></vscode-icon></div>`;
   }
 
@@ -627,9 +637,49 @@
     return st + warnList(rest, a) + `<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div>`;
   }
 
+  /** The way whose Remove card is open, the one a Switch is going to, izzy's refusal, and what izzy said after a removal. */
+  let removing = null, switching = null, wayRefused = null, removed = null;
+  const titleOf = (id) => (view.signIn?.ways || []).find((x) => x.id === id)?.title || id;
+  /** Logins on top of the accounts: izzy takes them out first. Each a button to that way. */
+  const onTopHtml = (ids) => `<p>${esc(andList(ids.map(titleOf)))} sign-in ${ids.length > 1 ? 'need' : 'needs'} Individual accounts. Remove ${ids.length > 1 ? 'them' : `${esc(titleOf(ids[0]))} sign-in`} first.</p>
+    <div class="buttons">${ids.map((id) => `<vscode-button secondary data-way="${esc(id)}">Go to ${esc(titleOf(id))} Sign-in</vscode-button>`).join('')}</div>`;
+
+  /** Remove… opened on a way the app has: what people lose, what stays, then the review. */
+  function removeCard(w) {
+    if (w.id === 'individual' && w.onTop?.length) {
+      return `<div class="card warn"><div class="head">${icon('warning')}<span>Remove Individual accounts</span></div>${onTopHtml(w.onTop)}<div class="buttons">${btn('wayRemoveCancel', 'Cancel', true)}</div></div>`;
+    }
+    const lose = w.group === 'login'
+      ? `People who signed in with ${esc(w.title)} keep their accounts, but they can’t sign in until they set a password or you add ${esc(w.title)} sign-in back.`
+      : w.id === 'individual'
+        ? 'Nobody can sign in with these accounts until you add another way to sign in. The accounts stay in the database.'
+        : `Nobody can sign in until you add another way to sign in.`;
+    const secret = w.secret ? `<p>The client secret stays in your user secrets on this machine. Remove it there when you no longer need it.</p>` : '';
+    return `<div class="card"><div class="head">${icon('trash')}<span>Remove ${esc(w.group === 'login' ? `${w.title} sign-in` : w.title)}</span></div>
+      <p>${lose}</p>${secret}
+      <div class="buttons">${btn('wayRemoveReview', 'Review the Removal')}${btn('wayRemoveCancel', 'Cancel', true)}<span class="dim">The review shows each change, and Undo puts it all back.</span></div></div>`;
+  }
+
+  /** "Replaces Individual accounts": Switch removes them, then this way's own form adds it. Two reviews. */
+  function switchCard(w) {
+    const from = w.replaces[0];
+    const fromW = (view.signIn?.ways || []).find((x) => x.id === from);
+    const blockedBy = fromW?.onTop || [];
+    return `<div class="card"><div class="head">${icon('arrow-swap')}<span>Switch to ${esc(w.title)}</span></div>
+      <p>Switching takes two changes. You review each one, and you can undo each one. Nobody can sign in between them, so do both now.</p>
+      <ol class="sw">
+        <li><b>Remove ${esc(titleOf(from))}.</b> <span class="dim">${from === 'individual' ? 'The review lists the files izzy deletes. The accounts stay in the database.' : 'The review shows what changes.'}</span></li>
+        <li><b>Add ${esc(w.title)}.</b> <span class="dim">You fill in ${esc(w.title)}’s settings, then review the change.</span></li></ol>
+      ${blockedBy.length ? onTopHtml(blockedBy) : `<div class="buttons">${btn('switchStep1', 'Review Step 1')}${btn('switchCancel', 'Cancel', true)}</div>`}</div>`;
+  }
+
   function wayHtml(w) {
     const chip = w.has ? '<span class="chip">In use</span>' : w.blocked ? '<span class="chip">Can’t add now</span>' : '<span class="chip">Not added</span>';
-    const head = `<h2 class="title">${esc(w.title)} ${chip}</h2><p class="sub">${esc(summaryOf(w))}</p>`;
+    const title = `<h2 class="title">${esc(w.title)} ${chip}</h2>`;
+    const refused = wayRefused?.way === w.id ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>izzy didn’t remove ${esc(w.group === 'login' ? `${w.title} sign-in` : w.title)}</span></div><p>${esc(wayRefused.message)}</p>${w.onTop?.length ? onTopHtml(w.onTop) : ''}</div>` : '';
+    const step2 = switching === w.id && !w.blocked && !w.has ? status('warn', 'arrow-swap', `<b>Step 2 of 2: add ${esc(w.title)}.</b> Nobody can sign in until you do.`) : '';
+    const head = (w.has ? `<div class="titlerow">${title}<span class="tacts">${btn('wayRemove', 'Remove…', true, 'icon="trash"')}</span></div>` : title)
+      + `<p class="sub">${esc(summaryOf(w))}</p>` + step2 + refused + (removing === w.id && w.has ? removeCard(w) : '');
     const fields = () => Object.entries(w.props).map(([n, s]) => field('auth', n, s, { ...AUTH[n], ...(s.writeOnly || s['x-secret'] ? { has: w.has && !w.noSecret, placeholder: w.has ? undefined : '' } : {}) })).join('');
     const register = () => (w.registerAt ? `<p>Make one at ${w.registerAt.url ? `<button class="link" data-link="${esc(w.registerAt.url)}">${esc(w.registerAt.url.replace(/^https:\/\//, ''))}</button>` : ''} ${esc(w.registerAt.text)}.</p>` : '')
       + (w.redirectUris.length ? `<p class="dim" style="margin:8px 0 4px">${w.redirectUris.length > 1 ? 'Redirect URIs' : 'Redirect URI'}:</p>${w.redirectUris.map((u) => `<div class="cmdline uri"><code class="cmd">${esc(u)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(u)}" label="Copy the address" title="Copy the address"></vscode-icon></div>`).join('')}` : '');
@@ -637,7 +687,10 @@
     if (w.blocked) {
       const needs = w.group === 'login';
       const asks = Object.values(w.props).map((s) => s.title).filter(Boolean);
-      return head + status('warn', 'warning', `<b>${esc(w.title)} ${esc(w.blocked.charAt(0).toLowerCase() + w.blocked.slice(1))}</b>${needs ? '' : ' Removing Individual accounts is something izzy can’t do yet.'}`, needs ? `<vscode-button data-way="individual">Set Up Individual Accounts…</vscode-button>` : '')
+      const swap = !needs && w.replaces?.length;
+      return head + (swap
+        ? (switching === w.id ? switchCard(w) : status('warn', 'arrow-swap', `<b>${esc(w.title)} can’t be used with ${esc(andList(w.replaces.map(titleOf)))}.</b> Switching removes ${esc(andList(w.replaces.map(titleOf)))} first, then adds ${esc(w.title)}.`, btn('switchOpen', `Switch to ${esc(w.title)}…`)))
+        : status('warn', 'warning', `<b>${esc(w.title)} ${esc(w.blocked.charAt(0).toLowerCase() + w.blocked.slice(1))}</b>`, needs ? `<vscode-button data-way="individual">Set Up Individual Accounts…</vscode-button>` : ''))
         + `<h3>What it will ask for</h3>${register()}${asks.length ? `<p>Then you fill in ${esc(andList(asks))}.</p>` : ''}`;
     }
     if (w.id === 'individual') {
@@ -1184,7 +1237,13 @@
       });
     }
     for (const b of document.querySelectorAll('[data-showall]')) { b.addEventListener('click', () => { showAll.add(b.dataset.showall); render(); }); }
-    for (const b of document.querySelectorAll('[data-way]')) { b.addEventListener('click', () => { way = b.dataset.way; keep(); render(); document.querySelector(`[data-way="${way}"]`)?.focus(); }); }
+    for (const b of document.querySelectorAll('[data-way]')) { b.addEventListener('click', () => { if (b.dataset.way !== way) { removing = null; wayRefused = null; } way = b.dataset.way; keep(); render(); document.querySelector(`[data-way="${way}"]`)?.focus(); }); }
+    $('wayRemove')?.addEventListener('click', () => { removing = way; wayRefused = null; render(); });
+    $('wayRemoveCancel')?.addEventListener('click', () => { removing = null; render(); });
+    $('wayRemoveReview')?.addEventListener('click', () => { const w = way; removing = null; host.postMessage({ type: 'removeWay', way: w }); });
+    $('switchOpen')?.addEventListener('click', () => { switching = way; render(); });
+    $('switchCancel')?.addEventListener('click', () => { switching = null; render(); });
+    $('switchStep1')?.addEventListener('click', () => { const w = signInWay(); if (w?.replaces?.length) { host.postMessage({ type: 'removeWay', way: w.replaces[0], then: w.id }); } });
     for (const b of document.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
     wireRoles();
     $('proxyWhy')?.addEventListener('click', () => { proxyWhy = !proxyWhy; $('proxyMore').hidden = !proxyWhy; $('proxyWhy').setAttribute('aria-expanded', String(proxyWhy)); });

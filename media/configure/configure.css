@@ -14,7 +14,9 @@ code, .cmd { font-family: var(--vscode-editor-font-family); font-size: calc(var(
 
 /* The Settings page: a tab per area across the top (the canvas's Settings boards), the area under it */
 .settings { min-height: 100vh; }
-.stabs { display: flex; flex-wrap: wrap; padding: 0 24px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+.stabs { display: flex; flex-wrap: wrap; padding: 0 24px; border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+  /* The tabs stay at the top while a long area scrolls under them. */
+  position: sticky; top: 0; z-index: 5; background: var(--vscode-editor-background); }
 .stab { display: inline-flex; gap: 6px; align-items: center; padding: 9px 2px 7px; margin: 0 18px -1px 0; background: none; border: 0; border-bottom: 1px solid transparent; color: var(--vscode-descriptionForeground); cursor: pointer; white-space: nowrap; }
 .stab:hover { color: var(--vscode-foreground); }
 .stab[aria-selected="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); }
@@ -56,6 +58,8 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .warnings { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .warnings li { display: flex; gap: 6px; align-items: flex-start; }
 .warnings li vscode-icon { flex: none; color: var(--vscode-editorWarning-foreground); }
+.warnings.notes li vscode-icon { color: var(--vscode-descriptionForeground); }
+.card .sw { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .card { margin-top: 16px; padding: 10px 12px; border-radius: 3px; background: var(--vscode-textBlockQuote-background, var(--vscode-editorWidget-background)); border: 1px solid var(--vscode-panel-border, transparent); }
 .card .head { display: flex; gap: 6px; align-items: center; font-weight: 600; margin-bottom: 4px; }
 .card.ok .head vscode-icon { color: var(--vscode-testing-iconPassed, var(--vscode-charts-green)); }
@@ -120,6 +124,11 @@ dl.facts dd vscode-icon { vertical-align: middle; }
 .file .plus { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-charts-green)); font-family: var(--vscode-editor-font-family); }
 .file .minus { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-errorForeground)); font-family: var(--vscode-editor-font-family); }
 .files .secret, .files .pkg { display: flex; gap: 10px; align-items: center; padding: 7px 10px; color: var(--vscode-descriptionForeground); }
+.files details.gone > summary { display: flex; gap: 10px; align-items: center; padding: 7px 10px; cursor: pointer; color: var(--vscode-descriptionForeground); }
+.files details.gone > summary::-webkit-details-marker { display: none; }
+.files details.gone > summary .chev { margin-left: auto; transition: transform .1s; }
+.files details.gone[open] > summary .chev { transform: rotate(180deg); }
+.files details.gone .files { margin: 0; border: 0; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 0; }
 .buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .done { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 16px; border-radius: 3px; background: var(--vscode-inputValidation-infoBackground, var(--vscode-editorWidget-background)); border: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder)); }
 .done .t { flex: 1 1 260px; }
