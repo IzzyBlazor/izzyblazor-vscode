@@ -67,7 +67,7 @@ suite('Configure', () => {
     assert.ok(top.every((r) => r.tree.description === undefined), 'No descriptions on Project’s rows.');
     assert.match(String(tools.tree.tooltip), /^IzzyBlazor \S+/);
     const tooling = await Promise.all(((await appProvider.getChildren(tools.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
-    assert.deepStrictEqual(tooling.map(label).filter((l) => !/^Update the App/.test(l)), ['Update IzzyBlazor…', 'Update izzy CLI', 'Check Setup', 'Agent Files']);
+    assert.deepStrictEqual(tooling.map(label).filter((l) => !/^Update the App/.test(l)), ['Update IzzyBlazor…', 'Update izzy', 'Check Setup', 'Write Agent Files']);
     const rowsOf = async (name: string) => Promise.all(((await appProvider.getChildren(top.find((r) => label(r.tree) === name)!.node as never)) ?? []).map((n) => appProvider.getTreeItem(n)));
     // Add: each row opens its item's page directly.
     const add = await rowsOf('Add');

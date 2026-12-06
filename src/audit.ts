@@ -400,7 +400,7 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         const tip = new vscode.MarkdownString();
         tip.appendMarkdown(`**${p.path}**${p.title ? ` · ${p.title}` : ''}\n\n`);
         tip.appendMarkdown(p.route ? `File: \`${vscode.workspace.asRelativePath(p.route.uri)}\`\n\n` : 'No .razor file in this app has a route for this address.\n\n');
-        tip.appendMarkdown(`${p.blocked ? 'Not checked' : 'Audited'} ${new Date(p.at).toLocaleString()}`);
+        tip.appendMarkdown(p.blocked ? `Tried ${new Date(p.at).toLocaleString()}, not checked` : `Checked ${new Date(p.at).toLocaleString()}`);
         if (p.signedInAs !== undefined && !p.blocked) { tip.appendMarkdown(p.signedInAs ? `, signed in as ${p.signedInAs}` : ', signed in'); }
         item.tooltip = tip;
         item.contextValue = p.route ? 'auditPage:file' : 'auditPage';
@@ -443,16 +443,16 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         const b = node.page.blocked!;
         const item = new vscode.TreeItem(b.why === 'signIn' ? 'This page needs sign-in, so it wasn’t checked' : 'The account can’t open this page, so it wasn’t checked', C.None);
         item.iconPath = new vscode.ThemeIcon('info');
-        item.tooltip = [b.error, b.landed ? `It ended at ${b.landed}.` : undefined].filter(Boolean).join('\n\n') || undefined;
+        item.tooltip = [b.error, b.landed ? `The check ended up at ${b.landed}.` : undefined].filter(Boolean).join('\n\n') || undefined;
         return item;
       }
       case 'action': {
         const label = actionLabel(node.action, node.page);
         const item = new vscode.TreeItem(label, C.None);
         item.iconPath = new vscode.ThemeIcon(node.action === 'signOut' ? 'sign-out' : node.action === 'sample' ? 'person' : 'sign-in');
-        item.tooltip = node.action === 'window' ? 'Opens a window on your app. Sign in there as you usually do: the window closes by itself and the page is checked. The sign-in is kept for later audits of this app.'
-          : node.action === 'sample' ? 'Signs in as the app kit’s sample user, with no window, and checks the page.'
-            : 'Forgets the sign-in kept for audits of this app.';
+        item.tooltip = node.action === 'window' ? 'Open a window on your app and sign in there as you usually do. The window closes by itself and the page is checked. The sign-in is kept for later audits of this app.'
+          : node.action === 'sample' ? 'Sign in as the app kit’s sample user, with no window, and check the page.'
+            : 'Forget the sign-in kept for audits of this app.';
         item.command = node.action === 'signOut'
           ? { command: 'izzy.audit.signOut', title: label }
           : { command: 'izzy.audit.signIn', title: label, arguments: [node.page.path, node.action] };
@@ -463,7 +463,7 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         const item = new vscode.TreeItem('Needs a person to check', C.Collapsed);
         item.iconPath = new vscode.ThemeIcon('eye');
         item.description = plural(n, 'element');
-        item.tooltip = 'axe-core couldn’t decide these, for example contrast over an image or gradient. They aren’t counted as problems.';
+        item.tooltip = 'The checker couldn’t decide on these elements, for example contrast over an image or a gradient. They aren’t counted as problems.';
         return item;
       }
       case 'manualRule': {

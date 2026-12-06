@@ -64,15 +64,15 @@ export class GetStartedProvider implements vscode.TreeDataProvider<Step> {
   steps(): Step[] {
     const done = (k: string) => !!memento?.get<boolean>(`izzy.done.${k}`);
     return [
-      { id: 'cli', label: 'Install izzy', detail: status.cli === 'outdated' ? 'Update to a newer izzy' : 'The command-line tool the extension runs',
+      { id: 'cli', label: 'Install izzy', detail: status.cli === 'outdated' ? 'Update to a newer izzy' : 'izzy is the command-line tool this extension runs.',
         done: status.cli === 'ok', command: { command: 'izzy.installCli', title: 'Install izzy' } },
       { id: 'app', label: 'Create an app or set one up', detail: 'Start from a starter, or add IzzyBlazor to your app',
         done: status.hasProject, command: { command: 'izzy.newApp', title: 'New App' } },
-      { id: 'signin', label: 'Sign in (free)', detail: 'Adds six shell starters, 15 blocks and the Izzy CRM kit',
+      { id: 'signin', label: 'Sign in (free)', detail: 'Signing in adds six shell starters, 15 blocks and the Izzy CRM kit.',
         done: status.signedIn, command: { command: 'izzy.signIn', title: 'Sign In' } },
       { id: 'added', label: 'Add a block or component', detail: 'Pick one from the catalog, or right-click in a .razor page',
         done: done('added'), command: { command: 'izzy.search', title: 'Search Catalog' } },
-      { id: 'agent', label: 'Let your coding agent use izzy', detail: 'Writes the IzzyBlazor skill and MCP settings',
+      { id: 'agent', label: 'Let your coding agent use izzy', detail: 'Write the IzzyBlazor skill and MCP settings for your coding agent.',
         done: done('agent'), command: { command: 'izzy.agent', title: 'Write Agent Files' } },
     ];
   }
@@ -242,29 +242,29 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
         // Your own things, made from the app; each opens its page directly, with no list (the row is the list).
         // No descriptions (Israel, Dec 5: noise) but Pro's label; the tooltip says what each makes.
         return [
-          act('New Blank Page…', 'new-file', 'izzy.newPage', [arg], undefined, 'Makes a .razor page with an address. Opens the Add page.'),
-          act('New Component…', 'extensions', 'izzy.newComponent', [arg], undefined, 'Makes a .razor component that you use as a tag, with no address. Opens the Add page.'),
-          act('CRUD Data Grid…', 'table', 'izzy.addCrudGrid', [arg], undefined, 'Makes one page with a grid that lists a model’s records. You add, edit and delete records in a dialog.'),
-          act('CRUD Pages…', 'table', 'izzy.addCrudPages', [arg], tierLabel({ tier: 'pro', kind: 'page' }), 'Makes a list page, a page for each record and a form page. Use it for a model with many fields.'),
+          act('New Blank Page…', 'new-file', 'izzy.newPage', [arg], undefined, 'Make a .razor page with its own address, on the Add page.'),
+          act('New Component…', 'extensions', 'izzy.newComponent', [arg], undefined, 'Make a .razor component that pages use as a tag, on the Add page.'),
+          act('CRUD Data Grid…', 'table', 'izzy.addCrudGrid', [arg], undefined, 'Make one page with a grid of a model’s records. People add, edit and delete records in a dialog.'),
+          act('CRUD Pages…', 'table', 'izzy.addCrudPages', [arg], tierLabel({ tier: 'pro', kind: 'page' }), 'Make a list page, a page for each record and a form page. CRUD Pages suit a model with many fields.'),
         ];
       }
       case 'Tools': {
         // The tooling, not the app: its versions, updates and setup.
         return [
           act('Update IzzyBlazor…', 'versions', 'izzy.upgrade', [arg], status.pro ? undefined : 'Pro',
-            'What moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, files that need you (global.json, Docker, CI) and the names to change. Then the update, reviewed before it’s written.'),
-          act('Update izzy CLI', 'cloud-download', 'izzy.installCli', [], undefined,
+            'See what moving the app to the newest IzzyBlazor takes: the versions, the .NET it needs, the files that need you (global.json, Docker, CI) and the names to change. Then update it. You review the change before it’s written.'),
+          act('Update izzy', 'cloud-download', 'izzy.installCli', [], undefined,
             [status.cliVersion ? `izzy is ${status.cliVersion}${status.cli === 'outdated' ? ', which is too old for this extension' : ''}.` : '',
-              'This updates izzy to its newest version: the app\u2019s own copy when the app pins one in .config/dotnet-tools.json, else the global one.'].filter(Boolean).join(' ')),
+              'This updates izzy to its newest version: the app\u2019s own copy when the app pins one in .config/dotnet-tools.json, otherwise the global one.'].filter(Boolean).join(' ')),
           // The app's package behind izzy: move it to izzy's version (they ship together).
           ...(status.cliVersion && project.izzyVersion && /^\d/.test(project.izzyVersion) && isOlder(project.izzyVersion, status.cliVersion)
             ? [act('Update the App to izzy\u2019s Version', 'package', 'izzy.doctor.updatePackage', [project.csproj.fsPath, status.cliVersion],
-              undefined, `This moves the app\u2019s IzzyBlazor package, and its own izzy, from ${project.izzyVersion} to ${status.cliVersion}, izzy\u2019s version. You review the change first. Names the releases in between renamed show in the Problems panel.`)]
+              undefined, `This moves the app\u2019s IzzyBlazor package, and its own izzy, from ${project.izzyVersion} to ${status.cliVersion}, izzy\u2019s version. You review the change first. Any names the releases in between renamed show in the Problems panel.`)]
             : []),
           // Changed IzzyBlazor names aren't a row: izzy check runs on start and on save, its warnings are in the
           // Problems panel, and Tools' badge counts them. Check for Changed IzzyBlazor Names is in the palette.
-          act('Check Setup', 'pulse', 'izzy.checkSetup', [], undefined, '.NET, izzy, the app\u2019s versions, your account and the audit\u2019s browser.'),
-          act('Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Writes the IzzyBlazor skill and MCP settings for coding agents.'),
+          act('Check Setup', 'pulse', 'izzy.checkSetup', [], undefined, 'Check .NET, izzy, the app\u2019s versions, your account and the browser the audit uses.'),
+          act('Write Agent Files', 'hubot', 'izzy.agent', [], undefined, 'Write the IzzyBlazor skill and MCP settings so coding agents can use izzy.'),
         ];
       }
     }
@@ -289,7 +289,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
       tooltip: [
         `IzzyBlazor ${version} (${vscode.workspace.asRelativePath(project.csproj)}).`,
         behind && status.cli !== 'outdated' ? `izzy is ${status.cliVersion}, so an update is available. Update the App to izzy\u2019s Version moves the app to that version.` : '',
-        status.cli === 'outdated' ? 'izzy is older than this extension needs. Update it with Update izzy CLI.'
+        status.cli === 'outdated' ? 'izzy is older than this extension needs. Update it with Update izzy.'
           : differ ? `izzy is ${status.cliVersion}. Once the app’s packages are restored, options follow the app’s version.` : '',
         status.renames ? 'The app uses names IzzyBlazor renamed or removed. They’re in the Problems panel.' : '',
       ].filter(Boolean).join('\n\n'),
@@ -299,11 +299,11 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     nodes.push(this.settingsRow(project), this.appearanceRow(project), tools);
     if (status.undo) {
       nodes.push({ type: 'action', label: 'Undo Last Change', icon: 'discard',
-        tooltip: `Takes back ${status.undo}: removes the files it made and puts back the files it changed. Files you edited since are kept unless you say otherwise.`,
+        tooltip: `Take back ${status.undo}. The files it made are removed and the files it changed are put back. Files you edited since are kept unless you say otherwise.`,
         command: { command: 'izzy.undoLastChange', title: 'Undo Last Change' } });
     }
     // Your own things to add; izzy's designs are in the Catalog view (Israel, Dec 5).
-    nodes.push({ type: 'group', label: 'Add', icon: 'add', project, tooltip: 'Add pages, components and CRUD Pages to your app.' });
+    nodes.push({ type: 'group', label: 'Add', icon: 'add', project, tooltip: 'Add a page, a component, or a CRUD Data Grid or CRUD Pages for a model.' });
     return nodes;
   }
 
@@ -320,7 +320,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
   private settingsFields(project: ProjectInfo, states: (ConfigState | undefined)[] | undefined): AppNode {
     const areas = states ? settingsAreas(Object.fromEntries(CONFIG_IDS.map((id, n) => [id, states[n]]))) : [];
     const looks = areas.reduce((n, a) => n + a.warnings + (a.notSetUp ? 1 : 0), 0);
-    const tip = new vscode.MarkdownString(['Your app’s settings: name and icons, database, sign-in, policies and email.',
+    const tip = new vscode.MarkdownString(['Set your app’s name and icons, database, sign-in, policies and email.',
       ...areas.filter((a) => a.state || a.warnings).map((a) => `**${a.label}**: ${[a.state, a.warnings ? `${a.warnings} ${a.warnings === 1 ? 'warning' : 'warnings'}` : ''].filter(Boolean).join(' · ')}`)].join('\n\n'));
     return { type: 'action', label: 'Settings', icon: 'settings-gear', tooltip: tip, project,
       badge: looks ? { text: count(looks), warn: true, tip: settingsNote(areas) } : undefined,
@@ -343,7 +343,7 @@ export class AppProvider implements vscode.TreeDataProvider<AppNode> {
     const what = n === 1 ? 'A contrast check fails' : `${n} contrast checks fail`;
     return {
       type: 'action', label: 'Appearance', icon: 'symbol-color', project,
-      tooltip: ['How your app looks: the theme, your own colors and the icons.',
+      tooltip: ['Choose how your app looks: the theme, your own colors and the icons.',
         r && n ? `${what} in the theme. ${failText(r.fails[0])} The Theme tab lists them under Gray.` : ''].filter(Boolean).join('\n\n'),
       badge: n ? { text: count(n), warn: true, tip: `${what} in the theme` } : undefined,
       command: { command: 'izzy.editTheme', title: 'Appearance', arguments: [{ project, tab: n ? 'theme' : undefined }] },
@@ -463,10 +463,10 @@ interface HelpItem { label: string; icon: string; command: vscode.Command }
  */
 export class CatalogViewProvider implements vscode.TreeDataProvider<{ label: string; icon: string; kind: string; tooltip: string }> {
   private readonly rows = [
-    { label: 'Pages', icon: 'file', kind: 'pages', tooltip: 'izzy’s page templates. These are pages an app needs only once, such as Users and roles, Access denied or a Legal page.' },
-    { label: 'Blocks', icon: 'layout', kind: 'blocks', tooltip: 'Ready-made sections you can put in a page, such as a hero, pricing or a sign-up form.' },
+    { label: 'Pages', icon: 'file', kind: 'pages', tooltip: 'Add a page an app needs only once, such as Users and roles, Access denied or a Legal page.' },
+    { label: 'Blocks', icon: 'layout', kind: 'blocks', tooltip: 'Put a ready-made section in a page, such as a hero, pricing or a sign-up form.' },
     { label: 'Components', icon: 'extensions', kind: 'components', tooltip: 'Browse IzzyBlazor’s components and their options, and insert one into a page at a line.' },
-    { label: 'Apps', icon: 'rocket', kind: 'apps', tooltip: 'Starters and app kits. Use one to make a new app.' },
+    { label: 'Apps', icon: 'rocket', kind: 'apps', tooltip: 'Make a new app from a starter or an app kit.' },
   ];
   getChildren() { return this.rows; }
   getTreeItem(row: { label: string; icon: string; kind: string; tooltip: string }): vscode.TreeItem {
@@ -483,11 +483,11 @@ export class HelpProvider implements vscode.TreeDataProvider<HelpItem> {
     const open = (url: string) => ({ command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.parse(url)] });
     // Five links; Get Started, Check Setup and the log are in the Command Palette and the view's ... menu.
     return [
-      { label: 'Send feedback', icon: 'feedback', command: { command: 'izzy.feedback', title: 'Send Feedback' } },
-      { label: 'Report a bug', icon: 'bug', command: { command: 'izzy.reportBug', title: 'Report a Bug' } },
-      { label: 'Suggest a feature', icon: 'lightbulb', command: open(LINKS.suggestFeature) },
+      { label: 'Send Feedback', icon: 'feedback', command: { command: 'izzy.feedback', title: 'Send Feedback' } },
+      { label: 'Report a Bug', icon: 'bug', command: { command: 'izzy.reportBug', title: 'Report a Bug' } },
+      { label: 'Suggest a Feature', icon: 'lightbulb', command: open(LINKS.suggestFeature) },
       { label: 'Documentation', icon: 'book', command: open(LINKS.docs) },
-      { label: "What's new", icon: 'megaphone', command: open(LINKS.whatsNew) },
+      { label: 'What’s New', icon: 'megaphone', command: open(LINKS.whatsNew) },
     ];
   }
 
