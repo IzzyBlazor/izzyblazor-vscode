@@ -287,6 +287,7 @@ export async function activate(context: vscode.ExtensionContext) {
     info: (project) => izzy.json<PreviewInfo>(['preview', '--project', project.csproj.fsPath], { cwd: project.root.fsPath }),
     install: async (project) => (await dryRunAndReview(['preview', 'add', '--project', project.csproj.fsPath], project, 'izzy’s preview piece', { build: false })) === 'applied',
     addSignIn: (project) => { void configurePage('auth', project); },
+    addPersona: (project) => { void configurePage('auth', project, 'people'); },
   };
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   // The Project view's ▶: the same, with the view's own icon (the editor's title bar keeps the preview icon).
@@ -331,7 +332,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.agent', agentFiles);
   // Project › Configure: email, the database and sign-in, from izzy's state and its settings; policies and roles.
   // The rows open the Configure page on their tab.
-  cmd('izzy.configure', (arg?: { id?: ConfigTab; project?: ProjectInfo }) => configurePage(arg?.id ?? 'app', arg?.project));
+  cmd('izzy.configure', (arg?: { id?: ConfigTab; project?: ProjectInfo; way?: string }) => configurePage(arg?.id ?? 'app', arg?.project, arg?.way));
   // Project › Settings: the page on the area that needs a look, else the one viewed last.
   cmd('izzy.settings', (arg?: { project?: ProjectInfo }) => configurePage(undefined, arg?.project));
   cmd('izzy.policies', (arg?: { project?: ProjectInfo }) => configurePage('policies', arg?.project));
@@ -1179,7 +1180,7 @@ async function settingsAreasOf(project: ProjectInfo): Promise<SettingsArea[]> {
 
 /**
  * The Settings page on an area; none: the first that needs a look, else the one viewed last. */
-async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
+async function configurePage(tab?: ConfigTab, project?: ProjectInfo, way?: string) {
   project ??= await pickProject({ requireIzzy: true });
   if (!project) { return; }
   // izzy's answers are kept, so this is quick; the page draws the list from them in its first paint.
@@ -1271,9 +1272,19 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo) {
       if (route) { await previewRef?.showPage(route); return; }
       void vscode.window.showInformationMessage('Your app has no Roles page at an address ending in /roles. Open the page that sets permissions in the Preview, and change who gets in there.');
     },
+    personas: async (p) => {
+      // Never kept: .izzy/preview.json changes with each person added, and the derived people follow the accounts.
+      try { return await izzy.json<PreviewInfo>(['preview', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }); } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
+    },
+    persona: async (p, args, label, page, direct) => {
+      const result = await dryRunAndReview(args, p, label, { page, direct, build: false });
+      return result === 'applied';
+    },
+    previewAs: async (p, as) => { await previewRef?.showAs(p, as); },
+    pieceAdded: (p) => previewRef?.pieceAdded(p),
     pro: () => !labelsPro(account.state.plan),
   };
-  await showConfigure(project, host, area, areas);
+  await showConfigure(project, host, area, areas, way);
 }
 
 /** izzy's settings for `policy add` in this app (its roles as suggestions; the CRM kit's has no Authenticated or Claim). */

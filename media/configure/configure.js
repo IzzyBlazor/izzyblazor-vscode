@@ -69,7 +69,7 @@
   window.addEventListener('message', (e) => {
     const m = e.data;
     switch (m.type) {
-      case 'state': view = m.view; if (m.tab) { tab = m.tab; } if (accts.data?.error) { accts.asked = false; accts.data = null; } for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
+      case 'state': view = m.view; if (m.tab) { tab = m.tab; } if (accts.data?.error) { accts.asked = false; accts.data = null; } ppl.asked = false; for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
       case 'readingTables': pull.reading = true; if (tab === 'database') { render(); } break;
       case 'pullCommand': pull.command = m.text; { const c = $('pullCmd'); if (c && pullReady()) { c.innerHTML = cmdHtml(m.text); } } break;
       case 'tab': tab = m.tab; keep(); render(); break;
@@ -91,6 +91,18 @@
       case 'wayRefused': wayRefused = m; way = m.way; switching = null; keep(); render(); break;
       case 'wayRemoved': removed = m; if (!m.then) { switching = null; } render(); break;
       case 'users': accts.data = m; if (tab === 'auth') { render(); } break;
+      // People to preview as: izzy's list (only the people and the list's row drawn again), the command, a change done.
+      case 'personas': {
+        // Drawn again only when the list changed: izzy reads it again after each change in the app, maybe while someone types.
+        const was = ppl.data ? JSON.stringify([ppl.data.error, ppl.data.installed, ppl.data.personas, peopleRoles()]) : null;
+        ppl.data = m;
+        if ($('peopleState')) { $('peopleState').textContent = peopleState(); }
+        if (tab === 'auth' && way === 'people' && !reviewing.auth && was !== JSON.stringify([m.error, m.installed, m.personas, peopleRoles()])) { redrawPeople(); }
+        break;
+      }
+      case 'personaCommand': ppl.command = m.text; { const c = $('pnCmd'); if (c && personValues().name && !nameTaken()) { c.innerHTML = cmdHtml(m.text); } } break;
+      case 'personaDone': ppl.busy = false; if (m.applied && m.op === 'add') { ppl.form = { name: '', roles: [], claims: [], user: '' }; ppl.command = ''; } if (tab === 'auth' && way === 'people') { render(); } break;
+      case 'way': tab = 'auth'; way = m.way; removing = null; wayRefused = null; keep(); render(); break;
       case 'userDone': userDone(m); break;
       case 'browsed': {
         const files = m.files || [{ value: m.value, image: m.image }];
@@ -164,6 +176,13 @@
   /** izzy's fix label as a button: Title Case, an ellipsis for the review that follows ("Change Them to AppTitle…"). */
   const fixLabel = (l) => `${String(l).split(' ').map((w, i) => (i && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ')}…`;
   const fixBtn = (d) => (d?.fix && d.id ? `<button class="link" data-fix="${esc(d.id)}">${esc(fixLabel(d.fix.label))}</button>` : '');
+  /** Claims, wherever a field takes them: "claims" is ASP.NET Core's word, but new to many, so an (i) says what one is, with Microsoft's page. */
+  const CLAIMS_DOCS = 'https://learn.microsoft.com/aspnet/core/security/authorization/claims';
+  const claimsInfo = (key) => {
+    const open = infoOpen.has(key);
+    return [`<vscode-icon name="info" action-icon data-info="${key}" title="What’s a claim?" label="What’s a claim?" aria-expanded="${open}"></vscode-icon>`,
+      `<p class="help more" id="info-${key}" ${open ? '' : 'hidden'}>A claim is a fact about the person, such as Region=EU. Policies and pages can check it, as they check roles. <button class="link" data-link="${CLAIMS_DOCS}">Learn More</button></p>`];
+  };
   const docsBtn = (d) => (d?.docs ? `<button class="link" data-link="${esc(d.docs)}">Learn More</button>` : '');
   /**
    * izzy's warnings, each with its fix and docs link when izzy gives them (`state`: the tab's state, for
@@ -615,6 +634,7 @@
   /** The way shown: the one picked, else the first the app has, else accounts. */
   function signInWay() {
     const ws = view?.signIn?.ways || [];
+    if (way === 'people' && view?.auth?.providers?.length) { return PEOPLE; }
     if (!ws.some((w) => w.id === way)) { way = (ws.find((w) => w.has) || ws.find((w) => w.id === 'individual') || ws[0])?.id; }
     return ws.find((w) => w.id === way);
   }
@@ -659,9 +679,11 @@
     const nav = GROUPS.map(([g, label]) => {
       const rows = ws.filter((x) => x.group === g);
       return rows.length ? `<div class="grp">${label}</div>${rows.map((x) => `<button class="item ${x.blocked ? 'blocked' : ''}" data-way="${esc(x.id)}" aria-selected="${x.id === way}"><span class="name">${esc(x.title)}</span><span class="rule">${x.has ? icon(x.noSecret ? 'warning' : 'pass', 'st') : ''}${esc(wayState(x))}</span></button>`).join('')}` : '';
-    }).join('');
+    }).join('')
+      // Who the Preview can show the app as: only once there's sign-in.
+      + (a.providers.length ? `<div class="grp">Preview</div><button class="item" data-way="people" aria-selected="${way === 'people'}"><span class="name">${PEOPLE.title}</span><span class="rule" id="peopleState">${esc(peopleState())}</span></button>` : '');
     // Narrow: the list is a menu above the way (the board's 600 frames).
-    const menu = `<div class="waymenu"><vscode-label for="wayMenu">Way to sign in</vscode-label><vscode-single-select id="wayMenu">${GROUPS.flatMap(([g]) => ws.filter((x) => x.group === g)).map((x) => `<vscode-option value="${esc(x.id)}" ${x.id === way ? 'selected' : ''}>${esc(x.title)} · ${esc(wayState(x))}</vscode-option>`).join('')}</vscode-single-select></div>`;
+    const menu = `<div class="waymenu"><vscode-label for="wayMenu">Way to sign in</vscode-label><vscode-single-select id="wayMenu">${GROUPS.flatMap(([g]) => ws.filter((x) => x.group === g)).map((x) => `<vscode-option value="${esc(x.id)}" ${x.id === way ? 'selected' : ''}>${esc(x.title)} · ${esc(wayState(x))}</vscode-option>`).join('')}${a.providers.length ? `<vscode-option value="people" ${way === 'people' ? 'selected' : ''}>${PEOPLE.title} · ${esc(peopleState())}</vscode-option>` : ''}</vscode-single-select></div>`;
     return `<div class="signin">${st}${warnList(rest, a)}${menu}<div class="split"><nav class="list" aria-label="Ways of signing in">${nav}</nav><section data-barhost>${w ? wayHtml(w) : ''}</section></div></div>`;
   }
 
@@ -705,6 +727,7 @@
   }
 
   function wayHtml(w) {
+    if (w.id === 'people') { return peopleHtml(); }
     const title = `<h2 class="title">${esc(w.title)}</h2>`;
     const refused = wayRefused?.way === w.id ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>izzy didn’t remove ${esc(w.group === 'login' ? `${w.title} sign-in` : w.title)}</span></div><p>${esc(wayRefused.message)}</p>${w.onTop?.length ? onTopHtml(w.onTop) : ''}</div>` : '';
     const step2 = switching === w.id && !w.blocked && !w.has ? status('warn', 'arrow-swap', `<b>Step 2 of 2: add ${esc(w.title)}.</b> Nobody can sign in until you do.`) : '';
@@ -922,6 +945,149 @@
     redrawAccounts();
   }
 
+  // ------------------------------------------------------------ Sign-in › People to preview as (the roles board's A10)
+
+  /** The Sign-in list's item for your own people: not a way of signing in, but it sits in the same list. */
+  const PEOPLE = { id: 'people', title: 'People to preview as', group: 'preview' };
+  /** izzy's `preview --json` (`personas`, or `error`), New person as typed, a change on its way, its command. */
+  const ppl = { data: null, asked: false, form: { name: '', roles: [], claims: [], user: '' }, busy: false, command: '' };
+  const ownPeople = () => (ppl.data?.personas || []).filter((p) => p.source === 'custom');
+  /** Everyone izzy offers but Me: Signed out, a person per role and per policy, your own. */
+  const peopleState = () => {
+    if (!ppl.data || ppl.data.error) { return 'Who you can preview as'; }
+    const n = (ppl.data.personas || []).filter((p) => p.as !== 'me').length, own = ownPeople().length;
+    return `${plural(n, 'person', 'people')}${own ? ` · ${own} of your own` : ''}`;
+  };
+  /** izzy's own people, by group: what each one is. */
+  const IZZY_PEOPLE = [['builtin', 'Built-in'], ['derived', 'A person for each role'], ['policy', 'Someone each policy lets in']];
+  const izzyLine = (p) => (p.as === 'signed-out' ? 'A visitor who isn’t signed in'
+    : p.source === 'policy' ? [p.name !== p.as.slice(7) ? p.name : '', p.roles.join(', ')].filter(Boolean).join(' · ')
+      : p.user ? `Acts as ${p.user}` : 'A made-up person with the role');
+  /** The app's roles: izzy's people for each role first (its order), then any the policies or the accounts name. */
+  const peopleRoles = () => [...new Set([...(ppl.data?.personas || []).filter((p) => p.source === 'derived').flatMap((p) => p.roles),
+    ...(view.signIn?.roles || []), ...((accts.data?.roles || []).map((r) => r.name))])];
+  /** "Viewer · Region=EU · no account". */
+  const personLine = (p) => [p.roles.join(', '), ...Object.entries(p.claims || {}).map(([k, v]) => `${k}=${v}`), p.user || 'no account'].filter(Boolean).join(' · ');
+  const nameTaken = () => { const n = ppl.form.name.trim().toLowerCase(); return !!n && ownPeople().some((p) => p.name.toLowerCase() === n); };
+  /** What's sent to izzy: the claims with a type, trimmed. */
+  const personValues = () => ({ name: ppl.form.name.trim(), roles: ppl.form.roles, claims: ppl.form.claims.filter((c) => c.type.trim()), user: ppl.form.user.trim() });
+
+  function peopleHtml() {
+    return `<h2 class="title">People to preview as</h2><p class="sub">izzy gives you a person for each role and each policy, with nothing to set up. Add your own for anyone else, such as someone with a claim.</p>`
+      + `<section id="people" aria-label="People to preview as">${peopleBody()}</section>`;
+  }
+
+  function peopleBody() {
+    const d = ppl.data;
+    if (!d) { return `<p class="dim">${icon('loading', 'spin')} Reading the people to preview as…</p>`; }
+    if (d.error) { return `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>izzy couldn’t read the people to preview as</span></div><p>“${esc(d.error)}”</p></div>`; }
+    const own = ownPeople();
+    const all = d.personas || [];
+    const preview = (p) => `<button class="link" data-pas="${esc(p.as)}">Preview As</button>`;
+    const head = (t) => `<tr class="grp"><th colspan="3">${t}</th></tr>`;
+    // izzy's people first: they need nothing set up, so the list reads as who you can be, not a list to fill in.
+    const izzys = IZZY_PEOPLE.map(([src, title]) => {
+      const list = all.filter((p) => p.source === src && p.as !== 'me');
+      return list.length ? head(title) + list.map((p) => `<tr><td><b>${esc(p.source === 'policy' ? p.as.slice(7) : p.name)}</b></td><td class="dim">${esc(izzyLine(p))}</td><td class="acts">${preview(p)}<span class="ipad"></span></td></tr>`).join('') : '';
+    }).join('');
+    const mine = head('Your own') + (own.length
+      ? own.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td class="dim">${esc(personLine(p))}</td><td class="acts">${preview(p)}`
+        + `<vscode-icon name="trash" action-icon data-premove="${esc(p.name)}" label="Remove ${esc(p.name)} from the Preview’s list" title="Take ${esc(p.name)} out of the Preview’s list"></vscode-icon></td></tr>`).join('')
+      : '<tr><td colspan="3" class="dim">You haven’t added anyone yet. Add someone below when you need a person the list doesn’t have.</td></tr>');
+    // An app made before izzy alpha.34 lacks the piece that makes this work: offered here, before the first pick.
+    const piece = d.installed === false ? status('warn', 'warning', '<b>Preview as needs a few lines in Program.cs.</b> They let the Preview show your app as these people, only in Development and only for requests from your computer.', btn('addPiece', 'Add to Program.cs…', true)) : '';
+    return piece + `<table class="accts people"><tbody>${izzys}${mine}</tbody></table>` + newPersonHtml();
+  }
+
+  function newPersonHtml() {
+    const f = ppl.form, roles = peopleRoles();
+    const users = Array.isArray(accts.data?.users) ? accts.data.users : null;
+    const claims = f.claims.map((c, i) => `<div class="claimrow"><vscode-textfield data-ctype="${i}" placeholder="Region" value="${esc(c.type)}" aria-label="Claim type"></vscode-textfield><span class="dim">=</span>`
+      + `<vscode-textfield data-cvalue="${i}" placeholder="EU" value="${esc(c.value)}" aria-label="Claim value"></vscode-textfield>`
+      + `<vscode-icon name="close" action-icon data-cdel="${i}" label="Take out this claim" title="Take out this claim"></vscode-icon></div>`).join('');
+    // The accounts izzy read, when the app keeps them; else an email typed (izzy takes any).
+    const acct = users
+      ? `<vscode-single-select id="pnUser" aria-label="Acts as an account"><vscode-option value="" ${f.user ? '' : 'selected'}>None: a made-up person</vscode-option>${users.map((u) => `<vscode-option value="${esc(u.email)}" ${f.user === u.email ? 'selected' : ''}>${esc(u.email)}</vscode-option>`).join('')}</vscode-single-select>`
+      : `<vscode-textfield id="pnUser" placeholder="None: a made-up person" value="${esc(f.user)}" aria-label="Acts as an account"></vscode-textfield>`;
+    return `<h3 class="sec rule">New person to preview as</h3>
+      <div class="f"><vscode-label for="pnName">Name</vscode-label><vscode-textfield id="pnName" placeholder="Support agent" value="${esc(f.name)}"></vscode-textfield>
+        <p class="bad" id="pnTaken" ${nameTaken() ? '' : 'hidden'}>You already have someone with this name. Pick another one.</p></div>
+      ${roles.length ? `<div class="f"><vscode-label>Roles</vscode-label><div class="rolechecks">${roles.map((r) => `<vscode-checkbox data-prole="${esc(r)}" label="${esc(r)}" ${f.roles.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div><p class="help">These are the roles your app’s pages ask for.</p></div>` : ''}
+      <div class="f"><div class="lab"><vscode-label>Claims</vscode-label><span class="dim opt">optional</span>${claimsInfo('people.claims')[0]}</div>${claimsInfo('people.claims')[1]}${claims}<div><button class="link" id="pnClaim">+ Add Claim</button></div></div>
+      <div class="f"><div class="lab"><vscode-label for="pnUser">Acts as an account</vscode-label><span class="dim opt">optional</span></div>${acct}<p class="help">Pick one when pages show data that belongs to someone.</p></div>
+      ${peopleBar()}`;
+  }
+
+  function peopleBar() {
+    const v = personValues();
+    const who = [...v.roles, ...v.claims.map((c) => `${c.type.trim()}=${c.value.trim()}`)];
+    const ready = v.name && !nameTaken();
+    const what = !v.name ? 'Name the person to add them.' : nameTaken() ? `You already have ${esc(v.name)}.`
+      : `izzy adds ${esc(v.name)}${who.length ? ` (${esc(who.join(', '))})` : ''} to .izzy/preview.json.${v.user ? ` ${esc(v.name)} acts as ${esc(v.user)}.` : ''}`;
+    return `<div class="bar" id="pnBar"><div class="line"><span class="what">${what}</span>${btn('pnReview', 'Review Changes', false, ready && !ppl.busy ? '' : 'disabled')}</div>
+      <div class="cmdline"><span class="cmd" id="pnCmd">${cmdHtml(ready ? ppl.command : '')}</span><vscode-icon name="copy" action-icon id="pnCopy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+  }
+
+  let pnTimer;
+  /** The bar and the name's note follow what's typed (drawing the form again would move the caret); the command from the IDE. */
+  function refreshPeopleBar() {
+    const old = $('pnBar');
+    if (old) { const t = document.createElement('div'); t.innerHTML = peopleBar(); old.replaceWith(t.firstElementChild); wirePeopleBar(); }
+    if ($('pnTaken')) { $('pnTaken').hidden = !nameTaken(); }
+    clearTimeout(pnTimer);
+    pnTimer = setTimeout(() => { if (personValues().name && !nameTaken()) { host.postMessage({ type: 'persona', op: 'add', values: personValues(), command: true }); } }, 150);
+  }
+  function wirePeopleBar() {
+    $('pnReview')?.addEventListener('click', () => { if (!personValues().name || nameTaken()) { return; } ppl.busy = true; host.postMessage({ type: 'persona', op: 'add', values: personValues() }); });
+    $('pnCopy')?.addEventListener('click', () => { if (personValues().name) { host.postMessage({ type: 'persona', op: 'add', values: personValues(), copy: true }); } });
+  }
+
+  /** Only the people are drawn again (a claim added or taken out, izzy's answer), keeping the focus where it's asked. */
+  function redrawPeople(focus) {
+    const box = $('people');
+    if (!box) { return; }
+    box.innerHTML = peopleBody();
+    wirePeople(true);
+    if (focus) { const el = box.querySelector(focus); if (el) { el.focus(); } }
+  }
+
+  /** `alone`: drawn again by itself, so the (i) and its link inside it are wired here too. */
+  function wirePeople(alone) {
+    const box = $('people');
+    if (!box) { return; }
+    // The inner input, taken while the event is going on: composedPath() is empty once it's done.
+    const typed = (e) => e.composedPath()[0] || e.target;
+    if (!box.izzyWired) {
+      box.addEventListener('input', (e) => {
+        const el = e.target.closest?.('#pnName, [data-ctype], [data-cvalue], vscode-textfield#pnUser');
+        if (!el) { return; }
+        const t = typed(e);
+        setTimeout(() => {
+          const v = String(t.value ?? '');
+          if (el.id === 'pnName') { ppl.form.name = v; } else if (el.id === 'pnUser') { ppl.form.user = v; }
+          else if (el.dataset.ctype) { ppl.form.claims[+el.dataset.ctype].type = v; } else { ppl.form.claims[+el.dataset.cvalue].value = v; }
+          refreshPeopleBar();
+        });
+      });
+      // Elements' checkbox and select change don't bubble: heard on the way down.
+      box.addEventListener('change', (e) => {
+        const r = e.target.closest?.('[data-prole]');
+        if (r) { ppl.form.roles = r.checked ? [...new Set([...ppl.form.roles, r.dataset.prole])] : ppl.form.roles.filter((x) => x !== r.dataset.prole); refreshPeopleBar(); return; }
+        if (e.target.id === 'pnUser' && e.target.tagName === 'VSCODE-SINGLE-SELECT') { ppl.form.user = String(e.target.value || ''); refreshPeopleBar(); }
+      }, true);
+      box.izzyWired = true;
+    }
+    $('pnClaim')?.addEventListener('click', () => { ppl.form.claims.push({ type: '', value: '' }); redrawPeople(`[data-ctype="${ppl.form.claims.length - 1}"]`); refreshPeopleBar(); });
+    for (const b of box.querySelectorAll('[data-cdel]')) { b.addEventListener('click', () => { ppl.form.claims.splice(+b.dataset.cdel, 1); redrawPeople('#pnClaim'); refreshPeopleBar(); }); }
+    // Drawn again alone: the claims' (i) and its Learn More are wired here.
+    if (alone) { wireInfo(box); for (const b of box.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); } }
+    $('addPiece')?.addEventListener('click', () => host.postMessage({ type: 'previewPiece' }));
+    for (const b of box.querySelectorAll('[data-pas]')) { b.addEventListener('click', () => host.postMessage({ type: 'previewAs', as: b.dataset.pas })); }
+    // Taken out at once, with Undo on the line above (a small change to a file of izzy's; the review would only show the JSON).
+    for (const b of box.querySelectorAll('[data-premove]')) { b.addEventListener('click', () => host.postMessage({ type: 'persona', op: 'remove', values: { name: b.dataset.premove } })); }
+    wirePeopleBar();
+  }
+
   // ------------------------------------------------------------ Policies
 
   function policiesHtml() {
@@ -1020,7 +1186,7 @@
     const form = renaming?.name === p.name ? '' : `<h3 class="first">Who gets in</h3>
       <div class="f"><vscode-label>Roles</vscode-label><div class="checks">${known.map((r) => `<vscode-checkbox data-erole="${esc(r)}" label="${esc(r)}" ${roles.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>
       ${props.Authenticated ? `<div class="f"><vscode-checkbox id="eAuth" label="Or anyone signed in" ${authd ? 'checked' : ''}></vscode-checkbox><p class="help">Every account gets in, whatever its roles.</p></div>` : ''}
-      ${props.Claim ? `<div class="f"><vscode-label>Claims <span class="dim">optional</span></vscode-label><vscode-textfield id="eClaims" placeholder="department=Sales, team" value="${esc(claims.join(', '))}"></vscode-textfield></div>` : ''}
+      ${props.Claim ? `<div class="f"><div class="lab"><vscode-label>Claims <span class="dim">optional</span></vscode-label>${claimsInfo('policy.claims')[0]}</div>${claimsInfo('policy.claims')[1]}<vscode-textfield id="eClaims" placeholder="department=Sales, team" value="${esc(claims.join(', '))}"></vscode-textfield></div>` : ''}
       <div class="f"><vscode-label>Description</vscode-label><vscode-textfield id="eDesc" value="${esc(e.Description ?? p.summary ?? '')}" placeholder="What it lets people do"></vscode-textfield><p class="help">The description shows here and when you preview your app as someone this policy lets in.</p></div>
       <p class="bad" id="eWhoBad" hidden></p>
       ${changed ? policyBar('pSet', setSentence(p, ch), 'Review Changes') : ''}`;
@@ -1041,7 +1207,7 @@
       <h3>Who gets in</h3>
       <div class="f"><vscode-label>Roles</vscode-label>${roles ? `<div class="checks">${roles}</div>` : ''}
         <vscode-textfield id="pMore" placeholder="${roles ? 'Other roles, separated by commas' : 'Admin, Billing'}" value="${esc(d.more || '')}"></vscode-textfield></div>
-      ${props.Claim ? `<div class="f"><vscode-label>Claims</vscode-label><vscode-textfield id="pClaims" placeholder="department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
+      ${props.Claim ? `<div class="f"><div class="lab"><vscode-label>Claims</vscode-label>${claimsInfo('newpolicy.claims')[0]}</div>${claimsInfo('newpolicy.claims')[1]}<vscode-textfield id="pClaims" placeholder="department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
         <p class="help">Use type=value, or a type alone, separated by commas.</p></div>` : ''}
       ${props.Authenticated ? `<div class="f"><vscode-checkbox id="pAuth" label="Anyone signed in" ${d.Authenticated ? 'checked' : ''}></vscode-checkbox></div>` : ''}
       <p class="bad" id="pWhoBad" hidden></p>
@@ -1317,6 +1483,18 @@
     $('copy')?.addEventListener('click', () => host.postMessage(formMsg('copy')));
   }
 
+  /** An (i)'s detail opens and closes under it, and its links go out; `root`: the page, or a part drawn again alone. */
+  function wireInfo(root) {
+    for (const b of root.querySelectorAll('[data-info]')) {
+      b.addEventListener('click', () => {
+        const k = b.dataset.info, p = document.getElementById('info-' + k);
+        if (infoOpen.has(k)) { infoOpen.delete(k); } else { infoOpen.add(k); }
+        if (p) { p.hidden = !infoOpen.has(k); }
+        b.setAttribute('aria-expanded', String(infoOpen.has(k)));
+      });
+    }
+  }
+
   function after() {
     $('apply')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: true }));
     $('discard')?.addEventListener('click', () => host.postMessage({ type: 'decide', apply: false }));
@@ -1400,14 +1578,7 @@
       });
     }
     $('noSocial')?.addEventListener('click', () => { E('app').SocialImage = ''; render(); askCommand(); });
-    for (const b of document.querySelectorAll('[data-info]')) {
-      b.addEventListener('click', () => {
-        const k = b.dataset.info, p = document.getElementById('info-' + k);
-        if (infoOpen.has(k)) { infoOpen.delete(k); } else { infoOpen.add(k); }
-        if (p) { p.hidden = !infoOpen.has(k); }
-        b.setAttribute('aria-expanded', String(infoOpen.has(k)));
-      });
-    }
+    wireInfo(document);
     for (const b of document.querySelectorAll('[data-showall]')) { b.addEventListener('click', () => { showAll.add(b.dataset.showall); render(); }); }
     for (const b of document.querySelectorAll('[data-way]')) { b.addEventListener('click', () => { if (b.dataset.way !== way) { removing = null; wayRefused = null; } way = b.dataset.way; keep(); render(); document.querySelector(`[data-way="${way}"]`)?.focus(); }); }
     $('wayMenu')?.addEventListener('change', (e) => { const v = e.target.value; if (v && v !== way) { removing = null; wayRefused = null; way = v; keep(); render(); } });
@@ -1420,6 +1591,10 @@
     for (const b of document.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
     if (tab === 'auth' && view.auth?.individual && !accts.data && !accts.asked) { accts.asked = true; host.postMessage({ type: 'users' }); }
     wireAccounts();
+    if (tab === 'auth' && view.auth?.providers?.length && !ppl.asked) { ppl.asked = true; host.postMessage({ type: 'personas' }); }
+    // Acts as an account lists the accounts, when the app keeps them.
+    if (tab === 'auth' && way === 'people' && view.auth?.individual && !accts.data && !accts.asked) { accts.asked = true; host.postMessage({ type: 'users' }); }
+    wirePeople();
     $('proxyWhy')?.addEventListener('click', () => { proxyWhy = !proxyWhy; $('proxyMore').hidden = !proxyWhy; $('proxyWhy').setAttribute('aria-expanded', String(proxyWhy)); });
     for (const b of document.querySelectorAll('[data-fix]')) { b.addEventListener('click', () => host.postMessage({ type: 'fix', tab, id: b.dataset.fix })); }
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }

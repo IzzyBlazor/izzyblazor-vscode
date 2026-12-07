@@ -1,18 +1,18 @@
 /* Catalog › Apps, on top of the Add page's styles (configure.css, add.css): the bits only this page has. */
 
-/* The P1 board's measures: a 250px list, a 688px column, sections apart by a line, switches filling the field. */
-.appscols { grid-template-columns: 250px minmax(0, 1fr); }
+/* The Blocks page's widths: a 260px list and a 1104px page; the picture at izzy's size, the form 688px. Sections apart by a line, switches filling the field (the P1 board). */
+.appscols { grid-template-columns: 260px minmax(0, 1fr); }
 .appscols .list { padding: 10px 8px; }
 .appscols .list .grp { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; padding: 8px 8px 2px; }
 .appscols .item { padding: 3px 8px; }
-.pane main.apps { max-width: 688px; box-sizing: border-box; padding: 18px 24px 24px; }
+.pane main.apps { max-width: 1104px; box-sizing: border-box; padding: 18px 24px 24px; }
 .narrow .pane main.apps { padding: 14px 16px 24px; }
 .apps .tpl { gap: 14px; }
 .apps .tpl .thd h2.title { font-size: 18px; font-weight: 600; }
 .apps .tpl > .sub { margin: -6px 0 0; }
 .apps .note { font-size: 12px; color: var(--vscode-descriptionForeground); margin: 0; }
 .apps .tshot.ashot { cursor: default; }
-/* Every screen in one 640 x 400 frame (the desktop shots' shape): a phone's shows whole at the frame's height, centred. */
+/* Every screen in one frame the size of izzy's widest picture (set inline; 640 x 400 when izzy gives no size): a phone's shows whole at the frame's height, centred. */
 .apps .tshot.ashot { width: 640px; max-width: 100%; aspect-ratio: 16 / 10; display: flex; align-items: center; justify-content: center; }
 .apps .tshot.ashot img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
 .apps .anotes { margin: 0; }
@@ -22,7 +22,7 @@
 .appscols .lfoot { font-size: 12px; margin: 14px 8px 0; padding-top: 10px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); line-height: 1.5; }
 
 /* The numbered sections */
-.apps .aform { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.apps .aform { display: flex; flex-direction: column; gap: 14px; margin: 14px 0 0; max-width: 640px; }
 .apps .asec { display: flex; flex-direction: column; gap: 2px; }
 .apps .asec + .asec { border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); padding-top: 16px; }
 .apps .ahead { display: flex; gap: 10px; align-items: baseline; margin-bottom: 4px; }

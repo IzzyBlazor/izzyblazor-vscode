@@ -462,6 +462,66 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('People to preview as: izzy’s list, a person added (reviewed, --expect), taken out at once, Undo; the Preview’s menu opens it', async () => {
+    // The Preview's Add a Person to Preview As… opens Settings › Sign-in on the people.
+    const { preview } = await extension();
+    const project = (await findProjects()).find((p) => p.name === 'SuperCRM')!;
+    preview.host!.addPersona(project);
+    await until(() => posted.find((m) => (m as { type: string; way?: string }).type === 'way' && (m as { way?: string }).way === 'people'));
+    await until(() => lastState()?.view.signIn);
+    type People = { personas?: { name: string; as: string; roles: string[]; claims: Record<string, string>; source: string }[]; installed?: boolean; error?: string };
+    const read = async () => {
+      posted.length = 0;
+      await fromPage({ type: 'personas' });
+      return posted.find((m) => (m as { type: string }).type === 'personas') as People;
+    };
+    const before = await read();
+    assert.deepStrictEqual(before.personas?.filter((p) => p.source === 'derived').map((p) => p.name), ['Admin', 'Manager', 'Viewer']);
+    assert.ok(!before.personas?.some((p) => p.source === 'custom'), 'SuperCRM has none of its own.');
+
+    const values = { name: 'Support agent', roles: ['Viewer'], claims: [{ type: 'Region', value: 'EU' }, { type: ' ', value: 'left out' }] };
+    posted.length = 0;
+    await fromPage({ type: 'persona', op: 'add', values, command: true });
+    const cmd = posted.find((m) => (m as { type: string }).type === 'personaCommand') as { text: string };
+    assert.match(cmd.text, /preview persona add .Support agent. --role Viewer --claim Region=EU$/);
+
+    // Added: reviewed in the page, written with --expect.
+    posted.length = 0;
+    const adding = fromPage({ type: 'persona', op: 'add', values });
+    const review = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+    assert.deepStrictEqual(review.files.map((f) => f.path), ['.izzy/preview.json']);
+    await fromPage({ type: 'decide', apply: true });
+    await adding;
+    assert.ok(izzyRuns.some((a) => bare(a).slice(0, 4).join(' ') === 'preview persona add Support agent' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join(' | '));
+    assert.ok(posted.some((m) => (m as { type: string; applied?: boolean }).type === 'personaDone' && (m as { applied?: boolean }).applied), JSON.stringify(posted));
+    const mine = (await read()).personas?.find((p) => p.source === 'custom');
+    assert.deepStrictEqual(mine && [mine.name, mine.as, mine.roles, mine.claims], ['Support agent', 'persona:Support agent', ['Viewer'], { Region: 'EU' }]);
+
+    // Taken out at once, with the page's Undo line: no review.
+    posted.length = 0;
+    await fromPage({ type: 'persona', op: 'remove', values: { name: 'Support agent' } });
+    assert.ok(!posted.some((m) => (m as { type: string }).type === 'review'), 'No review for taking someone out.');
+    assert.ok(posted.some((m) => (m as { type: string; what?: string }).type === 'applied' && /^Removed Support agent from/.test((m as { what?: string }).what ?? '')), JSON.stringify(posted));
+    assert.ok(!(await read()).personas?.some((p) => p.source === 'custom'));
+    assert.ok(!shown.some((s) => /Support agent/.test(s.message)), `Nothing shown outside the page: ${shownText()}`);
+    await fromPage({ type: 'undo' });
+    assert.ok((await read()).personas?.some((p) => p.name === 'Support agent'), 'Undo puts Support agent back.');
+
+    // An app made before izzy's preview lines (SuperCRM): Add to Program.cs, reviewed in the page, written with --expect.
+    if (before.installed === false) {
+      posted.length = 0;
+      const adding = fromPage({ type: 'previewPiece' });
+      const lines = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
+      assert.ok(lines.files.some((f) => f.path === 'Program.cs'), JSON.stringify(lines.files));
+      await fromPage({ type: 'decide', apply: true });
+      await adding;
+      assert.ok(izzyRuns.some((a) => bare(a).slice(0, 2).join(' ') === 'preview add' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join(' | '));
+      assert.ok(posted.some((m) => (m as { type: string; what?: string }).type === 'applied' && (m as { what?: string }).what === 'Added the preview lines to Program.cs'), JSON.stringify(posted));
+      assert.strictEqual((await read()).installed, true);
+    }
+    closeConfigure();
+  });
+
   test('Check the Connection in the page: izzy’s answer is kept with the time', async () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     await until(() => lastState());

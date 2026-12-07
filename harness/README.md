@@ -12,7 +12,7 @@ Replaced by `npm test` (`src/test`), which runs the same Apply and Undo checks i
 
 ## Configure page
 
-`configure.js` serves the Configure page (`media/configure`) with a stub of the host's messages, at http://127.0.0.1:5126/: `node harness/configure.js "$(pwd)" <folder>`, where the folder has `email.json`, `database.json` and `auth.json` (`izzy email|database|auth --json` for an app). Query: `?tab=email|database|auth|policies|app` (app needs `app.json`, `izzy app --json`), `&state=review|applied|checked|failed|pending|setup`, `&light`, and `&click=<selector>` (repeatable) to click something once the page is drawn, such as `[data-kind="postgres"]`. Elements' text fields stay dark in `&light` (the harness doesn't set their input variables).
+`configure.js` serves the Configure page (`media/configure`) with a stub of the host's messages, at http://127.0.0.1:5126/: `node harness/configure.js "$(pwd)" <folder>`, where the folder has `email.json`, `database.json` and `auth.json` (`izzy email|database|auth --json` for an app). Query: `?tab=email|database|auth|policies|app` (app needs `app.json`, `izzy app --json`), `&state=review|applied|checked|failed|pending|setup`, `&light`, and `&click=<selector>` (repeatable) to click something once the page is drawn, such as `[data-kind="postgres"]`. Sign-in's People to preview as: `?tab=auth&click=[data-way="people"]`, `&people=none` for none of your own, `&nopiece` for an app without izzy's preview lines. Elements' text fields stay dark in `&light` (the harness doesn't set their input variables).
 
 ## Add page
 

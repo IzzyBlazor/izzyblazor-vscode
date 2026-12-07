@@ -23,7 +23,7 @@ function standIn() {
   return { got, server, set: (m: typeof mode) => { mode = m; } };
 }
 
-interface Who { kind: string; label: string; text?: string[] }
+interface Who { kind: string; label: string; text?: string[]; as?: string; asLabel?: string }
 interface PreviewInside {
   loadPersonas(): Promise<void>;
   previewAs(as: string): Promise<void>;
@@ -35,6 +35,8 @@ interface PreviewInside {
   who: { want?: unknown };
   backToMe(): void;
   applyWho(reload: boolean): void;
+  restoreWho(): Promise<void>;
+  path: string;
 }
 
 suite('Preview as', () => {
@@ -72,11 +74,13 @@ suite('Preview as', () => {
     // izzy's list: SuperCRM has no preview piece yet, and Viewer acts as its first Viewer account.
     await inside.loadPersonas();
     assert.ok(izzyRuns.some((a) => a[0] === 'preview' && a.includes('--json')), `izzy preview --json was asked: ${JSON.stringify(izzyRuns)}`);
-    assert.strictEqual(inside.info?.info.installed, false, 'SuperCRM starts without izzy’s preview piece');
+    // SuperCRM had no preview lines until Israel added them (Dec 6): the first-use card is tested while a copy lacks them.
+    const had = inside.info?.info.installed === true;
     const viewer = inside.info!.info.personas.find((p) => p.as === 'role:Viewer');
     assert.ok(viewer, 'Viewer is one of izzy’s people');
     assert.deepStrictEqual(inside.info!.info.personas.slice(0, 2).map((p) => p.as), ['me', 'signed-out'], 'Me and Signed out first, in izzy’s order');
 
+    if (had) { await inside.previewAs('role:Viewer'); } else {
     // Picking Viewer asks for the piece first; nothing is sent as anyone yet.
     await inside.previewAs('role:Viewer');
     assert.strictEqual(inside.needs?.as, 'role:Viewer', 'the first-use card names Viewer');
@@ -90,6 +94,7 @@ suite('Preview as', () => {
     assert.ok(/AddIzzyPreview/.test(read('Program.cs') ?? '') && /UseIzzyPreview/.test(read('Program.cs') ?? ''), 'Program.cs has izzy’s two lines');
     assert.deepStrictEqual(differences(), ['changed Program.cs']);
     assert.strictEqual(inside.needs, undefined, 'the card is gone');
+    }
 
     // Now as Viewer: both headers, the token from the app's file; the app says Viewer.
     app.set('say');
@@ -131,8 +136,50 @@ suite('Preview as', () => {
     assert.strictEqual(inside.whoView().kind, 'me');
 
     // Undo Last Change takes izzy's piece back out.
-    answer([/^Undo .*\?$/, 'Undo']);
-    await vscode.commands.executeCommand('izzy.undoLastChange');
-    assert.deepStrictEqual(differences(), [], 'Program.cs as it was');
+    if (!had) {
+      answer([/^Undo .*\?$/, 'Undo']);
+      await vscode.commands.executeCommand('izzy.undoLastChange');
+    }
+    // The database left out: copied while the app ran, its journal is folded into app.db when izzy reads the accounts.
+    assert.deepStrictEqual(differences().filter((d) => !/\.db$/.test(d)), [], 'Program.cs as it was');
+  });
+
+  test('Me on a login page says why and offers izzy’s first role; the person picked is kept for the app', async function () {
+    this.timeout(120_000);
+    const { preview } = await extension();
+    const inside = preview as unknown as PreviewInside;
+    const project = (await findProjects()).find((p) => p.name === 'SuperCRM')!;
+    fs.mkdirSync(file('obj/izzy'), { recursive: true });
+    fs.writeFileSync(file('obj/izzy/preview-token'), 'file-token\n');
+    preview.attach(project, `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`);
+    await vscode.commands.executeCommand('izzy.preview', vscode.Uri.file(file('Components/Pages/Reports.razor')));
+    await inside.loadPersonas();
+    // As if the app had izzy's lines (the first test adds them for real).
+    inside.info!.info.installed = true;
+    app.set('say');
+
+    // Me, sent to the login page: the band says why and offers Admin, izzy's first role person.
+    inside.path = '/Account/Login?ReturnUrl=%2Fdeals';
+    const who = inside.whoView();
+    assert.strictEqual(who.kind, 'signin');
+    assert.strictEqual(who.label, 'Me');
+    assert.match(who.text![0], /^SuperCRM shows its login page because nobody is signed in to the Preview\./);
+    assert.deepStrictEqual([who.as, who.asLabel], ['role:Admin', 'Preview As Admin']);
+    inside.path = '/deals';
+    assert.strictEqual(inside.whoView().kind, 'me', 'Me elsewhere is quiet');
+
+    // Picking Admin on the login page goes to the page the login was for, as Admin.
+    inside.path = '/Account/Login?ReturnUrl=%2Fdeals';
+    await inside.previewAs('role:Admin');
+    assert.strictEqual(inside.path, '/deals');
+    assert.strictEqual((await page(inside)).as, 'role:Admin');
+
+    // Kept for the app: a fresh show starts as Admin again, until Back to Me.
+    inside.who = {};
+    await inside.restoreWho();
+    assert.strictEqual((inside.who.want as { as?: string } | undefined)?.as, 'role:Admin', 'Admin again');
+    inside.backToMe();
+    await inside.restoreWho();
+    assert.strictEqual(inside.who.want, undefined, 'Back to Me is kept too');
   });
 });

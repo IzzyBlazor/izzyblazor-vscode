@@ -26,10 +26,17 @@ export interface PreviewHost {
   install(project: ProjectInfo): Promise<boolean>;
   /** The app has no sign-in: Settings › Sign-in. */
   addSignIn(project: ProjectInfo): void;
+  /** Add a Person to Preview As…: Settings › Sign-in › People to preview as. */
+  addPersona(project: ProjectInfo): void;
 }
 
 /** The token a run the extension starts gets (the app reads IZZY_PREVIEW_TOKEN; an app started elsewhere writes its own file). */
 const RUN_TOKEN = randomBytes(24).toString('hex');
+
+/** The person last picked in each app's Preview (by the app's folder), shown again when the Preview next shows that app. */
+const LAST_AS = 'izzy.preview.as';
+/** An address that is a login page: /Account/Login, /login, /signin. */
+const isLoginPath = (p: string) => /(^|\/)(log-?in|sign-?in)(\/|$)/i.test(p.split(/[?#]/)[0]);
 
 /** A persona's short name: a policy's own name (its izzy name is its description), else izzy's name. */
 export const personaShort = (p: Persona) => p.source === 'policy' ? p.as.replace(/^policy:/, '') : p.name;
@@ -217,14 +224,14 @@ export class Preview implements vscode.Disposable {
 
   /** Preview the page in the editor (or the app's home page), starting the app if it isn't running. */
   async show(uri?: vscode.Uri) {
-    if (await this.start(uri)) { await this.openPanel(); this.update(); }
+    if (await this.start(uri)) { await this.openPanel(); this.update(); void this.restoreWho(); }
   }
 
   /** Preview one page (the Pages group's button): its address, asking for a {parameter} with no value yet. */
   async showPage(route: Route) {
     const address = await fillRoute(this.context.workspaceState, route.template, `Preview ${route.template}`, 'missing');
     if (address === undefined) { return; }
-    if (await this.start(route.uri)) { this.path = address; await this.openPanel(); this.update(); }
+    if (await this.start(route.uri)) { this.path = address; await this.openPanel(); this.update(); void this.restoreWho(); }
   }
 
   private routes: { root: string; list: Promise<Route[]> } | undefined;
@@ -326,9 +333,53 @@ export class Preview implements vscode.Disposable {
     try { return fs.readFileSync(path.join(folder, info.tokenFile), 'utf8').trim(); } catch { return ''; }
   }
 
+  /** The person picked last for the app shown, as Me's stand-in: kept per app, so the Preview opens as them again. */
+  private remember(as: string | undefined) {
+    const project = this.project;
+    if (!project) { return; }
+    const all = { ...this.context.workspaceState.get<Record<string, string>>(LAST_AS, {}) };
+    if (as) { all[project.root.fsPath] = as; } else { delete all[project.root.fsPath]; }
+    void this.context.workspaceState.update(LAST_AS, all);
+  }
+
+  /** Showing the app again as the person picked last in it, once izzy's list says they're still there and the app has izzy's lines. */
+  private async restoreWho() {
+    const project = this.project;
+    if (!project || !this.host || this.who.want || this.needs) { return; }
+    const as = this.context.workspaceState.get<Record<string, string>>(LAST_AS, {})[project.root.fsPath];
+    if (!as) { return; }
+    try { if (this.info?.root !== project.root.fsPath) { this.info = { root: project.root.fsPath, info: await this.host.info(project) }; } } catch { return; }
+    const p = this.info.info.personas.find((x) => x.as === as);
+    if (!p || !this.info.info.installed || this.who.want || this.project !== project) { return; }
+    this.who = { want: p };
+    this.log(`Preview: showing the app as ${personaShort(p)} again, the person picked last.`);
+    this.applyWho(true);
+  }
+
+  /** Me on a login page: the Preview is its own browser, where nobody has signed in. izzy's first role person is offered. */
+  private async meOnLogin() {
+    const project = this.project;
+    if (this.who.want || !project || !isLoginPath(this.path)) { this.postWho(); return; }
+    if (this.host && this.info?.root !== project.root.fsPath) {
+      try { this.info = { root: project.root.fsPath, info: await this.host.info(project) }; } catch { /* the band says it without a person */ }
+    }
+    this.postWho();
+  }
+
+  /** Only who the page is shown as (a click in the page moved it): the toolbar's button and band, without the frame. */
+  private postWho() {
+    void this.panel?.webview.postMessage({ type: 'who', who: this.whoView(), current: this.who.refused ? 'me' : this.who.want?.as ?? 'me' });
+  }
+
   /** What the toolbar's person button and the band under it say. */
   private whoView() {
     const p = this.who.want;
+    if (!p && isLoginPath(this.path)) {
+      // Not signed in here, so Me is a visitor: say so, and offer the app's first role (izzy's, nothing to set up).
+      const first = this.info?.root === this.project?.root.fsPath && this.info?.info.installed ? this.info?.info.personas.find((x) => x.source === 'derived') : undefined;
+      return { kind: 'signin', label: 'Me', text: [`${this.project?.name ?? 'Your app'} shows its login page because nobody is signed in to the Preview. Sign in below${first ? ', or preview the page as someone else' : ''}.`],
+        as: first?.as, asLabel: first ? `Preview As ${personaShort(first)}` : undefined };
+    }
     if (!p) { return { kind: 'me', label: 'Me' }; }
     const short = personaShort(p);
     if (this.who.refused) { return { kind: 'refused', label: 'Me', text: [`${this.who.refused.replace(/\.?$/, '.')} The page is shown as Me.`] }; }
@@ -359,9 +410,19 @@ export class Preview implements vscode.Disposable {
     void this.update();
   }
 
-  /** The relay's headers follow `who`, and the toolbar shows it; `reload` loads the page again with them. */
+  /**
+   * The relay's headers follow `who`, and the toolbar shows it; `reload` loads the page again with them. On a login page
+   * the page the login was for is loaded instead (its ReturnUrl, else the home page): the person needs no login.
+   */
   private applyWho(reload: boolean) {
     this.relay?.relay.setPersona(this.headers());
+    if (reload && this.who.want && isLoginPath(this.path)) {
+      const back = new URLSearchParams(this.path.split('?')[1] ?? '').get('ReturnUrl') ?? new URLSearchParams(this.path.split('?')[1] ?? '').get('returnUrl');
+      this.path = back && back.startsWith('/') && !back.startsWith('//') ? back : '/';
+      // Loaded even when the frame's address is already this one (the app redirected from it to the login page).
+      void this.update().then(() => this.panel?.webview.postMessage({ type: 'go' }));
+      return;
+    }
     void this.update();
     if (reload) { void this.panel?.webview.postMessage({ type: 'reload' }); }
   }
@@ -389,6 +450,32 @@ export class Preview implements vscode.Disposable {
       list: info.personas.map((p) => ({ as: p.as, short: personaShort(p), name: p.name, user: p.user, roles: p.roles, claims: p.claims, source: p.source })) });
   }
 
+  /**
+   * The Preview showing `project` as `as` (Settings › Sign-in's Preview As): the app started and the Preview opened if
+   * they aren't, izzy's list read fresh (the person may be new), then the person.
+   */
+  async showAs(project: ProjectInfo, as: string) {
+    if (!(await this.start(project.csproj))) { return; }
+    await this.openPanel();
+    void this.update();
+    if (!this.host) { return; }
+    try { this.info = { root: project.root.fsPath, info: await this.host.info(project) }; } catch (e) {
+      this.log(`Preview: izzy couldn’t say who the app can be shown as: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    await this.previewAs(as);
+  }
+
+  /** izzy's preview piece was added elsewhere (Settings › Sign-in): izzy's list read again, and the app this runs started again. */
+  pieceAdded(project: ProjectInfo) {
+    if (this.info?.root === project.root.fsPath) { this.info = undefined; }
+    if (this.run?.running && this.run.project.root.fsPath === project.root.fsPath) {
+      // Program.cs runs once: hot reload can't add the middleware to an app that's already up.
+      this.log(`Preview: restarting ${project.name} so izzy’s preview piece runs.`);
+      this.launch(project);
+    }
+  }
+
   /** Show the app as `as` (izzy's header value). In an app without izzy's preview piece, the card asking to add it. */
   async previewAs(as: string) {
     if (as === 'me') { this.backToMe(); return; }
@@ -397,6 +484,7 @@ export class Preview implements vscode.Disposable {
     if (!this.info!.info.installed) { this.needs = p; void this.update(); return; }
     this.needs = undefined;
     this.who = { want: p };
+    this.remember(p.as);
     this.log(`Preview: showing the app as ${personaShort(p)} (${p.as}).`);
     this.applyWho(true);
   }
@@ -405,7 +493,7 @@ export class Preview implements vscode.Disposable {
     const was = !!this.who.want || !!this.needs;
     this.who = {};
     this.needs = undefined;
-    if (was) { this.log('Preview: back to showing the app as you.'); }
+    if (was) { this.remember(undefined); this.log('Preview: back to showing the app as you.'); }
     this.applyWho(was);
   }
 
@@ -553,7 +641,7 @@ export class Preview implements vscode.Disposable {
         const moved = this.path !== m.value;
         this.path = m.value;
         this.panel!.title = `Preview ${this.path}`;
-        if (moved) { this.changedState.fire(); this.navigatedTo.fire(this.path); void this.sendFile(); }
+        if (moved) { this.changedState.fire(); this.navigatedTo.fire(this.path); void this.sendFile(); void this.meOnLogin(); }
       }
       if (m.type === 'width' && typeof m.value === 'string' && m.value in SIZES) { this.width = m.value as keyof typeof SIZES; this.update(); }
       if (m.type === 'rotate') { this.landscape = !this.landscape; this.update(); }
@@ -572,6 +660,7 @@ export class Preview implements vscode.Disposable {
       if (m.type === 'install') { void this.installPiece(); }
       if (m.type === 'notNow') { this.needs = undefined; void this.update(); }
       if (m.type === 'addSignIn' && this.project) { this.host?.addSignIn(this.project); }
+      if (m.type === 'addPersona' && this.project) { this.host?.addPersona(this.project); }
     });
     this.panel.webview.html = this.html(this.panel.webview);
     if (this.theme) { void this.panel.webview.postMessage({ type: 'theme', theme: this.theme }); }
@@ -697,6 +786,9 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   .band .bt { flex: 1; min-width: 0; }
   .band button { flex: none; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
   .band button:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
+  /* Me on a login page: a note, not the warning colour, since nobody else's view is shown. */
+  .band.quiet { background: var(--vscode-editorWidget-background); color: var(--vscode-foreground); border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }
+  .band.quiet button { color: var(--vscode-textLink-foreground); }
   .stage.as::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--vscode-statusBarItem-warningBackground); pointer-events: none; }
   .pmenu { width: 340px; max-height: calc(100vh - 60px); overflow-y: auto; padding: 0 0 4px; }
   .pmenu .grp { padding: 8px 12px 2px; font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground); }
@@ -759,7 +851,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     <button type="button" class="stopbtn stop" data-msg="stop" aria-label="Stop the App" title="Stop the app"><span class="sq" aria-hidden="true"></span></button>
   </div>
 </div>
-<div class="band" role="status" hidden><i class="codicon codicon-person bi" aria-hidden="true"></i><span class="bt"></span><button type="button" data-msg="retry" class="retry">Retry</button><button type="button" data-msg="backToMe">Back to Me</button></div>
+<div class="band" role="status" hidden><i class="codicon codicon-person bi" aria-hidden="true"></i><span class="bt"></span><button type="button" data-msg="retry" class="retry">Retry</button><button type="button" class="asone" hidden></button><button type="button" data-msg="backToMe" class="tome">Back to Me</button></div>
 </div>
 <div class="menu pmenu" role="menu" aria-label="Preview as" hidden></div>
 <div class="menu mmenu" role="menu" aria-label="More actions" hidden>
@@ -840,6 +932,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
             + '<span class="lines"><span class="n">' + esc(p.short) + '</span>' + lineHtml(p, line) + '</span></button>';
         }
       }
+      // Your own people are made on Settings › Sign-in (the board's A10).
+      h += '<div class="msep" role="separator"></div><button type="button" role="menuitem" data-msg="addPersona"><span class="ck"></span><span class="lines"><span class="n">Add a Person to Preview As…</span></span></button>';
       pmenu.innerHTML = h;
     }
     // Drawn again under the person's focus: keep it on the same row.
@@ -847,6 +941,31 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
       const again = had && [...pmenu.querySelectorAll('[data-as]')].find((b) => b.dataset.as === had);
       (again || pmenu.querySelector('[aria-checked="true"]') || pmenu.querySelector('button') || pmenu).focus();
     }
+  };
+  // Who the page is shown as: the button, the band under the toolbar and the frame round the page. 'signin': Me on a
+  // login page, which says why, quietly, with izzy's first role person to preview as instead.
+  let running = false, lastSrc = '';
+  const drawWho = (who, isRunning, current) => {
+    who = who || { kind: 'me', label: 'Me' };
+    const away = who.kind === 'as' || who.kind === 'unknown', warned = who.kind === 'unknown' || who.kind === 'refused';
+    asbtn.classList.toggle('on', away);
+    asbtn.querySelector('.t').textContent = who.label;
+    asbtn.querySelector('.pi').hidden = warned; asbtn.querySelector('.wi').hidden = !warned;
+    asbtn.setAttribute('aria-label', 'Preview as: ' + who.label);
+    asbtn.title = who.kind === 'me' || who.kind === 'signin' ? 'Preview as someone else' : who.kind === 'refused' ? 'The app refused the person you chose: the page is shown as you.' : who.kind === 'unknown' ? 'The app didn’t say who it showed this page as.' : 'Previewing as ' + who.label + '. Choose someone else, or Me.';
+    band.hidden = who.kind === 'me' || !isRunning;
+    band.classList.toggle('quiet', who.kind === 'signin');
+    if (!band.hidden) {
+      const t = who.text || [];
+      band.querySelector('.bt').innerHTML = esc(t[0]) + (t[1] ? '<b>' + esc(t[1]) + '</b>' + esc(t[2]) : '');
+      band.querySelector('.retry').hidden = !warned;
+      band.querySelector('.tome').hidden = who.kind === 'signin';
+      const one = band.querySelector('.asone');
+      one.hidden = !who.as; one.textContent = who.asLabel || ''; if (who.as) { one.dataset.as = who.as; } else { delete one.dataset.as; }
+      band.querySelector('.bi').className = 'codicon bi codicon-' + (warned ? 'warning' : who.kind === 'signin' ? 'info' : 'person');
+    }
+    stage.classList.toggle('as', away && !!isRunning);
+    if (personas && !personas.error) personas.current = current;
   };
   const closePersonas = (refocus) => { if (pmenu.hidden) return; pmenu.hidden = true; asbtn.setAttribute('aria-expanded', 'false'); if (refocus) asbtn.focus(); };
   const openPersonas = () => {
@@ -925,24 +1044,12 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
       return;
     }
     if (data.type === 'personas') { personas = data; if (!pmenu.hidden) drawPersonas(); return; }
+    if (data.type === 'who') { drawWho(data.who, running, data.current); return; }
+    if (data.type === 'go') { if (lastSrc) { frameAt = ''; frame.setAttribute('src', lastSrc); } return; }
     if (data.type !== 'state') return;
-    // Who the page is shown as: the button, the band under the toolbar and the frame round the page.
-    const who = data.who || { kind: 'me', label: 'Me' }, away = who.kind === 'as' || who.kind === 'unknown', warned = who.kind === 'unknown' || who.kind === 'refused';
+    running = !!data.running; lastSrc = data.src || '';
     asbtn.hidden = !data.running;
-    asbtn.classList.toggle('on', away);
-    asbtn.querySelector('.t').textContent = who.label;
-    asbtn.querySelector('.pi').hidden = warned; asbtn.querySelector('.wi').hidden = !warned;
-    asbtn.setAttribute('aria-label', 'Preview as: ' + who.label);
-    asbtn.title = who.kind === 'me' ? 'Preview as someone else' : who.kind === 'refused' ? 'The app refused the person you chose: the page is shown as you.' : who.kind === 'unknown' ? 'The app didn’t say who it showed this page as.' : 'Previewing as ' + who.label + '. Choose someone else, or Me.';
-    band.hidden = who.kind === 'me' || !data.running;
-    if (!band.hidden) {
-      const t = who.text || [];
-      band.querySelector('.bt').innerHTML = esc(t[0]) + (t[1] ? '<b>' + esc(t[1]) + '</b>' + esc(t[2]) : '');
-      band.querySelector('.retry').hidden = !warned;
-      band.querySelector('.bi').className = 'codicon bi codicon-' + (warned ? 'warning' : 'person');
-    }
-    stage.classList.toggle('as', away && !!data.running);
-    if (personas && !personas.error) personas.current = data.current;
+    drawWho(data.who, !!data.running, data.current);
     if (document.activeElement !== path) path.value = data.path;
     setFollow(!!data.follow);
     live.hidden = liveSep.hidden = !data.running;

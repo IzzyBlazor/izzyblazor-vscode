@@ -166,6 +166,11 @@ async function load() {
   if (current !== c) { return; }
   post({ type: 'state', view: c.view });
   await detail(c, c.id);
+  // The others in the background, one at a time, so a pick shows at once with its picture ready (the page fetches them).
+  for (const i of c.list) {
+    if (current !== c) { return; }
+    if (!c.details.has(i.id)) { await detail(c, i.id); }
+  }
 }
 
 /** izzy's description of one starter or kit, asked once. */

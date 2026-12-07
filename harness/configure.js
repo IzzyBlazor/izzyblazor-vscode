@@ -66,6 +66,14 @@ function page(q) {
  if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}${q.get('scroll') ? `setTimeout(()=>{window.scrollTo(0,${Number(q.get('scroll'))});setTimeout(()=>{document.body.dataset.scrolled=window.scrollY+':'+Math.round(document.getElementById('areas').getBoundingClientRect().top);},100);},${400 + q.getAll('click').length * 300});` : ''}});
  // Accounts: &users=none (an empty database) or &users=error (izzy can't open it); else SuperCRM's three.
  if(m.type==='users')setTimeout(()=>post(${JSON.stringify(q.get('users') === 'error' ? { type: 'users', error: "izzy couldn't open the accounts' database: Data/app.db isn't there. dotnet ef database update makes it, with its tables." } : { type: 'users', roles: [{ name: 'Admin' }, { name: 'Manager' }, { name: 'Viewer' }], users: q.get('users') === 'none' ? [] : [{ email: 'alex@northstar.example', confirmed: true, roles: ['Manager'] }, { email: 'jamie@northstar.example', confirmed: true, roles: ['Admin'] }, { email: 'taylor@northstar.example', confirmed: false, roles: ['Viewer'] }] })}),100);
+ // People to preview as: SuperCRM's izzy people (&people=none: none of your own), the command from personaArgs.
+ if(m.type==='personas')setTimeout(()=>post(${JSON.stringify({ type: 'personas', installed: !q.has('nopiece'), personas: [
+   { name: 'Me', as: 'me', roles: [], claims: {}, user: null, source: 'builtin' }, { name: 'Signed out', as: 'signed-out', roles: [], claims: {}, user: null, source: 'builtin' },
+   ...[['Admin', 'jamie'], ['Manager', 'alex'], ['Viewer', 'taylor']].map(([r, u]) => ({ name: r, as: 'role:' + r, roles: [r], claims: {}, user: u + '@northstar.example', source: 'derived' })),
+   ...(auth.policies || []).map((p) => ({ name: p.description || p.name, as: 'policy:' + p.name, roles: p.roles || [], claims: {}, user: 'jamie@northstar.example', source: 'policy' })),
+   ...(q.get('people') === 'none' ? [] : [{ name: 'Support agent', as: 'persona:Support agent', roles: ['Viewer'], claims: { Region: 'EU' }, user: null, source: 'custom' }, { name: 'West manager', as: 'persona:West manager', roles: ['Manager'], claims: {}, user: 'alex@northstar.example', source: 'custom' }]) ] })}),150);
+ if(m.type==='persona'&&m.command){fetch('/personaargs',{method:'POST',body:JSON.stringify(m.values)}).then(r=>r.text()).then(t=>post({type:'personaCommand',text:t}));return;}
+ if(m.type==='persona'&&m.op==='add'){post({type:'preparing',tab:'auth'});setTimeout(()=>post({type:'review',tab:'auth',files:[{path:'.izzy/preview.json',kind:'changed',added:8,removed:0}],packages:[]}),300);return;}
  if(m.type==='user')setTimeout(()=>post({type:'userDone',op:m.op,email:m.email,result:{user:{email:m.email},emailConfirmedBefore:m.op==='set'&&!m.confirmEmail,emailConfirmed:true,rolesGiven:m.roles,rolesHad:[],created:m.op==='add',passwordLink:m.op==='add'?'https://localhost:7028/Account/ResetPassword?userId=7be6da26&code=Q2ZESjhMQUhBT0JqR0VWQnZm':null}}),400);
  if(m.type==='pull'&&m.command){const pulled=${JSON.stringify((tables?.tables || []).filter((t) => t.pulled).map((t) => t.name))};post({type:'pullCommand',text:['izzy database pull',...m.pull.tables.filter(t=>!pulled.includes(t)).map(t=>'--table '+t),...m.pull.remove.map(t=>'--remove '+t),!pulled.length&&m.pull.store==='dapper'?'--store dapper':''].filter(Boolean).join(' ')});return;}
  if(m.type==='command'&&m.tab==='policies'){fetch('/policyargs',{method:'POST',body:JSON.stringify(m.values)}).then(r=>r.text()).then(t=>post({type:'command',tab:'policies',text:t}));return;}
@@ -90,6 +98,12 @@ http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => { const v = JSON.parse(body); res.end(v.Name ? 'izzy ' + require(path.join(repo, 'out', 'configure.js')).policyChangeArgs(policyDesc, v.op || 'add', v).map((x) => (/[\s"]/.test(x) || x === '' ? JSON.stringify(x) : x)).join(' ') : ''); });
+    return;
+  }
+  if (u.pathname === '/personaargs') {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => { res.end('izzy ' + require(path.join(repo, 'out', 'configure.js')).personaArgs('add', JSON.parse(body)).map((x) => (/[\s"]/.test(x) || x === '' ? JSON.stringify(x) : x)).join(' ')); });
     return;
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page(u.searchParams));

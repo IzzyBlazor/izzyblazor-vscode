@@ -318,3 +318,17 @@ table.accts tr.open td { background: var(--vscode-list-hoverBackground); }
 #accts .rownote { margin: 10px 0 0; padding-left: 0; max-width: 80ch; }
 #accts .rowbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 #accts .addp .f { padding-left: 0; }
+/* Sign-in › People to preview as (the roles board's A10): your own people, then New person with the bar. */
+#people { display: flex; flex-direction: column; gap: 4px; }
+#people > p { margin: 0 0 6px; padding-left: 12px; }
+#people table.accts { margin-bottom: 8px; }
+#people table.accts tr.grp th { padding-top: 14px; border-bottom: none; }
+#people table.accts tr.grp:first-child th { padding-top: 4px; }
+#people .status { margin: 0 0 10px; }
+/* izzy's rows have no trash: the same room, so every Preview As lines up. */
+#people table.accts td.acts .ipad { display: inline-block; width: 26px; vertical-align: middle; }
+#people table.accts td.acts vscode-icon { margin-left: 10px; vertical-align: middle; }
+#people .rolechecks { display: flex; gap: 6px 14px; flex-wrap: wrap; }
+#people .lab .opt { font-size: 12px; margin-left: 6px; }
+#people .claimrow { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+#people .claimrow vscode-textfield { flex: 1; max-width: 200px; }

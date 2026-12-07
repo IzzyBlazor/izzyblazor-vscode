@@ -16,6 +16,24 @@ function copyApp(from: string, to: string) {
   fs.cpSync(from, to, { recursive: true, filter: (src) => !/^(bin|obj)$/i.test(path.basename(src)) });
 }
 
+/**
+ * SQLite's journal folded into each database of a copy. Copied while the app runs, a database comes with an -wal file
+ * that the first reader (izzy reading the accounts) folds into the .db, so the app would differ from its pristine copy.
+ */
+function foldJournals(dir: string) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) { foldJournals(f); continue; }
+    if (!/\.db-wal$/i.test(e.name)) { continue; }
+    // node:sqlite (Node 22.5 and later; @types/node here is older).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (file: string) => { exec(sql: string): void; close(): void } };
+    const db = new DatabaseSync(f.slice(0, -4));
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(path.join(SOURCE, 'SuperCRM.csproj'))) {
     throw new Error(`No SuperCRM at ${SOURCE}. Set IZZY_TEST_SOURCE to a copy of it.`);
@@ -27,7 +45,9 @@ async function main() {
   const app = path.join(parent, path.basename(SOURCE));
   const pristine = path.join(work, 'pristine');
   copyApp(SOURCE, app);
-  copyApp(SOURCE, pristine);
+  foldJournals(app);
+  // The pristine copy from the folded one, so the two match byte for byte.
+  copyApp(app, pristine);
   fs.mkdirSync(path.join(parent, '.vscode'), { recursive: true });
   fs.writeFileSync(path.join(parent, '.vscode', 'settings.json'), JSON.stringify({ 'izzyblazor.buildAfterApply': 'never' }, null, 2));
   console.log(`Test app: ${app}`);

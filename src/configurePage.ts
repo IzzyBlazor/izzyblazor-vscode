@@ -8,9 +8,9 @@
 // through the messages below. This side runs izzy, opens files and diffs, and keeps nothing the page can work out.
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ChangeSet, CliError, commandLine, ItemDescription, jsonIn } from './cli';
+import { ChangeSet, CliError, commandLine, ItemDescription, jsonIn, PreviewInfo } from './cli';
 import { copyText } from './copy';
-import { appArgs, AppState, DbTables, policyChangeArgs, PolicyOp, PolicyUse, PullChoice, pullArgs, UserChange, UserList } from './configure';
+import { appArgs, AppState, DbTables, personaArgs, PersonaValues, policyChangeArgs, PolicyOp, PolicyUse, PullChoice, pullArgs, UserChange, UserList } from './configure';
 import { AuthState, ConfigCheck, ConfigId, ConfigState, DatabaseState, EmailState, SettingsArea, SettingsAreaId, settingsAreas, settingsTabsHtml, SignInWay, signInView } from './configure';
 import { elementsHead } from './elements';
 import { tabIcon } from './icons';
@@ -80,6 +80,17 @@ export type PageMessage =
   | { type: 'user'; op: 'set' | 'add'; email: string; roles: string[]; confirmEmail: boolean }
   /** izzy's link to choose a password, after Add a Person: in the Preview or the browser. */
   | { type: 'passwordLink'; url: string; where: 'preview' | 'browser' }
+  /** People to preview as (Sign-in): izzy's `preview --json`, answered with `personas`. */
+  | { type: 'personas' }
+  /**
+   * A person of your own: `add` reviewed in the page, `remove` written at once with Undo (`personaDone` back).
+   * `command`: only the command shown (answered `personaCommand`); `copy`: copied.
+   */
+  | { type: 'persona'; op: 'add' | 'remove'; values: PersonaValues; command?: boolean; copy?: boolean }
+  /** Shows the app in the Preview as one of izzy's people (`as`: izzy's header value). */
+  | { type: 'previewAs'; as: string }
+  /** izzy's preview piece in Program.cs (`preview add`), reviewed in the page, for an app made before it. */
+  | { type: 'previewPiece' }
   | { type: 'link'; url: string }
   /** A path field's Browse: the IDE's file picker, the answer relative to the app's folder. */
   /** `accept`: the file types it takes (`.png`). */
@@ -133,6 +144,14 @@ export interface ConfigureHost {
     refused: (message: string) => void) => Promise<{ applied: boolean; notes: string[] }>;
   /** Shows the app's Roles page (where a permissions app sets who gets in) in the Preview. */
   rolesPage: (project: ProjectInfo) => Promise<void>;
+  /** `preview --json`: who the app can be shown as, your own people with them; or why izzy couldn't say. */
+  personas: (project: ProjectInfo) => Promise<PreviewInfo | { error: string }>;
+  /** `preview persona add|remove`: reviewed in the page, or written at once (`direct`) with Undo; true when written. */
+  persona: (project: ProjectInfo, args: string[], label: string, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }, direct: boolean) => Promise<boolean>;
+  /** The Preview, showing the app as `as`. */
+  previewAs: (project: ProjectInfo, as: string) => Promise<void>;
+  /** izzy's preview piece was added: the app the extension runs starts again, since Program.cs runs once. */
+  pieceAdded: (project: ProjectInfo) => void;
   /** A Pro plan: no "Pro" labels (the preview opens Pro features but keeps them). */
   pro: () => boolean;
 }
@@ -157,7 +176,8 @@ export const closeConfigure = () => panel?.dispose();
 
 export function initConfigurePage(extensionUri: vscode.Uri) { media = vscode.Uri.joinPath(extensionUri, 'media'); }
 
-export async function showConfigure(project: ProjectInfo, host: ConfigureHost, tab: ConfigTab = 'app', areas: SettingsArea[] = []) {
+/** `way`: on Sign-in, the item shown (`people`: People to preview as). */
+export async function showConfigure(project: ProjectInfo, host: ConfigureHost, tab: ConfigTab = 'app', areas: SettingsArea[] = [], way?: string) {
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.configure', `Settings · ${project.name}`, vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
@@ -177,6 +197,7 @@ export async function showConfigure(project: ProjectInfo, host: ConfigureHost, t
     current!.tab = tab;
     post({ type: 'tab', tab });
   }
+  if (way) { post({ type: 'way', way }); }
   showArea(current!);
   panel.reveal();
   await load();
@@ -332,6 +353,36 @@ async function onMessage(m: PageMessage) {
       return;
     }
     case 'passwordLink': if (/^https?:\/\//.test(m.url ?? '')) { await c.host.passwordLink(c.project, m.url, m.where); } return;
+    case 'personas': post({ type: 'personas', ...await c.host.personas(c.project).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })) }); return;
+    case 'persona': {
+      const args = [...personaArgs(m.op, m.values), '--project', c.project.csproj.fsPath];
+      if (m.copy) { await copyText(commandLine(args, c.project.root.fsPath)); return; }
+      if (m.command) { post({ type: 'personaCommand', text: commandLine(args.slice(0, -2), c.project.root.fsPath) }); return; }
+      if (c.review) { return; }
+      const name = m.values.name.trim();
+      if (m.op === 'add') { post({ type: 'preparing', tab: 'auth' }); }
+      // The page's line after: what happened to the Preview's list, with Undo; no Build the App (a file of izzy's, not the app's code).
+      const page = pageReview(c, 'auth');
+      const said = m.op === 'add' ? `Added ${name} to the Preview’s list` : `Removed ${name} from the Preview’s list`;
+      const applied = await c.host.persona(c.project, args, `${name} in the Preview’s list`, { decide: page.decide, applied: () => post({ type: 'applied', tab: 'auth', what: said, noBuild: true }) }, m.op === 'remove').catch(() => false);
+      c.review = undefined;
+      if (!applied && m.op === 'add') { post({ type: 'reviewEnd', tab: 'auth' }); }
+      post({ type: 'personaDone', op: m.op, name, applied });
+      post({ type: 'personas', ...await c.host.personas(c.project).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })) });
+      return;
+    }
+    case 'previewAs': await c.host.previewAs(c.project, m.as); return;
+    case 'previewPiece': {
+      if (c.review) { return; }
+      post({ type: 'preparing', tab: 'auth' });
+      const page = pageReview(c, 'auth');
+      const applied = await c.host.persona(c.project, ['preview', 'add', '--project', c.project.csproj.fsPath], 'izzy’s preview piece',
+        { decide: page.decide, applied: () => post({ type: 'applied', tab: 'auth', what: 'Added the preview lines to Program.cs' }) }, false).catch(() => false);
+      c.review = undefined;
+      if (!applied) { post({ type: 'reviewEnd', tab: 'auth' }); } else { c.host.pieceAdded(c.project); }
+      post({ type: 'personas', ...await c.host.personas(c.project).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })) });
+      return;
+    }
     case 'link': if (/^https:\/\//.test(m.url)) { void vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
     case 'browse': {
       const root = c.project.root;

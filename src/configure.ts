@@ -486,6 +486,21 @@ export function policyArgs(desc: ItemDescription, v: Record<string, unknown>): s
   return out;
 }
 
+/** A person of your own to preview as (Settings › Sign-in › People to preview as): `preview persona add`'s values. */
+export interface PersonaValues { name: string; roles?: string[]; claims?: { type: string; value: string }[]; user?: string }
+
+/**
+ * izzy's arguments for a person of your own: `preview persona add <name> --role … --claim Type=Value … --user <email>`
+ * (a claim with no type is left out), or `preview persona remove <name>`.
+ */
+export function personaArgs(op: 'add' | 'remove', v: PersonaValues): string[] {
+  const name = v.name.trim();
+  if (op === 'remove') { return ['preview', 'persona', 'remove', name]; }
+  const claims = (v.claims ?? []).filter((c) => c.type.trim()).flatMap((c) => ['--claim', `${c.type.trim()}=${c.value.trim()}`]);
+  const user = v.user?.trim();
+  return ['preview', 'persona', 'add', name, ...(v.roles ?? []).flatMap((r) => ['--role', r]), ...claims, ...(user ? ['--user', user] : [])];
+}
+
 /** What the Policies tab does to a policy. */
 export type PolicyOp = 'add' | 'set' | 'rename' | 'remove';
 

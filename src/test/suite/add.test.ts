@@ -262,7 +262,8 @@ suite('Add page', () => {
     const preview = async (line: number) => {
       posted.length = 0;
       await fromAddPage({ type: 'cmpPreview', id: 'button', file: REPORTS, line });
-      return (await until(() => lastOf<{ preview: { line: number; text?: string; error?: string; movedOut?: string; command: string } }>('cmpPreview'), 60_000)).preview;
+      // The answer for this line: one for the line before can still arrive late.
+      return (await until(() => { const a = lastOf<{ preview: { line: number; text?: string; error?: string; movedOut?: string; command: string } }>('cmpPreview'); return a && (a.preview.line === line || a.preview.movedOut) ? a : undefined; }, 60_000)).preview;
     };
     const p = await preview(markup);
     assert.match(p.text ?? '', /^<Button\b/);

@@ -29,6 +29,8 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const icon = (name, cls = '') => `<vscode-icon name="${name}" class="${cls}"></vscode-icon>`;
+  /** A codicon drawn by the font at once: Elements' icons draw a frame or two after the page is rebuilt, so the list's blinked on every pick. */
+  const glyph = (name, cls = '') => `<span class="codicon codicon-${name} ${cls}" aria-hidden="true"></span>`;
   const cmdHtml = (text) => (!text ? '' : String(text).split(' ').map((w) => `<span class="w">${esc(w)}</span>`).join(' '));
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -908,7 +910,7 @@
   /** A picture as izzy gives it: its 1× and 2× files (the browser picks the one for the display, VS Code's zoom and
    *  Windows' scaling included) and the size to show it at, so it's sharp and the page keeps its place while it loads. */
   const srcAttrs = (p, file, file2x) => `src="${esc(file)}"${file2x ? ` srcset="${esc(file)} 1x, ${esc(file2x)} 2x"` : ''}${p.width && p.height ? ` width="${p.width}" height="${p.height}"` : ''}`;
-  const picPair = (p, alt = '') => `<img class="light" ${srcAttrs(p, p.light, p.light2x)} alt="${esc(alt)}"><img class="dark" ${srcAttrs(p, p.dark || p.light, p.dark2x || p.light2x)} alt="${esc(alt)}">`;
+  const picPair = (p, alt = '') => `<img class="light" decoding="sync" ${srcAttrs(p, p.light, p.light2x)} alt="${esc(alt)}"><img class="dark" decoding="sync" ${srcAttrs(p, p.dark || p.light, p.dark2x || p.light2x)} alt="${esc(alt)}">`;
   /** Points an <img> at another picture in place (a thumbnail picked), without drawing the page again. */
   function setPic(img, p, dark, alt) {
     const [file, file2x] = dark ? [p.dark || p.light, p.dark2x || p.light2x] : [p.light, p.light2x];
@@ -924,7 +926,7 @@
     const k = Math.min(Number(TV(t.id).Shot || 0), Math.max(0, screens.length - 1));
     const pic = screens[k] || t.picture;
     if (!pic) { return ''; }
-    const thumbs = (sc) => `<img class="light" src="${esc(sc.thumb)}" alt=""><img class="dark" src="${esc(sc.thumbDark)}" alt="">`;
+    const thumbs = (sc) => `<img class="light" decoding="sync" src="${esc(sc.thumb)}" alt=""><img class="dark" decoding="sync" src="${esc(sc.thumbDark)}" alt="">`;
     return `<figure class="tshot" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${picPair(pic, screens[k]?.caption || `${t.name}, as izzy makes it`)}</figure>
       ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${thumbs(sc)}</button>`).join('')}</div>` : ''}`;
   }
@@ -1794,6 +1796,7 @@
       <div class="pane"><main id="main" class="${(isTpl(item) || isBlk(item)) && settings ? 'wide' : lib ? 'lib' : ''}">${narrow && !own && settings ? (lib ? (view?.components ? cmpPicker() : '') : pick) : ''}${body()}</main>${lib ? (info && info !== 'asking' ? cmpBarHtml() : '') : settings && view?.settings?.[item] ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
+    warmList();
     if (pane) { pane.scrollTop = top; }
     if (side) { side.scrollTop = listTop; setTimeout(() => { if (side.isConnected) { side.scrollTop = listTop; } }); }
     after();
@@ -1829,7 +1832,7 @@
     if (isBlk(item)) { return blkItemsHtml(); }
     const items = shownItems();
     const groups = [...new Set(items.map((x) => x.group))];
-    const html = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${icon(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}${tplIn(x.id) ? icon('check', 'inapp') : ''}</button>`).join('')}`).join('');
+    const html = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${glyph(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}${tplIn(x.id) ? glyph('check', 'inapp') : ''}</button>`).join('')}`).join('');
     const hidden = listed().length - items.length;
     return html + (hidden ? `<p class="lnone dim">${plural(hidden, 'item', 'items')} hidden by the filter. <button class="link" id="clearFilter">Show All</button></p>` : '');
   }
@@ -2134,6 +2137,61 @@
     host.postMessage({ type: 'review', item, values: izzyValues(item) });
   }
 
+  // ------------------------------------------------------------ pictures ready before their page shows
+  // A page or block's picture is 1280 x 800 (2560 wide at 2x), decoded off the main thread: drawn into a new page at once,
+  // its frame stayed empty for 60 ms or more, even from the cache, and the page flashed (Israel). So a pick from the list
+  // waits for its picture (at most PIC_WAIT), and the list's pictures are fetched and decoded in the background.
+  const PIC_WAIT = 400;
+  const warmed = new Map();
+  const lightTheme = () => document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
+  /** The picture an item opens on: the screen picked last, else the first, else izzy's picture. */
+  function picOf(id) {
+    const t = tplOf(id) || blkOf(id);
+    if (!t) { return undefined; }
+    const screens = t.screens || [];
+    return screens[Math.min(Number(TV(t.id).Shot || 0), Math.max(0, screens.length - 1))] || t.picture || undefined;
+  }
+  /** Fetches and decodes a picture as the page will draw it (the IDE's theme, 1x or 2x); kept, so it stays decoded. */
+  function warmPic(p) {
+    if (!p) { return Promise.resolve(); }
+    const [file, file2x] = lightTheme() ? [p.light, p.light2x] : [p.dark || p.light, p.dark2x || p.light2x];
+    const key = `${file}|${file2x || ''}`;
+    if (!warmed.has(key)) {
+      const img = new Image();
+      if (file2x) { img.srcset = `${file} 1x, ${file2x} 2x`; }
+      img.src = file;
+      warmed.set(key, { img, ready: img.decode().catch(() => {}) });
+    }
+    return warmed.get(key).ready;
+  }
+  /** The listed items' pictures, one at a time, once the page is idle. */
+  let warming = false;
+  function warmList() {
+    if (warming) { return; }
+    const thumb = (sc) => ({ light: lightTheme() ? sc.thumb : sc.thumbDark || sc.thumb });
+    const queue = listed().flatMap((x) => [picOf(x.id), ...((tplOf(x.id) || blkOf(x.id))?.screens || []).map(thumb)]).filter(Boolean);
+    if (!queue.length) { return; }
+    warming = true;
+    const next = () => { const p = queue.shift(); if (!p) { warming = false; return; } warmPic(p).then(() => setTimeout(next, 50)); };
+    setTimeout(next, 300);
+  }
+  let choosing = 0;
+  /** A pick from the list: the row shows picked at once, the page once its picture is ready. */
+  function chooseFromList(id, row) {
+    const p = picOf(id);
+    const mine = ++choosing;
+    const show = () => {
+      if (mine !== choosing) { return; }
+      const focused = document.activeElement?.closest?.('[data-item]');
+      choose(id);
+      if (focused || row) { document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.focus({ preventScroll: true }); }
+    };
+    if (!p || id === item) { show(); return; }
+    for (const b of document.querySelectorAll('[data-item]')) { b.setAttribute('aria-selected', String(b.dataset.item === id)); }
+    row?.focus({ preventScroll: true });
+    Promise.race([warmPic(p), new Promise((r) => setTimeout(r, PIC_WAIT))]).then(show);
+  }
+
   function choose(id) {
     item = id; keep();
     host.postMessage({ type: 'item', item });
@@ -2146,13 +2204,14 @@
   /** The list's items and filters. Typing in the filter draws the items only, so the field keeps the focus. */
   function wireItems() {
     for (const b of document.querySelectorAll('[data-item]')) {
-      b.addEventListener('click', () => { choose(b.dataset.item); document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.focus({ preventScroll: true }); });
+      b.addEventListener('click', () => chooseFromList(b.dataset.item, b));
       b.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { return; }
         e.preventDefault();
         const all = [...document.querySelectorAll('[data-item]')];
-        all[(all.indexOf(b) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].click();
-        document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.scrollIntoView({ block: 'nearest' });
+        const to = all[(all.indexOf(b) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
+        to.click();
+        to.scrollIntoView({ block: 'nearest' });
       });
     }
     $('clearFilter')?.addEventListener('click', () => { listFilter = ''; listTag = ''; keep(); render(); $('listFilter')?.focus(); });
@@ -2164,7 +2223,7 @@
   }
 
   function after() {
-    $('pick')?.addEventListener('change', () => choose($('pick').value));
+    $('pick')?.addEventListener('change', () => chooseFromList($('pick').value));
     const main = $('main');
     main?.addEventListener('input', (e) => {
       const path0 = e.composedPath()[0];

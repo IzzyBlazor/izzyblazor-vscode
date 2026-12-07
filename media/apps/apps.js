@@ -28,6 +28,8 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const icon = (name, cls = '', extra = '') => `<vscode-icon name="${name}" class="${cls}" ${extra}></vscode-icon>`;
+  /** A codicon drawn by the font at once: Elements' icons draw a frame or two after the page is rebuilt, so the list's blinked on every pick. */
+  const glyph = (name, cls = '') => `<span class="codicon codicon-${name} ${cls}" aria-hidden="true"></span>`;
   const cmdHtml = (text) => (!text ? '' : String(text).split(' ').map((w) => `<span class="w">${esc(w)}</span>`).join(' '));
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -294,15 +296,35 @@
   // ------------------------------------------------------------ the item's page
 
   const srcAttrs = (p, file, file2x) => `src="${esc(file)}"${file2x ? ` srcset="${esc(file)} 1x, ${esc(file2x)} 2x"` : ''}${p.width && p.height ? ` width="${p.width}" height="${p.height}"` : ''}`;
-  const picPair = (p, alt = '') => `<img class="light" ${srcAttrs(p, p.light, p.light2x)} alt="${esc(alt)}"><img class="dark" ${srcAttrs(p, p.dark || p.light, p.dark2x || p.light2x)} alt="${esc(alt)}">`;
+  const picPair = (p, alt = '') => `<img class="light" decoding="sync" ${srcAttrs(p, p.light, p.light2x)} alt="${esc(alt)}"><img class="dark" decoding="sync" ${srcAttrs(p, p.dark || p.light, p.dark2x || p.light2x)} alt="${esc(alt)}">`;
   const shot = {};
+  /** A thumbnail swaps the picture in place: drawing the page again reloaded every image and the page flashed (Israel).
+   *  The frame keeps its size, so nothing else moves. */
+  function showShot(k) {
+    const sc = (details[item]?.detail?.screens || [])[k];
+    if (!sc) { return; }
+    shot[item] = k;
+    const [light, dark] = document.querySelectorAll('.tshot img');
+    const set = (img, isDark) => {
+      if (!img) { return; }
+      const [file, file2x] = isDark ? [sc.dark || sc.light, sc.dark2x || sc.light2x] : [sc.light, sc.light2x];
+      if (file2x) { img.srcset = `${file} 1x, ${file2x} 2x`; } else { img.removeAttribute('srcset'); }
+      img.src = file;
+      if (sc.width && sc.height) { img.width = sc.width; img.height = sc.height; }
+      img.alt = sc.caption || '';
+    };
+    set(light, false); set(dark, true);
+    for (const x of document.querySelectorAll('[data-shot]')) { x.setAttribute('aria-current', String(Number(x.dataset.shot) === k)); }
+  }
   function shotHtml(it, d) {
     const screens = d.screens || [];
     const k = Math.min(shot[it.id] || 0, Math.max(0, screens.length - 1));
     const pic = screens[k] || d.picture;
     if (!pic) { return ''; }
-    const thumbs = (sc) => `<img class="light" src="${esc(sc.thumb)}" alt=""><img class="dark" src="${esc(sc.thumbDark)}" alt="">`;
-    return `<figure class="tshot ashot">${picPair(pic, screens[k]?.caption || `${it.name}, as izzy makes it`)}</figure>
+    const thumbs = (sc) => `<img class="light" decoding="sync" src="${esc(sc.thumb)}" alt=""><img class="dark" decoding="sync" src="${esc(sc.thumbDark)}" alt="">`;
+    const big = [d.picture, ...screens].filter((p) => p?.width && p?.height).sort((a, b) => b.width - a.width)[0];
+    const frame = big ? ` style="width: ${big.width}px; aspect-ratio: ${big.width} / ${big.height}"` : '';
+    return `<figure class="tshot ashot"${frame}>${picPair(pic, screens[k]?.caption || `${it.name}, as izzy makes it`)}</figure>
       ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${thumbs(sc)}</button>`).join('')}</div>` : ''}`;
   }
 
@@ -408,7 +430,7 @@
   function listHtml() {
     const f = listFilter.trim().toLowerCase();
     const items = (view?.items || []).filter((x) => x.id === item || ((!listTag || x.tags.includes(listTag)) && (!f || x.name.toLowerCase().includes(f))));
-    const group = (kind, title) => { const xs = items.filter((x) => x.kind === kind); return xs.length ? `<div class="grp">${title}</div>${xs.map((x) => `<button class="item" role="option" data-item="${esc(x.id)}" aria-selected="${x.id === item}" title="${esc(x.summary)}">${icon(kind === 'kit' ? 'package' : 'window', 'ic')}<span class="name">${esc(x.name)}</span>${tierChip(x.tier)}</button>`).join('')}` : ''; };
+    const group = (kind, title) => { const xs = items.filter((x) => x.kind === kind); return xs.length ? `<div class="grp">${title}</div>${xs.map((x) => `<button class="item" role="option" data-item="${esc(x.id)}" aria-selected="${x.id === item}" title="${esc(x.summary)}">${glyph(kind === 'kit' ? 'package' : 'window', 'ic')}<span class="name">${esc(x.name)}</span>${tierChip(x.tier)}</button>`).join('')}` : ''; };
     const hiddenN = (view?.items?.length || 0) - items.length;
     const setup = view?.setup ? `<p class="lfoot dim">${esc(view.setup)} is open here. <button class="link" id="setupHere">Set Up IzzyBlazor in This App…</button></p>` : '';
     return group('starter', 'Starters') + group('kit', 'App kits') + (hiddenN ? `<p class="lnone dim">${plural(hiddenN, 'app', 'apps')} hidden by the filter. <button class="link" id="clearFilter">Show All</button></p>` : '') + setup;
@@ -507,6 +529,46 @@
   /** Drawn again (a choice that shows or hides others), the focus kept on the control. */
   function again(sel) { render(); send(); document.querySelector(sel)?.focus(); }
 
+  // A pick from the list waits for its picture (at most PIC_WAIT): a 2560-wide picture is decoded off the main thread, and
+  // drawn into a new page at once its frame stayed empty for a moment, so the page flashed (Israel). The host sends every
+  // item's details in the background; each one's picture is fetched and decoded as it comes.
+  const PIC_WAIT = 400;
+  const warmed = new Map();
+  const lightTheme = () => document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
+  function picOf(id) {
+    const d = details[id]?.detail;
+    if (!d) { return undefined; }
+    const screens = d.screens || [];
+    return screens[Math.min(shot[id] || 0, Math.max(0, screens.length - 1))] || d.picture || undefined;
+  }
+  function warmPic(p) {
+    if (!p) { return Promise.resolve(); }
+    const [file, file2x] = lightTheme() ? [p.light, p.light2x] : [p.dark || p.light, p.dark2x || p.light2x];
+    const key = `${file}|${file2x || ''}`;
+    if (!warmed.has(key)) {
+      const img = new Image();
+      if (file2x) { img.srcset = `${file} 1x, ${file2x} 2x`; }
+      img.src = file;
+      warmed.set(key, { img, ready: img.decode().catch(() => {}) });
+    }
+    return warmed.get(key).ready;
+  }
+  let choosing = 0;
+  function chooseFromList(id, row) {
+    const p = picOf(id);
+    const mine = ++choosing;
+    const show = () => {
+      if (mine !== choosing) { return; }
+      const focused = document.activeElement?.closest?.('[data-item]');
+      choose(id);
+      if (focused || row) { document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.focus({ preventScroll: true }); }
+    };
+    if (!p || id === item) { show(); return; }
+    for (const b of document.querySelectorAll('[data-item]')) { b.setAttribute('aria-selected', String(b.dataset.item === id)); }
+    row?.focus({ preventScroll: true });
+    Promise.race([warmPic(p), new Promise((r) => setTimeout(r, PIC_WAIT))]).then(show);
+  }
+
   function choose(id) {
     if (making?.kind === 'creating' && id !== making.id) { making.blocked = true; item = making.id; render(); return; }
     item = id; keep();
@@ -525,7 +587,7 @@
 
   function wireItems() {
     for (const b of document.querySelectorAll('[data-item]')) {
-      b.addEventListener('click', () => { choose(b.dataset.item); document.querySelector(`[data-item="${CSS.escape(item)}"]`)?.focus({ preventScroll: true }); });
+      b.addEventListener('click', () => chooseFromList(b.dataset.item, b));
       b.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { return; }
         e.preventDefault();
@@ -541,7 +603,7 @@
     wireItems();
     $('listFilter')?.addEventListener('input', (e) => { listFilter = String(e.composedPath()[0].value ?? ''); const el = $('items'); if (el) { el.innerHTML = listHtml(); wireItems(); } });
     for (const id of ['listTag', 'pickTag']) { $(id)?.addEventListener('change', () => { listTag = $(id).value; keep(); render(); }); }
-    $('pick')?.addEventListener('change', () => choose($('pick').value));
+    $('pick')?.addEventListener('change', () => chooseFromList($('pick').value));
     const main = $('main');
     main?.addEventListener('input', (e) => {
       const el = e.target.closest?.('vscode-textfield[data-f]');
@@ -566,7 +628,7 @@
       const rv = e.target.closest?.('[data-reveal]');
       if (rv) { host.postMessage({ type: 'reveal', path: rv.dataset.reveal }); return; }
       const th = e.target.closest?.('[data-shot]');
-      if (th) { shot[item] = Number(th.dataset.shot); render(); return; }
+      if (th) { showShot(Number(th.dataset.shot)); return; }
       const op = e.target.closest?.('[data-open]');
       if (op) { host.postMessage({ type: 'open', how: op.dataset.open }); return; }
       const dc = e.target.closest?.('[data-docs]');
@@ -605,7 +667,7 @@
       }
       case 'account': if (view) { view.account = m.account; render(); send(); } break;
       case 'item': if (!(making?.kind === 'creating')) { item = m.id; keep(); render(); send(); } break;
-      case 'detail': details[m.id] = m.detail ? { detail: m.detail } : m.gated ? { gated: true } : { error: m.error }; if (m.id === item) { render(); send(); } break;
+      case 'detail': details[m.id] = m.detail ? { detail: m.detail } : m.gated ? { gated: true } : { error: m.error }; if (m.id === item) { render(); send(); } else { setTimeout(() => { warmPic(picOf(m.id)); for (const sc of m.detail?.screens || []) { const t = new Image(); t.src = lightTheme() ? sc.thumb : sc.thumbDark || sc.thumb; warmed.set(t.src, { img: t, ready: t.decode().catch(() => {}) }); } }, 300); } break;
       case 'command': if (m.id === item) { command = m; if ($('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } refresh0(); } break;
       case 'summary': if (m.key === keyOf()) { summary[m.id] = m; barLine(); } break;
       case 'browsed': E().Location = m.value; render(); send(); break;
