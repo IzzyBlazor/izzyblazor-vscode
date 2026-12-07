@@ -152,6 +152,10 @@
   function status(kind, ic, html, acts = '') {
     return `<div class="status ${kind}">${icon(ic, 'ic')}<div class="msg">${html}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
   }
+  /** A tab's status as its heading, a line under it and its buttons (the roles board's S0 and P1), on every tab. */
+  const shead = (h, line = '', acts = '') => `<div class="shead-row"><h1 class="shead">${h}</h1>${line ? `<p class="dim sline">${line}</p>` : ''}${acts ? `<div class="buttons sacts">${acts}</div>` : ''}</div>`;
+  /** Something wrong under the heading: a banner with its one action. */
+  const sbanner = (kind, msg, act = '') => `<div class="sbanner ${kind}" role="${kind === 'err' ? 'alert' : 'note'}">${icon(kind === 'err' ? 'error' : 'warning', 'ic')}<span class="msg">${msg}</span>${act}</div>`;
   const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
   const unreadable = (id) => view.errors?.[id] && status('err', 'error', `<b>izzy couldn’t read this.</b> ${esc(view.errors[id])}`);
   /** izzy's detail for a warning (`warningsDetail`): its id, the fix as an izzy command, a docs link. */
@@ -287,17 +291,18 @@
     const set = !!e.provider;
     const chk = view.checks?.email;
     const noPassword = set && user && !e.password?.set;
+    const sendsThrough = host ? `Your app sends through ${esc(host)}${from ? ` as ${esc(sender)}` : ''}.` : 'Your app writes each email to the log.';
     let st;
     if (!set) {
-      st = status('none', 'mail', `<b>Email isn’t set up.</b> Your app can’t send email yet.${e.logsOnly ? ' In Development each message is written to the log, so sign-up and reset-password links show there.' : ''}`);
+      st = shead('Email isn’t set up.', `Your app can’t send email yet.${e.logsOnly ? ' In Development each message is written to the log, so sign-up and reset-password links show there.' : ''}`);
     } else if (noPassword) {
-      st = status('warn', 'warning', '<b>Email is set up, but this machine has no password for it.</b> Passwords stay in user secrets on each machine, so each developer adds their own. Sending fails until then.', btn('addPassword', 'Add the Password…'));
+      st = shead('Email is set up.', sendsThrough) + sbanner('warn', '<b>This machine has no password for it, so sending fails.</b> Each machine keeps its own password in user secrets, so each developer adds theirs.', btn('addPassword', 'Add the Password…', true));
     } else if (chk && !(chk.check?.ok)) {
-      st = status('err', 'error', `<b>Email is set up, but the check failed.</b> ${esc(checkWhy(chk, host))} Your app can’t send email until that’s fixed.`, btn('check', checking.email ? 'Checking…' : 'Check Again', false, checking.email ? 'disabled' : ''));
+      st = shead('Email is set up.', sendsThrough) + sbanner('err', `<b>The check failed.</b> ${esc(checkWhy(chk, host))} Your app can’t send email until that’s fixed.`, btn('check', checking.email ? 'Checking…' : 'Check Again', true, checking.email ? 'disabled' : ''));
     } else if (chk) {
-      st = status('ok', 'pass', `<b>Email is set up and works.</b> Your app sends through ${esc(host)} as ${esc(sender)}. izzy checked it ${ago(chk.at)}.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', true, checking.email ? 'disabled' : ''));
+      st = shead('Email is set up and works.', `${sendsThrough} izzy checked it ${ago(chk.at)}.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', true, checking.email ? 'disabled' : ''));
     } else {
-      st = status('ok', 'pass', `<b>Email is set up.</b> ${host ? `Your app sends through ${esc(host)}${from ? ` as ${esc(sender)}` : ''}.` : 'Your app writes each email to the log.'} The connection isn’t checked yet.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', false, checking.email ? 'disabled' : ''));
+      st = shead('Email is set up.', `${sendsThrough} izzy hasn’t checked the connection yet.`, btn('check', checking.email ? 'Checking…' : 'Check the Connection', false, checking.email ? 'disabled' : ''));
     }
     const facts = set ? [
       ['Sends through', host ? `${esc(host)}, port ${esc(port)}` : 'The log (no server set)'],
@@ -347,7 +352,7 @@
   }
 
   const checkTitle = (c, host) => ({ auth: `Couldn’t sign in to ${host}`, network: `Couldn’t reach ${host}`, tls: `The secure connection to ${host} failed` }[c.check?.error?.kind] || 'The check failed');
-  const checkWhy = (c, host) => ({ auth: 'The server turned down the sign-in.', network: `${host} didn’t answer.`, tls: 'The secure connection failed.' }[c.check?.error?.kind] || (c.check?.error?.message || c.error || ''));
+  const checkWhy = (c, host) => ({ auth: 'The server refused the sign-in.', network: `${host} didn’t answer.`, tls: 'The secure connection failed.' }[c.check?.error?.kind] || (c.check?.error?.message || c.error || ''));
 
   // ------------------------------------------------------------ Database
 
@@ -398,17 +403,18 @@
     const c = chk?.check;
     const pending = c?.migrations?.pending || [];
     const checkBtn = (label, secondary) => btn('check', checking.database ? 'Checking…' : label, secondary, checking.database ? 'disabled' : '');
+    const keeps = `Your app keeps its data in ${esc(kind)}${where ? ` (${esc(where)})` : ''}.`;
     let st;
     if (!set) {
-      st = status('none', 'database', '<b>Your app has no database.</b> Give it one with Entity Framework Core: SQLite (a file beside the app, no server), SQL Server or PostgreSQL.');
+      st = shead('Your app has no database.', 'Give it one with Entity Framework Core: SQLite (a file beside the app, no server), SQL Server or PostgreSQL.');
     } else if (chk && !c?.ok) {
-      st = status('err', 'error', `<b>The database didn’t answer.</b> ${esc(c?.error?.message || chk.error || '')}`, checkBtn('Check Again'));
+      st = shead(keeps) + sbanner('err', `<b>The database didn’t answer.</b> ${esc(c?.error?.message || chk.error || '')}`, checkBtn('Check Again', true));
     } else if (chk && pending.length) {
-      st = status('warn', 'warning', `<b>The database answered, but ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</b> Its tables aren’t all there yet.`, checkBtn('Check Again', true));
+      st = shead(keeps) + sbanner('warn', `<b>The database answered, but ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</b> Its tables aren’t all there yet.`, checkBtn('Check Again', true));
     } else if (chk) {
-      st = status('ok', 'pass', `<b>Your app keeps its data in ${esc(kind)}${where ? ` (${esc(where)})` : ''}, and it answers.</b> izzy checked it ${ago(chk.at)}.`, checkBtn('Check the Connection', true));
+      st = shead(keeps, `The database answers. izzy checked it ${ago(chk.at)}.`, checkBtn('Check the Connection', true));
     } else {
-      st = status('ok', 'database', `<b>Your app keeps its data in ${esc(kind)}${where ? ` (${esc(where)})` : ''}.</b> The connection isn’t checked yet.`, checkBtn('Check the Connection'));
+      st = shead(keeps, 'izzy hasn’t checked the connection yet.', checkBtn('Check the Connection'));
     }
     const name = (id) => id.replace(/^\d+_/, '');
     const m = d.migrations;
@@ -921,8 +927,7 @@
   function policiesHtml() {
     const a = view.auth, pv = view.policies;
     if (!a) { return unreadable('auth') || ''; }
-    // The status sentence is the heading, the rest a line under it (the roles board's P1, as Sign-in's S0).
-    const head = (h, line, acts = '') => `<div class="shead-row"><h1 class="shead">${h}</h1><p class="dim sline">${line}</p>${acts ? `<div class="buttons sacts">${acts}</div>` : ''}</div>`;
+    const head = shead;
     if (!a.providers.length) { return head('Policies need sign-in.', 'A policy lets people in by their roles or claims, so your app needs sign-in first.', btn('toAuth', 'Set Up Sign-in…')); }
     const all = pv?.policies || [];
     if (!all.length && newPolicy === null) { newPolicy = {}; }
@@ -1207,8 +1212,8 @@
     // The name's own warning is the status line; the others sit under their fields.
     const notes = appNotes(a);
     const st = name
-      ? status('ok', 'pass', `<b>Your app is ${esc(name)}.</b> ${inTitle ? `Page titles end with it: Home · ${esc(name)}.` : 'Page titles leave it out.'}`)
-      : status('warn', 'warning', '<b>Your app has no name yet.</b> Page titles don’t end with one, and the header may show another.');
+      ? shead(`Your app is ${esc(name)}.`, inTitle ? `Page titles end with it: Home · ${esc(name)}.` : 'Page titles leave it out.')
+      : shead('Your app has no name yet.', 'Page titles don’t end with one, and the header may show another.');
     const f = (n, extra = {}) => (p[n] ? field('app', n, p[n], { ...APP[n], note: notes.html[n], ...extra }) : '');
     const shownName = shownValue('app', 'Name', p.Name) || view.name;
     const left = `<section><h2>Name and description</h2>

@@ -259,11 +259,16 @@ details.locked summary:focus-visible { outline: 1px solid var(--vscode-focusBord
 .signin { max-width: 988px; display: flex; flex-direction: column; gap: 14px; }
 .signin h1.shead { font-size: 18px; font-weight: 600; margin: 0; padding: 0 0 4px 12px; }
 .signin .sline { margin: -8px 0 0 12px; }
-.signin .sbanner { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); border-left-width: 3px; border-radius: 4px; }
-.signin .sbanner .ic { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); flex: none; }
-.signin .sbanner .msg { flex: 1; min-width: 0; line-height: 1.45; }
-.signin .sbanner:has(.more:not([hidden])) { align-items: flex-start; }
-.signin .sbanner .more { margin-top: 6px; } .signin .sbanner .more p { margin: 0 0 6px; max-width: 80ch; }
+/* A banner under a tab's heading: something wrong, with its one action. */
+.sbanner { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); border-left-width: 3px; border-radius: 4px; margin: -4px 0 18px; }
+.sbanner .ic { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); flex: none; }
+.sbanner.err { border-color: var(--vscode-errorForeground); }
+.sbanner.err .ic { color: var(--vscode-errorForeground); }
+.sbanner .msg { flex: 1; min-width: 0; line-height: 1.45; }
+.sbanner:has(.more:not([hidden])) { align-items: flex-start; }
+.sbanner .more { margin-top: 6px; } .sbanner .more p { margin: 0 0 6px; max-width: 80ch; }
+.signin .sbanner { margin: 0; }
+@container (max-width: 900px) { .sbanner { flex-wrap: wrap; } .sbanner .msg { flex-basis: calc(100% - 26px); } }
 .signin .split { grid-template-columns: 232px minmax(0, 680px); gap: 28px; padding-top: 8px; }
 .signin .list { padding-right: 16px; margin-top: -12px; }
 .signin .list .grp { margin: 16px 12px 4px; }

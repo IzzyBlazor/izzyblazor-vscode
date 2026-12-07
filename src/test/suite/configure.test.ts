@@ -94,9 +94,11 @@ suite('Configure', () => {
       ['Policies', '4 policies'],
       ['Email', 'Not set up'],
     ]);
-    // SuperCRM has accounts and no UseForwardedHeaders: Sign-in has a warning; Email isn't set up.
+    // Email isn't set up (izzy doesn't see the CRM kit's own); Sign-in warns while Program.cs doesn't read the
+    // forwarded headers (Israel's SuperCRM has read them since Dec 6).
     const by = (id: string) => state.view.areas!.find((a) => a.id === id)!;
-    assert.ok(by('auth').warnings > 0 && by('email').notSetUp && !by('database').notSetUp);
+    assert.ok(by('email').notSetUp && !by('database').notSetUp);
+    assert.strictEqual(by('auth').warnings > 0, !/UseForwardedHeaders\(\)/.test(fs.readFileSync(file('Program.cs'), 'utf8')));
     closeConfigure();
   });
 
@@ -104,10 +106,10 @@ suite('Configure', () => {
     const row = (await settingsRow()).tree;
     const badge = rowBadges.get(row.resourceUri)!;
     assert.match(String(badge.badge), /^(\d|9\+)$/, 'A count of what needs a look.');
-    assert.match(String(badge.tooltip), /^Email not set up · \d+ warnings?$/);
+    assert.match(String(badge.tooltip), /^Email not set up( · \d+ warnings?)?$/);
     assert.ok(badge.color, 'In the warning color.');
     assert.strictEqual((row.iconPath as vscode.ThemeIcon).id, 'settings-gear');
-    assert.match((row.tooltip as vscode.MarkdownString).value, /\*\*Sign-in\*\*: Individual accounts · \d+ warnings?/);
+    assert.match((row.tooltip as vscode.MarkdownString).value, /\*\*Sign-in\*\*: Individual accounts( · \d+ warnings?)?/);
     // The first area that needs a look: App when izzy warns about it, else Sign-in.
     posted.length = 0;
     await vscode.commands.executeCommand(row.command!.command, ...(row.command!.arguments ?? []));
@@ -328,7 +330,9 @@ suite('Configure', () => {
     closeConfigure();
   });
 
-  test('Sign-in’s forwarded headers: the fix reviewed in the page, applied, then undone', async () => {
+  test('Sign-in’s forwarded headers: the fix reviewed in the page, applied, then undone', async function () {
+    // Only an app that doesn't read them yet has the warning and its fix (Israel's SuperCRM has read them since Dec 6).
+    if (/UseForwardedHeaders\(\)/.test(fs.readFileSync(file('Program.cs'), 'utf8'))) { this.skip(); }
     await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
     const st = await until(() => lastState());
     assert.strictEqual((st.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders, false, 'SuperCRM has no UseForwardedHeaders.');
@@ -399,8 +403,9 @@ suite('Configure', () => {
       return posted.find((m) => (m as { type: string }).type === 'users') as Users;
     };
     const u = await read();
-    assert.deepStrictEqual(u.users?.map((x) => [x.email, x.confirmed, x.roles]), [
-      ['alex@northstar.example', true, ['Manager']], ['jamie@northstar.example', true, ['Admin']], ['taylor@northstar.example', false, ['Viewer']],
+    // The sample team (Taylor's email may be confirmed already in Israel's SuperCRM: it was on Dec 6).
+    assert.deepStrictEqual(u.users?.map((x) => [x.email, x.roles]), [
+      ['alex@northstar.example', ['Manager']], ['jamie@northstar.example', ['Admin']], ['taylor@northstar.example', ['Viewer']],
     ]);
     assert.deepStrictEqual(u.roles?.map((r) => r.name), ['Admin', 'Manager', 'Viewer']);
     type Done = { op: string; result?: { rolesGiven: string[]; emailConfirmed: boolean; created?: boolean }; error?: string };
