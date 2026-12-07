@@ -445,11 +445,10 @@ suite('Configure', () => {
     await until(() => (lastState()?.view.signIn?.ways.find((w) => w.id === 'google')?.has ? true : undefined));
     const withGoogle = fs.readFileSync(file('Program.cs'), 'utf8');
     posted.length = 0;
-    const removed = fromPage({ type: 'removeWay', way: 'google' });
-    const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
-    assert.ok(r.files.some((f) => f.path === 'Program.cs'), JSON.stringify(r.files));
-    await fromPage({ type: 'decide', apply: true });
-    await removed;
+    // Removed at once (the card already said what it does), with Undo: no review in between.
+    await fromPage({ type: 'removeWay', way: 'google' });
+    assert.ok(!posted.some((m) => (m as { type: string }).type === 'review'), 'No review for a removal.');
+    assert.ok(posted.some((m) => (m as { type: string }).type === 'applied'), 'The page says what was removed, with Undo.');
     assert.ok(izzyRuns.some((a) => bare(a).slice(0, 3).join(' ') === 'auth remove google' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join(' | '));
     assert.ok(posted.some((m) => (m as { type: string; way?: string }).type === 'wayRemoved' && (m as { way?: string }).way === 'google'), JSON.stringify(posted));
     await until(() => (lastState()?.view.signIn?.ways.find((w) => w.id === 'google')?.has === false ? true : undefined));

@@ -666,7 +666,10 @@
   const onTopHtml = (ids) => `<p>${esc(andList(ids.map(titleOf)))} sign-in ${ids.length > 1 ? 'need' : 'needs'} Individual accounts. Remove ${ids.length > 1 ? 'them' : `${esc(titleOf(ids[0]))} sign-in`} first.</p>
     <div class="buttons">${ids.map((id) => `<vscode-button secondary data-way="${esc(id)}">Go to ${esc(titleOf(id))} Sign-in</vscode-button>`).join('')}</div>`;
 
-  /** Remove… opened on a way the app has: what people lose, what stays, then the review. */
+  /** A way's name for a button: "Individual Accounts", "Google Sign-in". */
+  const wayButton = (w) => w.group === 'login' ? `${w.title} Sign-in` : w.title.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join(' ');
+
+  /** Remove… opened on a way the app has: what people lose and what stays, then Remove, written at once with Undo (Israel: no review after this card). */
   function removeCard(w) {
     if (w.id === 'individual' && w.onTop?.length) {
       return `<div class="card warn"><div class="head">${icon('warning')}<span>Remove Individual accounts</span></div>${onTopHtml(w.onTop)}<div class="buttons">${btn('wayRemoveCancel', 'Cancel', true)}</div></div>`;
@@ -679,20 +682,20 @@
     const secret = w.secret ? `<p>The client secret stays in your user secrets on this machine. Remove it there when you no longer need it.</p>` : '';
     return `<div class="card"><div class="head">${icon('trash')}<span>Remove ${esc(w.group === 'login' ? `${w.title} sign-in` : w.title)}</span></div>
       <p>${lose}</p>${secret}
-      <div class="buttons">${btn('wayRemoveReview', 'Review the Removal')}${btn('wayRemoveCancel', 'Cancel', true)}<span class="dim">The review shows each change, and Undo puts it all back.</span></div></div>`;
+      <div class="buttons">${btn('wayRemoveReview', `Remove ${esc(wayButton(w))}`)}${btn('wayRemoveCancel', 'Cancel', true)}<span class="dim">You can undo this afterwards.</span></div></div>`;
   }
 
-  /** "Replaces Individual accounts": Switch removes them, then this way's own form adds it. Two reviews. */
+  /** "Replaces Individual accounts": Switch removes them at once (with Undo), then this way's own form adds it, reviewed. */
   function switchCard(w) {
     const from = w.replaces[0];
     const fromW = (view.signIn?.ways || []).find((x) => x.id === from);
     const blockedBy = fromW?.onTop || [];
     return `<div class="card"><div class="head">${icon('arrow-swap')}<span>Switch to ${esc(w.title)}</span></div>
-      <p>Switching takes two changes. You review each one, and you can undo each one. Nobody can sign in between them, so do both now.</p>
+      <p>Switching takes two changes, and you can undo each one. Nobody can sign in between them, so make both now.</p>
       <ol class="sw">
-        <li><b>Remove ${esc(titleOf(from))}.</b> <span class="dim">${from === 'individual' ? 'The review lists the files izzy deletes. The accounts stay in the database.' : 'The review shows what changes.'}</span></li>
+        <li><b>Remove ${esc(titleOf(from))}.</b> <span class="dim">${from === 'individual' ? 'izzy removes them now. The accounts stay in the database.' : 'izzy removes it now.'}</span></li>
         <li><b>Add ${esc(w.title)}.</b> <span class="dim">You fill in ${esc(w.title)}’s settings, then review the change.</span></li></ol>
-      ${blockedBy.length ? onTopHtml(blockedBy) : `<div class="buttons">${btn('switchStep1', 'Review Step 1')}${btn('switchCancel', 'Cancel', true)}</div>`}</div>`;
+      ${blockedBy.length ? onTopHtml(blockedBy) : `<div class="buttons">${btn('switchStep1', `Remove ${esc(fromW ? wayButton(fromW) : titleOf(from))}`)}${btn('switchCancel', 'Cancel', true)}</div>`}</div>`;
   }
 
   function wayHtml(w) {

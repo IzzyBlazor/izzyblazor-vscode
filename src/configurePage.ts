@@ -128,7 +128,7 @@ export interface ConfigureHost {
   tables: (project: ProjectInfo) => Promise<DbTables>;
   /** `database pull` (Pro, asked before izzy runs), reviewed in the page with what CRUD pages are behind. */
   pull: (project: ProjectInfo, args: string[], page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
-  /** `auth remove <way>`, reviewed in the page: applied with izzy's notes, or izzy's refusal. */
+  /** `auth remove <way>`, written at once with Undo (the page's applied line): izzy's notes, or izzy's refusal. */
   removeWay: (project: ProjectInfo, way: string, label: string, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void },
     refused: (message: string) => void) => Promise<{ applied: boolean; notes: string[] }>;
   /** Shows the app's Roles page (where a permissions app sets who gets in) in the Preview. */
