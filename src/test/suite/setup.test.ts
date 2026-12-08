@@ -44,11 +44,13 @@ suite('Set Up IzzyBlazor', () => {
   teardown(() => { closeSetup(); fs.rmSync(OLD, { recursive: true, force: true }); });
 
   test('what kind of app a folder has, and Get Started’s step 2 for it', () => {
-    const facts = appFacts({ csproj: FILES['OldCrm.csproj'], program: FILES['Program.cs'], layouts: [{ path: 'Pages/Shared/_Layout.cshtml', text: FILES['Pages/Shared/_Layout.cshtml'] }] });
-    assert.deepStrictEqual(facts, { kind: 'Razor Pages', framework: 'net10.0', styles: 'Bootstrap 5, linked in Pages/Shared/_Layout.cshtml', bootstrap: true, login: false });
+    // izzy's `app` (init --help --json, hand-off 59) in the page's words.
+    const facts = appFacts({ kind: 'razor-pages', framework: 'net10.0', styles: [{ name: 'Bootstrap', version: '5.3.3', file: 'Pages/Shared/_Layout.cshtml' }], login: false, reason: null });
+    assert.deepStrictEqual(facts, { kind: 'Razor Pages', framework: 'net10.0', styles: 'Bootstrap 5.3.3, linked in Pages/Shared/_Layout.cshtml', bootstrap: false, login: false });
+    assert.ok(appFacts({ kind: 'blazor-web-app', framework: 'net10.0', styles: [{ name: 'Bootstrap', version: null, file: 'Components/App.razor' }], login: true, reason: null }).bootstrap, 'Keep Bootstrap applies to a Blazor app’s App.razor');
     assert.strictEqual(kindPhrase('MVC'), 'an MVC app');
-    assert.strictEqual(appFacts({ csproj: '', program: 'builder.Services.AddControllersWithViews();', layouts: [] }).kind, 'MVC');
-    assert.strictEqual(appFacts({ csproj: '', program: 'builder.Services.AddRazorComponents();', layouts: [] }).kind, 'Blazor Web App');
+    assert.strictEqual(kindPhrase('ASP.NET Core'), 'an ASP.NET Core app');
+    assert.strictEqual(appFacts({ kind: 'other', framework: null, styles: [], login: false, reason: 'No.' }).reason, 'No.');
 
     const was = status.folder;
     try {
@@ -72,12 +74,13 @@ suite('Set Up IzzyBlazor', () => {
     const view = (await until(() => lastOf<{ view: SetupView }>('state'))).view;
     assert.ok(!view.error, `izzy’s settings: ${view.error}`);
     assert.strictEqual(view.name, 'OldCrm');
-    assert.strictEqual(view.facts.kind, 'Razor Pages');
-    assert.ok(view.facts.bootstrap, 'the layout links Bootstrap');
+    assert.strictEqual(view.facts.kind, 'Razor Pages', 'izzy’s app.kind');
+    assert.match(view.facts.styles ?? '', /^Bootstrap.*linked in Pages\/Shared\/_Layout\.cshtml$/);
+    assert.ok(!view.facts.bootstrap, 'Keep Bootstrap doesn’t apply in Razor Pages: the layout keeps it either way');
     assert.ok(view.settings.Interactivity && view.settings.Preset && view.settings.KeepCss, `izzy init’s settings: ${Object.keys(view.settings)}`);
 
-    // The page keeps Bootstrap on when the app links it; the command and izzy's preview.
-    const values = { Interactivity: 'Server', KeepCss: true };
+    // The command and izzy's preview.
+    const values = { Interactivity: 'Server' };
     let sum: Summary | undefined, text = '';
     for (let i = 0; i < 20 && !sum; i++) {
       await fromSetupPage({ type: 'values', values, preview: true });
@@ -86,7 +89,7 @@ suite('Set Up IzzyBlazor', () => {
       const end = Date.now() + 4000;
       while (Date.now() < end && !sum) { sum = lastOf<Summary>('summary', (m) => m.key === cmd.key); await wait(100); }
     }
-    assert.match(text, /init --interactivity Server --keep-css true --no-build$/);
+    assert.match(text, /init --interactivity Server --no-build$/);
     assert.ok(sum && !sum.error, `izzy’s preview: ${sum?.error}`);
     assert.ok(sum!.created!.includes('Components/App.razor') && sum!.changed!.includes('Program.cs'), `what izzy would change: ${JSON.stringify(sum)}`);
 

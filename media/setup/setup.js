@@ -78,7 +78,7 @@
     if (b && pat && !new RegExp(pat).test(b.toLowerCase())) { p.Brand = 'Pick a color above, or type a hex color such as #0a7d5a.'; }
     return p;
   }
-  const ready = () => !!view && !view.error && !Object.keys(problems()).length;
+  const ready = () => !!view && !view.error && !F().reason && !Object.keys(problems()).length;
   const answered = () => summary && summary.key === keyOf() && !summary.error;
   const canReview = () => ready() && answered() && phase === 'settings';
 
@@ -156,6 +156,8 @@
   }
   function settingsHtml() {
     if (view.error) { return card(`<b>izzy couldn’t read the settings for this app.</b> ${esc(view.error)}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
+    // izzy init's own refusal, from what it found (hand-off 59): said before anything is filled in.
+    if (F().reason) { return card(`<b>izzy can’t set up IzzyBlazor in ${esc(view.name)}.</b> ${esc(F().reason)}`, '', 'error', 'err'); }
     const s = S();
     let h = '';
     if (s.Interactivity && shows('Interactivity')) { h += field('Interactivity', HINTS.Interactivity[val('Interactivity')] || ''); }
@@ -245,7 +247,7 @@
     const app = $('app');
     app.removeAttribute('aria-busy');
     const top = document.querySelector('.pane')?.scrollTop ?? 0;
-    const bar = phase === 'settings' && view && !view.error;
+    const bar = phase === 'settings' && view && !view.error && !F().reason;
     app.innerHTML = `<div class="addcols solo"><div class="pane"><main id="main" class="apps setup"><div class="tpl">${view ? page() : ''}</div></main>${bar ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane');
     if (pane) { pane.scrollTop = top; }
@@ -254,7 +256,7 @@
 
   let sendTimer;
   function send() {
-    if (!view || view.error) { return; }
+    if (!view || view.error || F().reason) { return; }
     clearTimeout(sendTimer);
     sendTimer = setTimeout(() => { host.postMessage({ type: 'values', values: values(), preview: ready() }); barLine(); }, 120);
     barLine();

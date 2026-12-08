@@ -77,7 +77,7 @@ export type PageMessage =
   /** Accounts on the Sign-in tab: izzy's `user --json`, answered with `users`. */
   | { type: 'users' }
   /** `user set|add`, confirmed in the page (a database change, no Undo); izzy's JSON or refusal comes back as `userDone`. */
-  | { type: 'user'; op: 'set' | 'add'; email: string; roles: string[]; confirmEmail: boolean }
+  | { type: 'user'; op: 'set' | 'add'; email: string; roles: string[]; removeRoles?: string[]; confirmEmail: boolean }
   /** izzy's link to choose a password, after Add a Person: in the Preview or the browser. */
   | { type: 'passwordLink'; url: string; where: 'preview' | 'browser' }
   /** People to preview as (Sign-in): izzy's `preview --json`, answered with `personas`. */
@@ -100,7 +100,7 @@ export type PageMessage =
   | { type: 'image'; values: Record<string, unknown>; what: string }
   /** Shows a file or folder of the app in the IDE's file tree. */
   | { type: 'reveal'; path: string }
-  /** Copies a command that isn't izzy's (dotnet ef database update). */
+  /** Copies a command the page shows as text (izzy database update, a migration command). */
   | { type: 'copyText'; text: string }
   /** A warning's fix, by izzy's id for the warning (`warningsDetail`): izzy's command, reviewed in the page. */
   | { type: 'fix'; tab: ConfigTab; id: string }
@@ -118,7 +118,8 @@ export interface ConfigureHost {
   /** izzy's arguments for a tab's form values (the same as the form panel's), and the secret izzy reads on stdin. */
   args: (project: ProjectInfo, id: ConfigId, state: ConfigState, values: Record<string, unknown>, way?: string) => { args: string[]; input?: string; hide: string[]; label?: string };
   /** Preview, review in the page, apply. True when applied. */
-  change: (project: ProjectInfo, args: string[], label: string, input: string | undefined, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }) => Promise<boolean>;
+  change: (project: ProjectInfo, args: string[], label: string, input: string | undefined, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void },
+    refused: (message: string) => void) => Promise<boolean>;
   /** Preview and write at once, with Undo Last Change; true when written. */
   write: (project: ProjectInfo, args: string[], label: string) => Promise<boolean>;
   check: (project: ProjectInfo, id: 'email' | 'database') => Promise<{ check?: ConfigCheck; error?: string }>;
@@ -127,7 +128,7 @@ export interface ConfigureHost {
   /** `user --json`: the app's accounts and the roles izzy offers, or why izzy can't read them. */
   users: (project: ProjectInfo) => Promise<UserList | { error: string }>;
   /** `user set|add … --json`, run at once (the page asked first): izzy's JSON, or its refusal. */
-  user: (project: ProjectInfo, op: 'set' | 'add', values: { email: string; roles: string[]; confirmEmail: boolean }) => Promise<{ result?: UserChange; error?: string }>;
+  user: (project: ProjectInfo, op: 'set' | 'add', values: { email: string; roles: string[]; removeRoles?: string[]; confirmEmail: boolean }) => Promise<{ result?: UserChange; error?: string }>;
   /** Opens izzy's password link: the running app's page in the Preview, or the browser. */
   passwordLink: (project: ProjectInfo, url: string, where: 'preview' | 'browser') => Promise<void>;
   /** izzy's `policy add --help --json` for the app (kept). */
@@ -273,7 +274,7 @@ async function onMessage(m: PageMessage) {
       const a = c.host.args(c.project, m.tab, s, m.values, m.way);
       const tab = m.tab;
       post({ type: 'preparing', tab });
-      const applied = await c.host.change(c.project, a.args, a.label ?? LABELS[tab], a.input, pageReview(c, tab)).catch(() => false);
+      const applied = await c.host.change(c.project, a.args, a.label ?? LABELS[tab], a.input, pageReview(c, tab), (message) => post({ type: 'refused', tab, message })).catch(() => false);
       c.review = undefined;
       if (!applied) { post({ type: 'reviewEnd', tab }); }
       await load();
@@ -348,7 +349,7 @@ async function onMessage(m: PageMessage) {
     }
     case 'users': post({ type: 'users', ...await c.host.users(c.project) }); return;
     case 'user': {
-      const r = await c.host.user(c.project, m.op, { email: m.email, roles: m.roles, confirmEmail: m.confirmEmail });
+      const r = await c.host.user(c.project, m.op, { email: m.email, roles: m.roles, removeRoles: m.removeRoles ?? [], confirmEmail: m.confirmEmail });
       post({ type: 'userDone', op: m.op, email: m.email, ...r });
       return;
     }
@@ -417,7 +418,7 @@ async function onMessage(m: PageMessage) {
       if (!fix || c.review) { return; }
       post({ type: 'preparing', tab: m.tab });
       const label = FIX_LABELS[m.id] ?? fix.label;
-      const applied = await c.host.change(c.project, [...fix.args, '--project', c.project.csproj.fsPath], label, undefined, pageReview(c, m.tab)).catch(() => false);
+      const applied = await c.host.change(c.project, [...fix.args, '--project', c.project.csproj.fsPath], label, undefined, pageReview(c, m.tab), (message) => post({ type: 'refused', tab: m.tab, message })).catch(() => false);
       c.review = undefined;
       if (!applied) { post({ type: 'reviewEnd', tab: m.tab }); }
       await load();

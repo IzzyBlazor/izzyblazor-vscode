@@ -105,6 +105,11 @@ export interface UserChange {
   emailConfirmed: boolean;
   rolesGiven: string[];
   rolesHad: string[];
+  /** `--remove-role`'s: taken away, and asked to take away but not had (a note, not a failure). */
+  rolesRemoved?: string[];
+  rolesNotHad?: string[];
+  /** `user add`: the app's own columns izzy filled ("Created": an ISO date). */
+  filled?: Record<string, unknown>;
   created?: boolean;
   logsInByEmail?: boolean;
   passwordLink?: string | null;

@@ -175,6 +175,18 @@ suite('Configure', () => {
       const r = await until(() => posted.find((m) => (m as { type: string }).type === 'review') as PageReviewMsg | undefined, 60_000);
       return { r, done };
     };
+    // An app from alpha.35's CRM kit sends email its own way (Email/Mailer.cs): izzy refuses to add a second sender (hand-off 63),
+    // and its sentence shows by the page's bar, with nothing written and nothing shown outside the page.
+    if (add && fs.existsSync(file('Email/Mailer.cs'))) {
+      posted.length = 0;
+      await fromPage({ type: 'review', tab: 'email', values: { Host: 'smtp.example.com', From: 'noreply@example.com' } });
+      const no = posted.find((m) => (m as { type: string }).type === 'refused') as { tab: string; message: string } | undefined;
+      assert.ok(no?.tab === 'email' && /EmailOptions/.test(no.message), JSON.stringify(posted));
+      assert.ok(!shown.some((s) => /EmailOptions/.test(s.message)), `Nothing shown outside the page: ${shownText()}`);
+      assert.deepStrictEqual(differences(), [], 'A refused change writes nothing.');
+      closeConfigure();
+      return;
+    }
     let { r, done } = await review();
     if (add) {
       assert.ok(r.files.some((f) => f.path === 'Email/EmailSender.cs' && f.kind === 'new' && f.added > 0), JSON.stringify(r.files));
@@ -408,10 +420,10 @@ suite('Configure', () => {
       ['alex@northstar.example', ['Manager']], ['jamie@northstar.example', ['Admin']], ['taylor@northstar.example', ['Viewer']],
     ]);
     assert.deepStrictEqual(u.roles?.map((r) => r.name), ['Admin', 'Manager', 'Viewer']);
-    type Done = { op: string; result?: { rolesGiven: string[]; emailConfirmed: boolean; created?: boolean }; error?: string };
-    const change = async (op: 'set' | 'add', email: string, roles: string[], confirmEmail = false) => {
+    type Done = { op: string; result?: { rolesGiven: string[]; rolesRemoved?: string[]; emailConfirmed: boolean; created?: boolean; filled?: Record<string, unknown> }; error?: string };
+    const change = async (op: 'set' | 'add', email: string, roles: string[], confirmEmail = false, removeRoles: string[] = []) => {
       posted.length = 0;
-      await fromPage({ type: 'user', op, email, roles, confirmEmail });
+      await fromPage({ type: 'user', op, email, roles, removeRoles, confirmEmail });
       return posted.find((m) => (m as { type: string }).type === 'userDone') as Done;
     };
     // Viewer given to Alex, Taylor confirmed: run at once (the page asked), Alex keeps Manager.
@@ -420,10 +432,15 @@ suite('Configure', () => {
     const after = await read();
     assert.deepStrictEqual(after.users?.find((x) => x.email === 'alex@northstar.example')?.roles.sort(), ['Manager', 'Viewer']);
     assert.strictEqual(after.users?.find((x) => x.email === 'taylor@northstar.example')?.confirmed, true);
-    // A person added, with a role; then izzy's refusals: no such account, one that's there.
+    // A role taken away (hand-off 60): Viewer from Alex; Admin from the only account that has it is refused.
+    assert.deepStrictEqual((await change('set', 'alex@northstar.example', [], false, ['Viewer'])).result?.rolesRemoved, ['Viewer']);
+    assert.deepStrictEqual((await read()).users?.find((x) => x.email === 'alex@northstar.example')?.roles, ['Manager']);
+    assert.match((await change('set', 'jamie@northstar.example', [], false, ['Admin'])).error ?? '', /only account with the Admin role/);
+    assert.ok(izzyRuns.some((a) => a[0] === 'user' && a.includes('--remove-role') && a.includes('Viewer')), 'sent as --remove-role');
+    // A person added, with a role: izzy fills the CRM kit's own Created column (hand-off 61). Then its refusals: no such account, one that's there.
     const added = await change('add', 'morgan@example.com', ['Admin']);
-    // izzy 0.1.0-alpha.35 can't fill the CRM kit's own Created column (hand-off 61): its sentence comes back to the page.
-    assert.ok((added.result?.created && added.result.rolesGiven.includes('Admin')) || /couldn.t make the account/.test(added.error ?? ''), JSON.stringify(added));
+    assert.ok(added.result?.created && added.result.rolesGiven.includes('Admin'), JSON.stringify(added));
+    assert.ok(added.result?.filled && 'Created' in added.result.filled, `izzy filled Created: ${JSON.stringify(added.result?.filled)}`);
     assert.match((await change('set', 'nobody@example.com', ['Viewer'])).error ?? '', /nobody@example\.com/);
     assert.match((await change('add', 'alex@northstar.example', [])).error ?? '', /has an account already/);
     assert.ok(izzyRuns.every((a) => !(a[0] === 'user' && a.includes('--dry-run'))), 'The page asks first, so izzy runs once.');

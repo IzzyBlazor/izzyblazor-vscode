@@ -16,6 +16,8 @@
   const accts = { data: null, asked: false, filter: '', open: null, picks: [], confirm: false, add: null, busy: false, result: null };
   /** Per tab: 'preparing' while izzy previews, the review while it's shown. */
   const reviewing = {};
+  /** izzy's refusal of a tab's change, by tab: shown in the bar. */
+  const barRefused = {};
   const applied = {};
   const commands = {};
   const checking = {};
@@ -73,8 +75,13 @@
       case 'readingTables': pull.reading = true; if (tab === 'database') { render(); } break;
       case 'pullCommand': pull.command = m.text; { const c = $('pullCmd'); if (c && pullReady()) { c.innerHTML = cmdHtml(m.text); } } break;
       case 'tab': tab = m.tab; keep(); render(); break;
-      case 'command': commands[m.tab] = m.text; const c = $('cmd'); if (c && tab === m.tab) { c.innerHTML = cmdHtml(m.text); } break;
-      case 'preparing': reviewing[m.tab] = 'preparing'; delete applied[m.tab]; render(); break;
+      case 'command': {
+        if (barRefused[m.tab] && commands[m.tab] !== undefined && commands[m.tab] !== m.text) { delete barRefused[m.tab]; $('barRefused')?.remove(); }
+        commands[m.tab] = m.text; const c = $('cmd'); if (c && tab === m.tab) { c.innerHTML = cmdHtml(m.text); } break;
+      }
+      case 'preparing': reviewing[m.tab] = 'preparing'; delete applied[m.tab]; delete barRefused[m.tab]; render(); break;
+      // izzy wouldn't make the change: its sentence by the bar, until the settings change or it's asked again.
+      case 'refused': barRefused[m.tab] = m.message; break;
       case 'review': reviewing[m.tab] = m; render(); break;
       case 'reviewEnd': delete reviewing[m.tab]; pull.busy = false; render(); break;
       case 'applied': {
@@ -281,7 +288,7 @@
   function barHtml(t, what, ready, now = false) {
     const buttons = now ? btn('applyNow', 'Apply') + btn('revert', 'Cancel', true)
       : btn('review', 'Review Changes', false, ready ? '' : 'disabled') + (Object.keys(E(t)).length ? btn('revert', 'Undo Edits', true) : '');
-    return `<div class="bar" id="bar">
+    return `<div class="bar" id="bar">${barRefused[t] ? `<div id="barRefused">${sbanner('err', esc(barRefused[t]))}</div>` : ''}
       <div class="line"><span class="what">${what}</span>${buttons}</div>
       <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands[t] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
@@ -351,12 +358,13 @@
     return st + `<div class="cols">${left}${right}</div>`;
   }
 
-  /** izzy only warns when From isn't an email address (it sends the name as one), so the page says so as it's typed and waits. */
+  /** izzy refuses a From that isn't an email address; its schema's `pattern` is that check, so the page says so as it's typed and waits. */
   const FROM_BAD = 'Add an email address, such as noreply@example.com. Put the name in From name.';
   function fromBad() {
-    const p = view.email?.settings?.properties;
-    const v = p?.From ? String(shownValue('email', 'From', p.From) || '').trim() : '';
-    return v !== '' && !/^[^@\s]+@[^@\s]+$/.test(v);
+    const f = view.email?.settings?.properties?.From;
+    if (!f?.pattern) { return false; }
+    const v = String(shownValue('email', 'From', f) || '').trim();
+    try { return !new RegExp(f.pattern).test(v); } catch { return false; }
   }
 
   function emailBar() {
@@ -452,7 +460,7 @@
       card = pending.length
         ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}Connected${c.database ? ` to ${esc(c.database)}` : ''}. ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</div>
             <div>Apply ${esc(andList(pending.map(name)))} to make ${pending.length === 1 ? 'its' : 'their'} tables: run this in the app’s folder.${extra}</div>
-            <div class="cmdline" style="margin-top:6px"><code class="cmd">dotnet ef database update</code><vscode-icon name="copy" action-icon data-copytext="dotnet ef database update" label="Copy the command" title="Copy the command"></vscode-icon></div></div>`
+            <div class="cmdline" style="margin-top:6px"><code class="cmd">izzy database update</code><vscode-icon name="copy" action-icon data-copytext="izzy database update" label="Copy the command" title="Copy the command"></vscode-icon></div></div>`
         : `<div class="card ok"><div class="head">${icon('pass')}Connected</div>${(mm.applied || []).length ? (mm.applied.length === 1 ? 'The migration is applied.' : `All ${mm.applied.length} migrations are applied.`) : 'There are no migrations to apply.'}${c.serverVersion ? ` The server is version ${esc(c.serverVersion)}.` : ''}${extra}</div>`;
     } else if (chk) {
       card = `<div class="card err"><div class="head">${icon('error')}Couldn’t open the database</div>${esc(c?.error?.message || chk.error || '')}</div>`;
@@ -785,7 +793,7 @@
     if (!u) { return head + `<p class="dim">${icon('loading', 'spin')} Reading the accounts…</p>`; }
     if (u.error) {
       return head + `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>izzy can’t read the accounts</span></div><p>“${esc(u.error)}”</p>
-        <div class="buttons"><vscode-button secondary data-totab="database">Open the Database Tab</vscode-button><vscode-button secondary data-copytext="dotnet ef database update" icon="copy">Copy dotnet ef database update</vscode-button></div></div>`;
+        <div class="buttons"><vscode-button secondary data-totab="database">Open the Database Tab</vscode-button><vscode-button secondary data-copytext="izzy database update" icon="copy">Copy izzy database update</vscode-button></div></div>`;
     }
     const res = accts.result;
     const result = !res ? '' : res.error
@@ -825,21 +833,20 @@
 
   function changeHtml(x, u) {
     const had = x.roles || [];
-    const give = accts.picks.filter((r) => !had.includes(r));
+    const give = accts.picks.filter((r) => !had.includes(r)), take = had.filter((r) => !accts.picks.includes(r));
     const who = nameOf(x.email);
     // Confirm Email opens the row for that alone; Change Roles for the roles alone (the board's U1).
     if (accts.confirm) {
       return `<p class="note rownote">${esc(who)} can sign in once the email is confirmed. Changes go straight to the database, and there’s no Undo.</p>
       <div class="rowbar">${btn('acctSet', accts.busy ? 'Confirming…' : 'Confirm Email', false, accts.busy ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
     }
-    const boxes = roleNames(u, x).map((r) => had.includes(r)
-      ? `<vscode-checkbox label="${esc(r)}" checked disabled title="izzy can’t take a role away yet, so ${esc(who)}’s current roles stay checked."></vscode-checkbox>`
-      : `<vscode-checkbox data-acctrole="${esc(r)}" label="${esc(r)}" ${accts.picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
+    const boxes = roleNames(u, x).map((r) => `<vscode-checkbox data-acctrole="${esc(r)}" label="${esc(r)}" ${accts.picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
     // The button stays one verb whatever the roles; the line above it says who gets what (Israel: names in the button don't scale).
-    const gets = give.length ? `${esc(who)} gets ${esc(andList(give))}. ` : '';
+    const what = [give.length ? `gets ${andList(give)}` : '', take.length ? `loses ${andList(take)}` : ''].filter(Boolean).join(' and ');
+    const gets = what ? `${esc(who)} ${esc(what)}. ` : '';
     return `<div class="rolechecks">${boxes}</div>
-      <p class="note rownote">${gets}Changes go straight to the database, and there’s no Undo.${had.length ? ' izzy can’t take a role away yet.' : ''}</p>
-      <div class="rowbar">${btn('acctSet', accts.busy ? 'Changing…' : 'Give Roles', false, accts.busy || !give.length ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
+      <p class="note rownote">${gets}Changes go straight to the database, and there’s no Undo.</p>
+      <div class="rowbar">${btn('acctSet', accts.busy ? 'Changing…' : take.length ? 'Change Roles' : 'Give Roles', false, accts.busy || !(give.length || take.length) ? 'disabled' : '')}${btn('acctCancel', 'Cancel', true)}</div>`;
   }
 
   function addPersonHtml(u) {
@@ -888,11 +895,13 @@
       const x = (accts.data.users || []).find((y) => y.email === accts.open);
       if (!x) { return; }
       accts.busy = true; redrawAccounts();
-      host.postMessage({ type: 'user', op: 'set', email: x.email, roles: accts.picks.filter((r) => !(x.roles || []).includes(r)), confirmEmail: !x.confirmed && accts.confirm });
+      const had = x.roles || [], roles = accts.confirm ? [] : accts.picks.filter((r) => !had.includes(r));
+      const removeRoles = accts.confirm ? [] : had.filter((r) => !accts.picks.includes(r));
+      host.postMessage({ type: 'user', op: 'set', email: x.email, roles, removeRoles, confirmEmail: !x.confirmed && accts.confirm });
     });
     $('addGo')?.addEventListener('click', () => {
       accts.busy = true; redrawAccounts();
-      host.postMessage({ type: 'user', op: 'add', email: accts.add.email.trim(), roles: accts.add.picks || [], confirmEmail: false });
+      host.postMessage({ type: 'user', op: 'add', email: accts.add.email.trim(), roles: accts.add.picks || [], removeRoles: [], confirmEmail: false });
     });
     for (const b of box.querySelectorAll('[data-pwlink]')) { b.addEventListener('click', () => host.postMessage({ type: 'passwordLink', url: accts.result?.link, where: b.dataset.pwlink })); }
     if (!alone) { return; }
@@ -909,7 +918,11 @@
   }
   const addPersonLine = (who, picks) => `${who ? `${esc(who)} gets an account${picks.length ? ` with ${esc(andList(picks))}` : ''}. ` : ''}Changes go straight to the database, and there’s no Undo.`;
 
-  function openAcct(email, confirm) { accts.open = email; accts.picks = []; accts.confirm = confirm; accts.add = null; accts.result = null; redrawAccounts(); }
+  /** Change Roles starts from the roles the account has: unticking one takes it away (`--remove-role`). */
+  function openAcct(email, confirm) {
+    const x = (accts.data?.users || []).find((y) => y.email === email);
+    accts.open = email; accts.picks = confirm ? [] : [...((x && x.roles) || [])]; accts.confirm = confirm; accts.add = null; accts.result = null; redrawAccounts();
+  }
 
   /** Only the Accounts section is drawn again (typing in its filter keeps the focus). */
   function redrawAccounts(focus) {
@@ -927,17 +940,19 @@
     const r = m.result || {};
     const email = r.user?.email || m.email;
     const who = nameOf(email);
-    const given = r.rolesGiven || [];
+    const given = r.rolesGiven || [], removed = r.rolesRemoved || [];
     const confirmed = r.emailConfirmed && !r.emailConfirmedBefore;
     if (m.op === 'add') {
       accts.result = { text: `Added ${email}${given.length ? ` as ${andList(given)}` : ''}.`, who, link: r.passwordLink || '', byEmail: !!r.logsInByEmail };
       accts.add = null;
     } else {
       const x = (accts.data?.users || []).find((y) => y.email === email);
-      const now = [...new Set([...((x && x.roles) || []), ...given])];
-      accts.result = { text: [given.length ? `${who} now has ${andList(now)}. ${who} gets the new ${given.length === 1 ? 'role' : 'roles'} at the next sign-in.` : '',
+      const now = [...new Set([...((x && x.roles) || []), ...given])].filter((r) => !removed.includes(r));
+      // izzy renews the account's security stamp: the app sees the change when it next checks the sign-in (30 minutes by default).
+      const changed = given.length || removed.length;
+      accts.result = { text: [changed ? `${who} ${now.length ? `now has ${andList(now)}` : 'has no roles now'}. The change counts at ${who}’s next sign-in, or within 30 minutes.` : '',
         confirmed ? `${email} is confirmed and can sign in.` : '',
-        !given.length && !confirmed ? `${email} already had that, so nothing changed.` : ''].filter(Boolean).join(' ') };
+        !changed && !confirmed ? `${email} already had that, so nothing changed.` : ''].filter(Boolean).join(' ') };
       accts.open = null;
     }
     accts.picks = []; accts.confirm = false;

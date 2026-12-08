@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 6, izzy 0.1.0-alpha.35) ----
+// ---- The contract as built (contract 7, izzy 0.1.0-alpha.36) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
@@ -135,6 +135,18 @@ export interface CrudModel {
   modes: string[];
   /** Why a mode is left out, or why there's none; null when every mode fits. */
   note: string | null;
+  /** The addresses its pages would take that another page has, each with the modes that make it (hand-off 58); [] when none. */
+  routeTaken?: { route: string; file: string; modes: string[] }[];
+}
+
+/** `izzy init --help --json`'s `app` (hand-off 59): what izzy found, by the same checks init makes. */
+export interface InitApp {
+  kind: 'blazor-web-app' | 'razor-pages' | 'mvc' | 'aspnet-core' | 'blazor-wasm' | 'blazor-server' | 'other';
+  framework: string | null;
+  styles: { name: string; version: string | null; file: string }[];
+  login: boolean;
+  /** init's refusal sentence; null when it can set the app up. */
+  reason: string | null;
 }
 
 /** `izzy show component --all --json`: every component and part, for the app's version. */
@@ -295,8 +307,8 @@ export class CliError extends Error {
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with: the latest release (contract 6). */
-export const MIN_CLI = '0.1.0-alpha.35';
+/** The oldest izzy this extension works with: the latest release (contract 7). */
+export const MIN_CLI = '0.1.0-alpha.36';
 
 // ---- Running it ----
 

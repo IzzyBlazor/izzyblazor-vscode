@@ -337,6 +337,10 @@ suite('Add page', () => {
 
     // An address another page has (hand-off 40): izzy's note on the model, and its preview refuses it until the address changes.
     assert.match(models.find((m) => m.name === 'Activity')?.note ?? '', /\/activities is already the route of .*Tasks\.razor: set Route/);
+    // izzy's model list says which addresses are taken, per mode (hand-off 58): the page checks them before any preview.
+    const taken = (n: string) => (models.find((m) => m.name === n) as { routeTaken?: { route: string; modes: string[] }[] } | undefined)?.routeTaken ?? [];
+    assert.deepStrictEqual(taken('Activity').map((t) => [t.route, t.modes]), [['/activities', ['Grid', 'Pages']], ['/activities/{id}', ['Pages']]]);
+    assert.deepStrictEqual(taken('Note').map((t) => [t.route, t.modes]), [['/notes/{id}', ['Pages']]]);
     // The page sends its own values as it draws, which cancels a preview still waiting: send again until one answers.
     const preview = async (values: Record<string, unknown>) => {
       for (let i = 0; ; i++) {

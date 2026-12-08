@@ -431,9 +431,10 @@
     // An address has no spaces: the tab's under its Address, another ticked model's under the list, named.
     const spaced = picked().filter((m) => /\s/.test(String(typedWord(m, 'Route') ?? '').trim()));
     if (spaced.includes(tabModel())) { p.Route = { text: 'An address has no spaces.' }; } else if (spaced.length && !p.Model) { p.Model = { text: `${spaced[0]}’s address has a space. Open the ${spaced[0]} tab and remove the space.` }; }
-    // izzy refuses an address another page has (hand-off 40), in its preview of these very values; with several, under the
-    // Address of the model whose address it names, else under the list.
-    const taken = !p.Route && !spaced.length && routeTaken();
+    // izzy refuses an address another page has: on izzy's own address, its model list says so ahead (`routeTaken`, hand-off 58);
+    // on a typed one, its preview of these very values does (40). With several, under the Address of the model whose address
+    // it names, else under the list.
+    const taken = !p.Route && !spaced.length && (listTaken() || routeTaken());
     if (taken) {
       const whose = several() ? picked().find((m) => taken.includes(crudRouteOf(m))) : tabModel();
       if (!several() || whose === tabModel()) { p.Route = { text: taken }; } else if (!p.Model) { p.Model = { text: whose ? `${whose}: ${taken} Open the ${whose} tab.` : taken }; }
@@ -477,6 +478,25 @@
   const modelNotes = (m) => { const n = String(m.note || ''), r = n.match(ROUTE_NOTE)?.[0] || ''; return [n.replace(r, '').trim(), r.trim()]; };
   /** The picked model's own note from izzy, under the list (the rows carry names only): "UserRow's key Id is typed by people…". */
   const pickedNote = () => { const m = !several() && modelOf(); const own = m && m.modes.length ? modelNotes(m)[0] : ''; return own ? noteText(own) : ''; };
+  /** The addresses izzy's model list says the pages would take from another page (`routeTaken`), for the mode and page
+   *  picked, while the model keeps izzy's address; "" when none. The list's own address counts in every mode. */
+  function takenOf(m) {
+    if (String(typedWord(m, 'Route') ?? '').trim()) { return []; }
+    const part = several() ? '' : String(C().Part || '');
+    const fits = (r) => (part === 'List' ? !r.includes('{') : part === 'Details' ? /\{[^}]+\}$/.test(r) : part === 'Form' ? /\/(new|edit)$/.test(r) : true);
+    return (modelBy(m)?.routeTaken || []).filter((t) => (t.modes || []).includes(modeOf()) && fits(t.route));
+  }
+  function listTaken() {
+    const ms = several() ? picked() : [tabModel()].filter(Boolean);
+    for (const m of ms) {
+      const t = takenOf(m);
+      if (t.length) {
+        const what = t.map((x) => `${x.route} is already the address of ${x.file}`);
+        return `${what.join('. ')}. Pick another address.`;
+      }
+    }
+    return '';
+  }
   /** izzy's refusal of a taken address from its preview of the values shown now; "" once they change. */
   function routeTaken() {
     const s = summary[K(item)];
@@ -1139,7 +1159,7 @@
     let next = '', extra = '';
     if (t.id === 'audit-log') {
       const cmd = 'dotnet ef migrations add AuditLog';
-      extra = card(`<b>The audit log needs a migration.</b> Its table isn’t in the database yet. Run <span class="mono">${esc(cmd)}</span>, then <span class="mono">dotnet ef database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Command</vscode-button>`, 'database', 'warn');
+      extra = card(`<b>The audit log needs a migration.</b> Its table isn’t in the database yet. Run <span class="mono">${esc(cmd)}</span>, then <span class="mono">izzy database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Command</vscode-button>`, 'database', 'warn');
     }
     if (t.id === 'legal') { extra = card('The sample text is a starting point, not legal advice. Replace it with your own.', '', 'warning', 'plain'); }
     if (t.id === 'maintenance') { extra = card('The page is switched off, so your app runs as usual. During planned work, set <span class="mono">Maintenance:Enabled</span> to true in appsettings.json and every visitor sees this page.', '', 'info', 'plain'); }

@@ -457,6 +457,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** the model's note covers every address the mode would make: in Pages mode the record and form pages too (`/{route}/{id}`, `/{route}/new`, `/{route}/{id}/edit`, a parameter matching any parameter, as the refusal already checks). Since the list in `add crud --help --json` isn't for one mode, either one note naming the mode ("In Pages mode, /notes/{id} is already the route of Components/Pages/Notes/Detail.razor: set Route to another address.") or the taken addresses as data on the model, such as `routeTaken: [{ route: "/notes/{id}", file: "Components/Pages/Notes/Detail.razor", modes: ["Pages"] }]`, which the page can show for the mode picked. Your choice; say which. The same for `add page list|details|form <Model>` (one of Pages' pages alone), which takes only its own address.
     - **Why:** the Add page shows the note on the model before anyone picks it, and the refusal only after izzy's preview. With Note picked in CRUD Pages, the bar says "Fix the address" though the model said nothing and the Address field shows `/notes`, which isn't the address in conflict.
     - **Stopgap:** none needed. The Add page shows izzy's refusal under Address once its preview comes back, and the Add button waits for that preview (alpha.187).
+    - **Answered (alpha.36, `crud.routes-taken`), built (alpha.227):** each model's `routeTaken` (route, file, modes) is checked for the mode picked (and the one page made alone) while the model keeps izzy's address, so the Add button waits before any preview; a typed address is still izzy's preview's to refuse.
 
 ## Set Up IzzyBlazor in This App (Dec 6)
 
@@ -464,6 +465,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** the preview says what it found, for example `"app": { "kind": "razor-pages" | "mvc" | "blazor-web-app" | "blazor-wasm" | "other", "framework": "net10.0", "styles": [{ "name": "Bootstrap", "version": "5", "file": "Pages/Shared/_Layout.cshtml" }], "login": true }`, and the same from a command that writes nothing and needs no settings (`izzy init --help --json` run in the app, or `izzy project --json`), so the side bar can name the app's kind without a preview. A folder izzy can't set up: `kind: "other"` and izzy's reason.
     - **Why:** the page shows only the settings that apply (Interactive mode for MVC and Razor Pages, Keep Bootstrap when the app links it, Preview as a role with sign-in), and the side bar names the app's kind. Today the extension reads Program.cs and the layouts itself and can disagree with izzy.
     - **Stopgap:** `appKind.ts` reads the project file (`TargetFramework`), Program.cs (`AddRazorComponents`, `AddControllersWithViews`, `AddRazorPages`, `AddControllers`, Identity) and the layouts (`Pages/Shared/_Layout.cshtml`, `Views/Shared/_Layout.cshtml`, `Components/App.razor`, `wwwroot/index.html`) for a Bootstrap link.
+    - **Answered (alpha.36, `init.app`), stopgap gone (alpha.227):** the Set Up page and Get Started's line read `init --help --json`'s `app` (`appKind.ts` only words it now); Keep Bootstrap shows only when Bootstrap is linked in `Components/App.razor`; izzy's `reason` is shown in place of the settings when init would refuse.
 
 ## Settings › Sign-in › Accounts (Dec 6)
 
@@ -471,11 +473,13 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** a way to take a role away, either `--remove-role <Role>` (once per role) beside `--role`, or `--roles <Role> …` that sets the whole list. Either way `--dry-run --json` saying what changes, e.g. `rolesGiven` and `rolesRemoved`. Your choice; say which. Taking away the last Admin could be refused or warned, as you see fit.
     - **Why:** a person's roles shown as checkboxes read as "tick what they should have"; unticking one should work. Today the only way is the app's own Users page, which an app without the admin pages doesn't have.
     - **Stopgap:** the roles a person has show checked and locked, with "izzy can't take a role away yet, so the roles they have stay checked."
+    - **Answered (alpha.36, `user.remove-role`), stopgap gone (alpha.227):** Change Roles starts from the roles the account has, every one can be unticked (`--remove-role`), the line says who gets and loses what; izzy's refusal for the last Admin shows in the page.
 
 61. **`user add` fails in an app from the CRM kit.** `izzy user add morgan@example.com --role Admin --json` in SuperCRM (izzy 0.1.0-alpha.35) exits 1 with "izzy couldn't make the account (other): SQLite Error 19: 'NOT NULL constraint failed: AspNetUsers.Created'." The kit's `ApplicationUser` has a required `Created` that izzy leaves empty. `--dry-run` succeeds, so the preview says it will work. In a sidebar starter with Individual accounts it works and gives `passwordLink`.
     - **Asked:** `user add` fills the account's required columns the way the app's Register page would (the kit's `Created` is the time it's made), or, where it can't know a value, the dry run refuses with which column and why, so the page can say so before anyone clicks Add.
     - **Why:** Add a Person… is how an app gets its first admin; in the CRM kit app it fails after the person confirmed a database change.
     - **Stopgap:** izzy's sentence shows in the page ("Nothing changed").
+    - **Answered (alpha.36, `user.add-columns`):** Add a Person works in a CRM kit app; the test checks `filled.Created`.
 
 ## Settings › Email (Dec 6)
 
@@ -483,11 +487,13 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** `From` in the schema with `"format": "email"` (or a `pattern` with `x-pattern-message`), and the dry run refusing a value that isn't an address (exit 1, the same sentence), as `set` and `add` refuse other values that can't work. Same for `email set --from`.
     - **Why:** an app that sends from a name fails at the first email, long after the setting was made. The page checks fields as they're typed from izzy's schema; this one has nothing to check against.
     - **Stopgap:** the Email page checks From itself (`fromBad` in `configure.js`: something@something) and says "Add an email address, such as noreply@example.com. Put the name in From name." under the field, with Review Changes waiting.
+    - **Answered (alpha.36, `email.from-pattern`), stopgap gone (alpha.227):** the page checks From against izzy's `pattern` (`fromBad`).
 
 63. **izzy doesn't recognize the email its own CRM kit sets up, and sets up a second one that doesn't build.** An app made with `izzy new kit crm` already sends email: the kit writes `Email/Mailer.cs` (with its own `EmailOptions`), `IdentityEmails` and `Reminders`, all reading the `Email` section, and `.izzy/items.json` records the kit. Yet `izzy email --json` in a fresh kit (izzy 0.1.0-alpha.35) says `provider: null`, so the Email tab offers to set email up. `email add smtp --dry-run --json` then creates `Email/EmailOptions.cs`, `Email/EmailSender.cs` and `Components/Account/IdentityEmailSender.cs` and registers them in Program.cs, with no warning and no conflict. After Apply, `dotnet build` fails: `Email/Mailer.cs(23,21): error CS0101: The namespace 'SuperCRM.Email' already contains a definition for 'EmailOptions'`. Program.cs also registers `IEmailSender<ApplicationUser>` twice (izzy's, then the kit's, which wins).
     - **Asked:** izzy treats the kit's email as set up: `email --json` reports it (its server and From from the `Email` section, the kit's files as `sender`, `settings` for `email set`), `email set` and `email check` work on it, and `email add smtp` refuses (exit 1: the app already sends email; `email set` changes it). Simplest may be for the kit to use the same sender `email add smtp` writes. Either way, izzy shouldn't write a file that defines a type the project already has.
     - **Why:** an app izzy made should be read correctly by izzy's own commands. The page's Review Changes listed three new files and looked safe; the app broke at the next build.
     - **Stopgap:** none in the extension (it shows what izzy reports). An app in this state is fixed by taking out izzy's three files and its Program.cs lines; the kit's own email keeps working from the same `Email` section.
+    - **Answered (alpha.36, `kit.crm-email`, `email.add-once`):** nothing to build; `email add smtp`'s refusal shows in the page like any other.
 
 ## A new app's database (Dec 6)
 
@@ -495,6 +501,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** (a) a command that applies the app's migrations without `dotnet-ef`, under the existing verb: `izzy database update [--connection <Name>] [--project <path>] [--json]`, its JSON saying what was applied (`applied: [ids]`, `created: true` when it made the file or database) and failing with `check`'s error kinds. The extension would run it as a step after Create App's restore and build. (b) `database check`'s `database-missing` saying how this app makes it: when the app migrates on start (the kit's `MigrateAsync`, or any `Database.Migrate`/`EnsureCreated` izzy can see), something like `"migratesOnStart": true` and a message that says the app makes it the first time it runs, with `izzy database update` as the other way rather than `dotnet ef database update`.
     - **Why:** after New App the Database tab, Sign-in's Accounts and Show Tables all say the database can't be opened, with a command most people can't run. Running the app fixes it, but nothing says so.
     - **Stopgap:** Catalog › Apps starts the new app once after its build (until "Application started"), then stops it, as a step "Make the database"; the Database tab, on `database-missing`, says the app makes it the first time it runs, with Run the App. Both wait for a design pass.
+    - **Answered (alpha.36, `database.update`, `database.migrates-on-start`):** the Database tab's pending-migrations card and Accounts' can't-read card copy `izzy database update` (alpha.227). The Make the database step and the not-made-yet line wait for the design board (`docs/design/first-database.md`).
 
 ## Preview as, with nothing to set up (Dec 6)
 

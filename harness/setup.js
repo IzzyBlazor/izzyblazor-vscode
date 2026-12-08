@@ -18,7 +18,10 @@ function setup(q) {
   const light = q.has('light');
   const kind = q.get('kind') || 'Razor Pages';
   const bs = !q.has('nobootstrap');
-  const facts = { kind, framework: 'net10.0', styles: bs ? `Bootstrap 5, linked in ${kind === 'MVC' ? 'Views' : 'Pages'}/Shared/_Layout.cshtml` : undefined, bootstrap: bs, login: q.has('login') };
+  // izzy's `app` as appKind.ts words it: Keep Bootstrap applies only to a Blazor app's Components/App.razor.
+  const file = kind === 'MVC' ? 'Views/Shared/_Layout.cshtml' : kind === 'Blazor Web App' ? 'Components/App.razor' : 'Pages/Shared/_Layout.cshtml';
+  const facts = { kind, framework: 'net10.0', styles: bs ? `Bootstrap 5.3.3, linked in ${file}` : undefined, bootstrap: bs && file === 'Components/App.razor', login: q.has('login'),
+    ...(q.has('refused') ? { reason: "OldCrm isn't an ASP.NET Core app (its project's SDK is Microsoft.NET.Sdk). IzzyBlazor goes in a Blazor Web App, or an MVC or Razor Pages app." } : {}) };
   const view = { name: 'OldCrm', facts, settings };
   const files = [{ path: 'Program.cs', kind: 'changed', added: 9, removed: 0 }, { path: 'OldCrm.csproj', kind: 'changed', added: 1, removed: 0 }, ...['Components/App.razor', 'Components/Layout/MainLayout.razor', 'Components/Layout/MainLayout.razor.css', 'Components/Routes.razor', 'Components/_Imports.razor', '.vscode/launch.json', '.vscode/tasks.json', '.config/dotnet-tools.json'].map((p, i) => ({ path: p, kind: 'new', added: 8 + i * 3, removed: 0 }))];
   const st = q.get('state') || '';

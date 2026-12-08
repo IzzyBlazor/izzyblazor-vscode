@@ -40,8 +40,8 @@ export type SetupMessage =
 
 /** What the extension does for the page. extension.ts fills it in. */
 export interface SetupHost {
-  describe: (project: ProjectInfo) => Promise<Record<string, SettingSchema>>;
-  facts: (project: ProjectInfo) => Promise<AppFacts>;
+  /** izzy init's settings and what it found in the app (`init --help --json`). */
+  describe: (project: ProjectInfo) => Promise<{ settings: Record<string, SettingSchema>; facts: AppFacts }>;
   /** izzy's arguments for the values, `--project` last. */
   args: (project: ProjectInfo, settings: Record<string, SettingSchema>, values: Record<string, unknown>) => string[];
   dryRun: (project: ProjectInfo, args: string[], token: vscode.CancellationToken) => Promise<ChangeSet>;
@@ -101,7 +101,7 @@ async function load() {
   const c = current;
   if (!c) { return; }
   try {
-    const [settings, facts] = await Promise.all([c.host.describe(c.project), c.host.facts(c.project)]);
+    const { settings, facts } = await c.host.describe(c.project);
     c.view = { name: c.project.name, facts, settings };
   } catch (e) {
     c.view = { name: c.project.name, facts: { kind: '.NET', framework: '', bootstrap: false, login: false }, settings: {}, error: e instanceof Error ? e.message : String(e) };

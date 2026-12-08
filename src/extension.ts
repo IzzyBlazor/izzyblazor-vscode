@@ -9,7 +9,7 @@ import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsA
 import { accessText, pageAccess, pageTitle } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
 import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
-import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
+import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, InitApp, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMoved, onDidChangeInsertTarget, razorCursor, razorEditor, safeLine, trackRazorEditors } from './components';
@@ -18,7 +18,7 @@ import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
 import { AppProvider, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
 import { initAppsPage, showApps } from './appsPage';
-import { appFacts, kindPhrase, LAYOUTS } from './appKind';
+import { appFacts, kindPhrase } from './appKind';
 import { GetStartedPages, START_VIEWS } from './getStarted';
 import { initSetupPage, showSetup } from './setupPage';
 import { contrastChecks } from './contrast';
@@ -1100,9 +1100,8 @@ async function init() {
     describe: async (p) => {
       const d = await izzy.describe({ id: 'init', kind: 'page' }, p.root.fsPath);
       descs.set('init', d);
-      return d.parameters.properties;
+      return { settings: d.parameters.properties, facts: appFacts((d as { app?: InitApp }).app) };
     },
-    facts: (p) => readAppFacts(p),
     args: (p, settings, values) => ['init', ...settingFlags({ parameters: { type: 'object', properties: settings } } as ItemDescription, values), '--no-build', '--project', p.csproj.fsPath],
     dryRun: (p, args, token) => izzy.dryRun(args, p.root.fsPath, token),
     change: async (p, args, page, refused) => {
@@ -1131,14 +1130,10 @@ async function init() {
   });
 }
 
-/** What kind of app a project is, read from its files (appKind.ts; hand-off 59 asks izzy to say it). */
+/** What kind of app a project is, as izzy init finds it (`init --help --json`'s `app`). */
 async function readAppFacts(p: ProjectInfo) {
-  const read = async (rel: string) => { try { return Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(p.root, ...rel.split('/')))).toString('utf8'); } catch { return undefined; } };
-  const csproj = Buffer.from(await vscode.workspace.fs.readFile(p.csproj)).toString('utf8');
-  const program = (await read('Program.cs')) ?? (await read('Startup.cs')) ?? '';
-  const layouts: { path: string; text: string }[] = [];
-  for (const l of LAYOUTS) { const t = await read(l); if (t !== undefined) { layouts.push({ path: l, text: t }); } }
-  return appFacts({ csproj, program, layouts });
+  const d = await izzy.describe({ id: 'init', kind: 'page' }, p.root.fsPath);
+  return appFacts((d as { app?: InitApp }).app);
 }
 
 /**
@@ -1197,8 +1192,16 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo, way?: strin
       const secret = secretArgs(form.desc, v);
       return { args: [...form.words, ...settingFlags(form.desc, v as Values), ...secret.args, '--project', p.csproj.fsPath], input: secret.input, hide: secret.hide, label: id === 'auth' ? form.label : undefined };
     },
-    change: async (p, args, label, input, page) => {
-      const result = await dryRunAndReview(args, p, label, { input, page, build: false });
+    change: async (p, args, label, input, page, refused) => {
+      const result = await dryRunAndReview(args, p, label, {
+        input, page, build: false,
+        // izzy's own sentence ("…already sends email…") goes to the page, by the bar; a gate or a crash is the IDE's.
+        refused: async (e) => {
+          if (!(e instanceof CliError) || e.needsAccount || e.needsPro || e.code === -1) { return false; }
+          refused(e.message);
+          return true;
+        },
+      });
       if (result === 'applied') { izzy.forget(); changed(); }
       return result === 'applied';
     },
@@ -1217,7 +1220,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo, way?: strin
       try { return await izzy.json<UserList>(['user', '--json', '--project', p.csproj.fsPath], { cwd: p.root.fsPath }); } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
     },
     user: async (p, op, v) => {
-      const args = ['user', op, v.email, ...(op === 'set' && v.confirmEmail ? ['--confirm-email'] : []), ...v.roles.flatMap((r) => ['--role', r]), '--json', '--project', p.csproj.fsPath];
+      const args = ['user', op, v.email, ...(op === 'set' && v.confirmEmail ? ['--confirm-email'] : []), ...v.roles.flatMap((r) => ['--role', r]), ...(op === 'set' ? v.removeRoles ?? [] : []).flatMap((r) => ['--remove-role', r]), '--json', '--project', p.csproj.fsPath];
       try { return { result: await izzy.json<UserChange>(args, { cwd: p.root.fsPath }) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
     },
     passwordLink: async (p, url, where) => {
