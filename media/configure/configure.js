@@ -71,7 +71,11 @@
   window.addEventListener('message', (e) => {
     const m = e.data;
     switch (m.type) {
-      case 'state': view = m.view; if (m.tab) { tab = m.tab; } if (accts.data?.error) { accts.asked = false; accts.data = null; } ppl.asked = false; for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
+      case 'state': view = m.view; if (!view.dbMissing) { dbu.running = false; dbu.making = false; dbu.error = ''; } if (m.tab) { tab = m.tab; } if (accts.data?.error) { accts.asked = false; accts.data = null; } ppl.asked = false; for (const k of Object.keys(checking)) { delete checking[k]; } tablesRead(); render(); break;
+      // A database that isn't made yet: Run the App started it, Make It Now is running or failed.
+      case 'appStarting': dbu.running = true; dbu.error = ''; render(); break;
+      case 'dbMaking': dbu.making = true; dbu.error = ''; render(); break;
+      case 'dbUpdateFailed': dbu.making = false; dbu.error = m.error || 'izzy couldn’t make it. The log has the details.'; render(); break;
       case 'readingTables': pull.reading = true; if (tab === 'database') { render(); } break;
       case 'pullCommand': pull.command = m.text; { const c = $('pullCmd'); if (c && pullReady()) { c.innerHTML = cmdHtml(m.text); } } break;
       case 'tab': tab = m.tab; keep(); render(); break;
@@ -176,7 +180,7 @@
   /** A tab's status as its heading, a line under it and its buttons (the roles board's S0 and P1), on every tab. */
   const shead = (h, line = '', acts = '') => `<div class="shead-row"><h1 class="shead">${h}</h1>${line ? `<p class="dim sline">${line}</p>` : ''}${acts ? `<div class="buttons sacts">${acts}</div>` : ''}</div>`;
   /** Something wrong under the heading: a banner with its one action. */
-  const sbanner = (kind, msg, act = '') => `<div class="sbanner ${kind}" role="${kind === 'err' ? 'alert' : 'note'}">${icon(kind === 'err' ? 'error' : 'warning', 'ic')}<span class="msg">${msg}</span>${act}</div>`;
+  const sbanner = (kind, msg, act = '') => `<div class="sbanner ${kind}" role="${kind === 'err' ? 'alert' : 'note'}">${icon({ err: 'error', info: 'info' }[kind] || 'warning', 'ic')}<span class="msg">${msg}</span>${act}</div>`;
   const btn = (id, label, secondary, extra = '') => `<vscode-button id="${id}" ${secondary ? 'secondary' : ''} ${extra}>${label}</vscode-button>`;
   const unreadable = (id) => view.errors?.[id] && status('err', 'error', `<b>izzy couldn’t read this.</b> ${esc(view.errors[id])}`);
   /** izzy's detail for a warning (`warningsDetail`): its id, the fix as an izzy command, a docs link. */
@@ -420,6 +424,27 @@
     return true;
   }
 
+  /** A database that isn't made yet: Run the App started, Make It Now running, or izzy's refusal. */
+  const dbu = { running: false, making: false, error: '' };
+  /** The two ways to make it: Run the App only when the app makes it on start (izzy's `migratesOnStart`). */
+  const missActs = (miss) => (miss.migratesOnStart ? `<vscode-button secondary data-dbact="run">Run the App</vscode-button>` : '')
+    + `<vscode-button secondary data-dbact="make" ${dbu.making ? 'disabled' : ''}>${dbu.making ? 'Making…' : 'Make It Now'}</vscode-button>`;
+  const missName = (miss) => (miss.file ? miss.file : 'the database');
+  /** "Data/app.db isn't made yet. Your app makes it, with its tables, the first time it runs." */
+  function missText(miss) {
+    const what = miss.file ? `${esc(miss.file)} isn’t made yet.` : `${esc(view.name)}’s database isn’t made yet${miss.host ? ` on ${esc(miss.host)}` : ''}.`;
+    return miss.migratesOnStart
+      ? `${what} Your app makes it, with its tables, the first time it runs${miss.file ? '' : ' while the server is up'}. Make It Now makes it and its tables; your app adds its starting records when it first runs.`
+      : `${what} Make It Now makes it, with its tables.`;
+  }
+  /** The line for a database that isn't made yet, as it stands: starting, making, izzy's refusal, or what to do. */
+  function missBanner(miss) {
+    if (dbu.making) { return sbanner('info', `izzy is making ${esc(missName(miss))} and its tables…`); }
+    if (dbu.error) { return sbanner('err', `<b>izzy couldn’t make ${esc(missName(miss))}.</b> ${esc(dbu.error)}`, missActs(miss)); }
+    if (dbu.running) { return sbanner('info', `${esc(view.name)} is starting in the Preview. This page updates as soon as ${esc(missName(miss))} appears.`); }
+    return sbanner('info', missText(miss), missActs(miss));
+  }
+
   function databaseHtml() {
     const d = view.database;
     if (!d) { return unreadable('database') || ''; }
@@ -433,9 +458,16 @@
     const pending = c?.migrations?.pending || [];
     const checkBtn = (label, secondary) => btn('check', checking.database ? 'Checking…' : label, secondary, checking.database ? 'disabled' : '');
     const keeps = `Your app keeps its data in ${esc(kind)}${where ? ` (${esc(where)})` : ''}.`;
+    const miss = set ? view.dbMissing : null;
+    // Made while the page was open (Run the App, Make It Now): said once, with izzy's check.
+    const justMade = !miss && view.dbMade && chk && chk.at >= view.dbMade && c?.ok;
     let st;
     if (!set) {
       st = shead('Your app has no database.', 'Give it one with Entity Framework Core: SQLite (a file beside the app, no server), SQL Server or PostgreSQL.');
+    } else if (miss) {
+      st = shead(keeps, '', checkBtn('Check the Connection', true)) + missBanner(miss);
+    } else if (justMade) {
+      st = shead(keeps, `${esc(where || 'The database')} is made, and the database answers.`, checkBtn('Check the Connection', true));
     } else if (chk && !c?.ok) {
       st = shead(keeps) + sbanner('err', `<b>The database didn’t answer.</b> ${esc(c?.error?.message || chk.error || '')}`, checkBtn('Check Again', true));
     } else if (chk && pending.length) {
@@ -449,14 +481,18 @@
     const m = d.migrations;
     const facts = set ? [
       ['Kind', esc(KIND_WHAT[d.provider] || kind)],
-      where ? [d.provider === 'sqlite' ? 'File' : 'Database', `${esc(where)}${d.provider === 'sqlite' ? ` <vscode-icon name="go-to-file" action-icon data-reveal="${esc(f.File)}" label="Show in the Explorer" title="Show in the Explorer"></vscode-icon>` : ''}`] : null,
+      where ? [d.provider === 'sqlite' ? 'File' : 'Database', miss ? `${esc(where)} <span class="dim">· Not made yet</span>` : `${esc(where)}${d.provider === 'sqlite' ? ` <vscode-icon name="go-to-file" action-icon data-reveal="${esc(f.File)}" label="Show in the Explorer" title="Show in the Explorer"></vscode-icon>` : ''}`] : null,
       d.connection ? ['Connection', `${esc(d.connection.name)}, from ${esc(d.connection.source)}${d.connection.environment ? ` (${esc(d.connection.environment)})` : ''}`] : null,
       d.context ? ['Kept by', `${esc(d.context.name)}, <button class="link" data-open="${esc(d.context.path)}" data-line="${d.context.line}">${esc(d.context.path)} line ${d.context.line}</button>`] : null,
       d.package ? ['Package', `${esc(d.package.id)} ${esc(d.package.version)}`] : null,
       m ? ['Migrations', m.ids.length ? `<button class="link" data-reveal="${esc(m.folder)}">${esc(m.folder)}</button>: ${esc(andList(m.ids.map(name)))}` : 'None yet'] : null,
+      miss?.migratesOnStart ? ['Made by', 'Your app, the first time it runs'] : null,
     ] : [['Keeps its data', '<span class="dim">Nowhere yet</span>']];
     let card = '';
-    if (c?.ok) {
+    if (miss) {
+      // Not made yet is expected, not an error: the check says nothing else is wrong.
+      card = chk ? `<p class="dim chkline">${icon('info')}<span>izzy checked ${ago(chk.at)}. ${miss.file ? esc(miss.file) : 'The database'} isn’t there yet, as expected, and nothing else is wrong.</span></p>` : '';
+    } else if (c?.ok) {
       const mm = c.migrations || { applied: [], pending: [], notInApp: [] };
       const extra = (mm.notInApp || []).length ? ` The database has ${plural(mm.notInApp.length, 'migration', 'migrations')} the app doesn’t know: ${esc(andList(mm.notInApp.map(name)))}.` : '';
       card = pending.length
@@ -480,7 +516,7 @@
       : `${g('File')}<div class="row2 wide">${g('Host')}${g('Port')}</div>${g('Name')}${g('Auth')}${g('User')}${g('Password')}${g('Encrypt')}${g('TrustServerCertificate')}${g('SslMode')}`;
     const swap = `<p style="margin:6px 0 0 12px"><button class="link" id="useString">${useString ? 'Use the Fields Instead' : 'Use a Connection String Instead'}</button></p>`;
     const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up a Database'}</h2>${kinds}${moving}${fields}${swap}${databaseBar()}</section>`;
-    return st + `<div class="cols">${left}${right}</div>` + (set ? tablesHtml() : '');
+    return st + `<div class="cols">${left}${right}</div>` + (set && !miss ? tablesHtml() : '');
   }
 
   // ------------------------------------------------------------ Database › Tables
@@ -793,6 +829,9 @@
     const list = Array.isArray(u?.users) ? u.users : [];
     const head = `<h3 class="sec rule">Accounts${u && !u.error ? `<span class="count">${list.length.toLocaleString()}</span>` : ''}</h3>`;
     if (!u) { return head + `<p class="dim">${icon('loading', 'spin')} Reading the accounts…</p>`; }
+    if (u.error && view.dbMissing) {
+      return head + `<p class="dim">The accounts are kept in the database, which isn’t made yet. ${view.dbMissing.migratesOnStart ? 'Run the app once to make it, and the accounts show here.' : 'Make It Now makes it, with its tables.'}</p><div class="buttons">${missActs(view.dbMissing)}</div>`;
+    }
     if (u.error) {
       return head + `<div class="card warn" role="alert"><div class="head">${icon('warning')}<span>izzy can’t read the accounts</span></div><p>“${esc(u.error)}”</p>
         <div class="buttons"><vscode-button secondary data-totab="database">Open the Database Tab</vscode-button><vscode-button secondary data-copytext="izzy database update" icon="copy">Copy izzy database update</vscode-button></div></div>`;
@@ -1645,6 +1684,7 @@
     for (const b of document.querySelectorAll('[data-fix]')) { b.addEventListener('click', () => host.postMessage({ type: 'fix', tab, id: b.dataset.fix })); }
     for (const b of document.querySelectorAll('[data-link]')) { b.addEventListener('click', () => host.postMessage({ type: 'link', url: b.dataset.link })); }
     for (const b of document.querySelectorAll('[data-reveal]')) { b.addEventListener('click', () => host.postMessage({ type: 'reveal', path: b.dataset.reveal })); }
+    for (const b of document.querySelectorAll('[data-dbact]')) { b.addEventListener('click', () => host.postMessage({ type: b.dataset.dbact === 'run' ? 'runApp' : 'dbUpdate' })); }
     for (const b of document.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
     // Database › Tables
     $('readTables')?.addEventListener('click', () => { pull.reading = true; render(); host.postMessage({ type: 'tables' }); });

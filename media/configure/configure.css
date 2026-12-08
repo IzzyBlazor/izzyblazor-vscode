@@ -266,6 +266,10 @@ details.locked summary:focus-visible { outline: 1px solid var(--vscode-focusBord
 .sbanner .ic { color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow)); flex: none; }
 .sbanner.err { border-color: var(--vscode-errorForeground); }
 .sbanner.err .ic { color: var(--vscode-errorForeground); }
+/* Info, not a warning (a database not made yet): nothing is wrong. */
+.sbanner.info { border-color: var(--vscode-editorInfo-foreground, var(--vscode-focusBorder)); }
+.sbanner.info .ic { color: var(--vscode-editorInfo-foreground, var(--vscode-focusBorder)); }
+.chkline { display: flex; gap: 6px; align-items: flex-start; margin: 12px 0 0; }
 .sbanner .msg { flex: 1; min-width: 0; line-height: 1.45; }
 .sbanner:has(.more:not([hidden])) { align-items: flex-start; }
 .sbanner .more { margin-top: 6px; } .sbanner .more p { margin: 0 0 6px; max-width: 80ch; }

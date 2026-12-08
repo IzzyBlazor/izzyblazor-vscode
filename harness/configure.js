@@ -55,6 +55,13 @@ function page(q) {
   const areas = require(path.join(repo, 'out', 'configure.js')).settingsAreas({ email: mail, database, auth, app });
   const policies = policiesOf(q);
   const view = { name: 'SuperCRM', email: mail, database, auth, policies, signIn, app, images, areas, checks, errors: {}, pro: q.has('pro'), tables: tables ? { at: Date.now() - 20000, result: tables } : undefined };
+  // &dbmissing: the database isn't made yet (=server: a server's; =plain: an app that doesn't make it on start); &dbchecked: after Check the Connection.
+  if (q.has('dbmissing')) {
+    const kind = q.get('dbmissing');
+    view.dbMissing = kind === 'server' ? { host: 'localhost\SQLEXPRESS', name: 'SuperCRM', migratesOnStart: true } : { file: 'Data/app.db', migratesOnStart: kind !== 'plain' };
+    view.tables = undefined;
+    if (q.has('dbchecked')) { view.checks = { ...view.checks, database: { at: Date.now() - 3000, check: { ok: false, error: { kind: 'database-missing', field: 'File', message: "Data/app.db isn't there.", migratesOnStart: kind !== 'plain' } } } }; }
+  }
   const after = st === 'review' ? `post({type:'review',tab:'${tab}',files:[{path:'appsettings.json',kind:'changed',added:9,removed:0},{path:'Program.cs',kind:'changed',added:6,removed:1},{path:'Email/EmailSender.cs',kind:'new',added:48,removed:0}],packages:[],secret:'Email:Password'});`
     : st === 'applied' ? `post({type:'applied',tab:'${tab}',what:'Changed 2 files and created 1'});` : '';
   // &click=<selector> (again for more): clicked in turn once the page is drawn, to show a state a click makes.
@@ -65,7 +72,7 @@ function page(q) {
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}${q.get('scroll') ? `setTimeout(()=>{window.scrollTo(0,${Number(q.get('scroll'))});setTimeout(()=>{document.body.dataset.scrolled=window.scrollY+':'+Math.round(document.getElementById('areas').getBoundingClientRect().top);},100);},${400 + q.getAll('click').length * 300});` : ''}});
  // Accounts: &users=none (an empty database) or &users=error (izzy can't open it); else SuperCRM's three.
- if(m.type==='users')setTimeout(()=>post(${JSON.stringify(q.get('users') === 'error' ? { type: 'users', error: "izzy couldn't open the accounts' database: Data/app.db isn't there. The app makes it the first time it runs (in Data/Setup.cs), or izzy database update makes it now, with its tables." } : { type: 'users', roles: [{ name: 'Admin' }, { name: 'Manager' }, { name: 'Viewer' }], users: q.get('users') === 'none' ? [] : [{ email: 'alex@northstar.example', confirmed: true, roles: ['Manager'] }, { email: 'jamie@northstar.example', confirmed: true, roles: ['Admin'] }, { email: 'taylor@northstar.example', confirmed: false, roles: ['Viewer'] }] })}),100);
+ if(m.type==='users')setTimeout(()=>post(${JSON.stringify(q.get('users') === 'error' || q.has('dbmissing') ? { type: 'users', error: "izzy couldn't open the accounts' database: Data/app.db isn't there. The app makes it the first time it runs (in Data/Setup.cs), or izzy database update makes it now, with its tables." } : { type: 'users', roles: [{ name: 'Admin' }, { name: 'Manager' }, { name: 'Viewer' }], users: q.get('users') === 'none' ? [] : [{ email: 'alex@northstar.example', confirmed: true, roles: ['Manager'] }, { email: 'jamie@northstar.example', confirmed: true, roles: ['Admin'] }, { email: 'taylor@northstar.example', confirmed: false, roles: ['Viewer'] }] })}),100);
  // People to preview as: SuperCRM's izzy people (&people=none: none of your own), the command from personaArgs.
  if(m.type==='personas')setTimeout(()=>post(${JSON.stringify({ type: 'personas', installed: !q.has('nopiece'), personas: [
    { name: 'Me', as: 'me', roles: [], claims: {}, user: null, source: 'builtin' }, { name: 'Signed out', as: 'signed-out', roles: [], claims: {}, user: null, source: 'builtin' },

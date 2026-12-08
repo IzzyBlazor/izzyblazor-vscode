@@ -1297,6 +1297,17 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo, way?: strin
     },
     previewAs: async (p, as, path) => { await previewRef?.showAs(p, as, path); },
     pieceAdded: (p) => previewRef?.pieceAdded(p),
+    runApp: async (p) => { await previewRef?.show(p.csproj); },
+    dbUpdate: async (p) => {
+      try {
+        const r = await izzy.json<DbUpdate>(['database', 'update', '--project', p.csproj.fsPath], { cwd: p.root.fsPath });
+        return { ok: r.ok, database: r.database, applied: r.applied, error: r.error?.message };
+      } catch (e) {
+        // A failure is izzy's JSON on stdout (database check's error kinds), else its sentence.
+        const found = e instanceof CliError && e.stdout ? jsonIn(e.stdout)?.value as DbUpdate | undefined : undefined;
+        return { ok: false, error: found?.error?.message ?? (e instanceof Error ? e.message : String(e)) };
+      }
+    },
     pro: () => !labelsPro(account.state.plan),
   };
   await showConfigure(project, host, area, areas, way);

@@ -421,7 +421,7 @@
       // A database that failed to make has its own card, which says the app is ready.
       if (making.dbFailed === undefined || making.dbSkipped) {
         h += card(`izzy wrote ${plural(making.files || 0, 'file', 'files')}, the packages restored, and the app builds.${has.length ? ` The app has ${esc(andList(has))}.` : ''}`
-          + (db ? ` izzy made the database${db.database && !has.some((x) => x.includes(db.database)) ? ` (${esc(db.database)})` : ''}, with its tables.` : ''), '', 'pass', 'ok');
+          + (db ? ` izzy made the database${db.database && !has.some((x) => x.includes(db.database)) ? ` at ${esc(db.database)}` : ''}, with its tables.` : ''), '', 'pass', 'ok');
       }
       h += dbHtml();
     }
@@ -431,13 +431,12 @@
   }
   /** The database step didn't finish: the app is ready, only its database isn't made (failed, cancelled or skipped). */
   function dbHtml() {
-    const later = 'Settings › Database has Make It Now once the app is open.';
     if (making.dbFailed !== undefined && !making.dbSkipped) {
-      return card(`<b>The app is ready, but its database isn’t made.</b> ${making.dbFailed ? `izzy said: “${esc(making.dbFailed)}”` : 'izzy couldn’t make it. The log has the details.'} Fix that, then try again, or skip it: ${later}`,
+      return card(`<b>The app is ready, but izzy couldn’t make its database.</b> ${making.dbFailed ? `izzy said: “${esc(making.dbFailed)}”` : 'The log has the details.'} Fix that and choose Try Again, or choose Skip and make it later from Settings › Database once the app is open.`,
         btn('dbAgain', 'Try Again', true) + btn('output', 'Show Log', true) + btn('dbSkip', 'Skip', true), 'warning', 'warn');
     }
     if (making.dbFailed !== undefined || making.skipped === 'database') {
-      return `<p class="help dbline">The database isn’t made yet. ${making.skipped === 'database' ? 'You cancelled that step.' : 'You skipped that step.'} ${later}</p>`;
+      return `<p class="help dbline">You ${making.skipped === 'database' ? 'cancelled' : 'skipped'} making the database. Once the app is open, Settings › Database has Make It Now.</p>`;
     }
     return '';
   }

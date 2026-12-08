@@ -24,7 +24,8 @@ export interface WarningDetail {
 /** `<email|database> check --json`'s `check`, also on stdout when it exits 1. */
 export interface ConfigCheck {
   ok: boolean;
-  error?: { kind: string; message: string } | null;
+  /** `migratesOnStart` (a `database-missing` error): the app makes its database itself the first time it runs. */
+  error?: { kind: string; message: string; field?: string; migratesOnStart?: boolean } | null;
   serverVersion?: string;
   database?: string;
   migrations?: { applied: string[]; pending: string[]; notInApp: string[] };

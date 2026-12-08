@@ -715,6 +715,25 @@ suite('Configure', () => {
     closeConfigure();
   });
 
+  test('a database that isn’t made yet: said before any check, then Make It Now (izzy database update) and the tab back to normal', async () => {
+    // The CRM kit's app makes its database itself on start (Data/Setup.cs); reset() copies the original back.
+    for (const f of fs.readdirSync(file('Data')).filter((x) => /^app\.db/.test(x))) { fs.rmSync(file(`Data/${f}`)); }
+    await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
+    const missing = (await until(() => lastState()?.view.dbMissing ?? undefined))!;
+    assert.deepStrictEqual(missing, { file: 'Data/app.db', migratesOnStart: true });
+    assert.ok(!lastState()!.view.checks.database, 'nothing shows a check the person didn’t ask for');
+
+    // Make It Now: izzy database update, at once (a database change: no review); the file is there and izzy checks it.
+    posted.length = 0; izzyRuns.length = 0;
+    await fromPage({ type: 'dbUpdate' });
+    assert.ok(izzyRuns.some((a) => a[0] === 'database' && a[1] === 'update'), izzyRuns.map((a) => a.join(' ')).join(' | '));
+    assert.ok(!posted.some((m) => (m as { type: string }).type === 'review'), 'no review for making the database');
+    assert.ok(fs.existsSync(file('Data/app.db')), 'izzy made Data/app.db');
+    const back = await until(() => { const v = lastState()?.view; return v && !v.dbMissing && v.dbMade ? v : undefined; });
+    assert.ok(back.checks.database?.check?.ok, `izzy checked it: ${JSON.stringify(back.checks.database)}`);
+    closeConfigure();
+  });
+
   test('Database › Tables: izzy’s reading, models of two new tables written with --expect, then undone', async () => {
     // Two plain tables beside the app's own, in the test copy's database (reset() copies the original back).
     // node:sqlite is in VS Code's Node, not in @types/node 20.

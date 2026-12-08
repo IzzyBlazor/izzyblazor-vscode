@@ -6,6 +6,7 @@
 // The page is meant to be shared with the Visual Studio and Rider extensions later: its own logic is in
 // media/configure (plain script and styles, VS Code's theme variables only), and it talks to this file only
 // through the messages below. This side runs izzy, opens files and diffs, and keeps nothing the page can work out.
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeSet, CliError, commandLine, ItemDescription, jsonIn, PreviewInfo } from './cli';
@@ -44,6 +45,13 @@ export interface ConfigureView {
   signIn?: { ways: SignInWay[]; roles: string[] } | null;
   /** The last check of each, while this window is open: when, and what izzy found. */
   checks: Partial<Record<'email' | 'database', { at: number; check?: ConfigCheck; error?: string }>>;
+  /**
+   * The app's database isn't made yet: an SQLite file that isn't there (seen before any check), or a server's database
+   * izzy's check calls `database-missing`. `migratesOnStart`: the app makes it itself the first time it runs.
+   */
+  dbMissing?: { file?: string; host?: string; name?: string; migratesOnStart: boolean } | null;
+  /** When the database appeared while the page was open (Run the App, Make It Now): the tab says so once. */
+  dbMade?: number;
   /** The database's tables (`database tables --json`), once asked for or after a check that connected, while this window is open. */
   tables?: { at: number; result?: DbTables; error?: string };
   /** The person has Pro: Make Models says "Pro" only without it. */
@@ -56,6 +64,9 @@ export interface ConfigureView {
 /** What the page can ask for. */
 export type PageMessage =
   | { type: 'ready' }
+  /** A database that isn't made yet: Run the App (the Preview), or Make It Now (`izzy database update`, at once). */
+  | { type: 'runApp' }
+  | { type: 'dbUpdate' }
   | { type: 'tab'; tab: ConfigTab }
   /** `way`: on the Sign-in tab, the way of signing in the values are for (`auth add <way>`). */
   /** On Policies, the values carry `op` (`add`, `set`, `rename`, `remove`; New Policy's when left out). */
@@ -149,6 +160,10 @@ export interface ConfigureHost {
   personas: (project: ProjectInfo) => Promise<PreviewInfo | { error: string }>;
   /** `preview persona add|remove`: reviewed in the page, or written at once (`direct`) with Undo; true when written. */
   persona: (project: ProjectInfo, args: string[], label: string, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }, direct: boolean) => Promise<boolean>;
+  /** Runs the app in the Preview (the Project view's ▶). */
+  runApp: (project: ProjectInfo) => Promise<void>;
+  /** `izzy database update`: makes the database with its tables, at once (a database change, not the app's files). */
+  dbUpdate: (project: ProjectInfo) => Promise<{ ok: boolean; database?: string; applied?: string[]; error?: string }>;
   /** The Preview, showing the app as `as`, on `path` when given. */
   previewAs: (project: ProjectInfo, as: string, path?: string) => Promise<void>;
   /** izzy's preview piece was added: the app the extension runs starts again, since Program.cs runs once. */
@@ -185,7 +200,7 @@ export async function showConfigure(project: ProjectInfo, host: ConfigureHost, t
       localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure')] : [],
     });
     panel.iconPath = tabIcon();
-    panel.onDidDispose(() => { current?.review?.decide(false); panel = undefined; current = undefined; watcher?.dispose(); watcher = undefined; });
+    panel.onDidDispose(() => { current?.review?.decide(false); panel = undefined; current = undefined; watcher?.dispose(); watcher = undefined; dbWatch?.dispose(); dbWatch = undefined; });
     panel.webview.onDidReceiveMessage((m: PageMessage) => void onMessage(m));
     panel.onDidChangeViewState((e) => { if (e.webviewPanel.active && current) { showArea(current); } });
   }
@@ -226,6 +241,56 @@ function watch(project: ProjectInfo) {
   watcher = w;
 }
 
+/** izzy's word on a missing SQLite file (`migratesOnStart`), asked once per file: load runs again on every file change. */
+const missingChecks = new Map<string, boolean>();
+/**
+ * Whether the app's database is made yet. SQLite: the file, seen at once, with izzy's check asked once for whether the
+ * app makes it on start (offline). A server: only izzy's last check can say (`database-missing`).
+ */
+async function missingOf(c: NonNullable<typeof current>, d: DatabaseState | null): Promise<ConfigureView['dbMissing']> {
+  if (!d?.provider) { return null; }
+  const fields = d.connection?.fields ?? {};
+  if (d.provider === 'sqlite') {
+    const file = typeof fields.File === 'string' ? fields.File : undefined;
+    if (!file || fs.existsSync(path.resolve(c.project.root.fsPath, file))) { return null; }
+    const key = path.resolve(c.project.root.fsPath, file);
+    if (!missingChecks.has(key)) {
+      const e = (await c.host.check(c.project, 'database').catch(() => ({ check: undefined }))).check?.error;
+      missingChecks.set(key, e?.kind === 'database-missing' && !!e.migratesOnStart);
+    }
+    return { file, migratesOnStart: missingChecks.get(key)! };
+  }
+  const e = c.view.checks.database?.check?.error;
+  return e?.kind === 'database-missing' ? { host: typeof fields.Host === 'string' ? fields.Host : undefined, name: typeof fields.Name === 'string' ? fields.Name : undefined, migratesOnStart: !!e.migratesOnStart } : null;
+}
+
+let dbWatch: vscode.Disposable | undefined;
+let dbWatched = '';
+/** A missing SQLite file is watched: when it appears (the app ran, Make It Now), izzy checks it and the tab says so. */
+function watchDatabase(c: NonNullable<typeof current>, missing: ConfigureView['dbMissing']) {
+  const file = missing?.file ? path.resolve(c.project.root.fsPath, missing.file) : '';
+  if (file === dbWatched) { return; }
+  dbWatch?.dispose(); dbWatch = undefined; dbWatched = file;
+  if (!file) { return; }
+  const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(path.dirname(file), path.basename(file)));
+  w.onDidCreate(() => void databaseMade(c));
+  dbWatch = w;
+}
+
+/** The database is there now: izzy checks it, and the tab goes back to normal with one line saying it was just made. */
+async function databaseMade(c: NonNullable<typeof current>) {
+  if (current !== c || !c.view.dbMissing) { return; }
+  for (const k of [...missingChecks.keys()]) { if (k.startsWith(c.project.root.fsPath)) { missingChecks.delete(k); } }
+  c.view.dbMade = Date.now();
+  post({ type: 'checking', tab: 'database' });
+  const r = await c.host.check(c.project, 'database');
+  const all = checks.get(c.project.root.fsPath) ?? {};
+  all.database = { at: Date.now(), ...r };
+  checks.set(c.project.root.fsPath, all);
+  c.view.checks = all;
+  await load();
+}
+
 /** izzy's state of each, read side by side; a tab izzy couldn't read says why. */
 async function load() {
   const c = current;
@@ -235,8 +300,10 @@ async function load() {
   };
   const [email, database, auth, app] = await Promise.all([read<EmailState>('email'), read<DatabaseState>('database'), read<AuthState>('auth'), read<AppState>('app')]);
   const images = app ? await appImages(c.project, app) : {};
+  const dbMissing = await missingOf(c, database);
   if (current !== c) { return; }
-  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, areas: settingsAreas({ email, database, auth, app }), policies: auth ? policiesViewOf(c.project, auth, auth.providers.length ? await c.host.policyDesc(c.project).catch(() => undefined) : undefined) : null, signIn: auth ? signInView(auth) : null };
+  watchDatabase(c, dbMissing);
+  c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, dbMissing, areas: settingsAreas({ email, database, auth, app }), policies: auth ? policiesViewOf(c.project, auth, auth.providers.length ? await c.host.policyDesc(c.project).catch(() => undefined) : undefined) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });
 }
 
@@ -295,6 +362,15 @@ async function onMessage(m: PageMessage) {
       return;
     }
     case 'tables': await readTables(c); return;
+    case 'runApp': post({ type: 'appStarting' }); await c.host.runApp(c.project); return;
+    case 'dbUpdate': {
+      post({ type: 'dbMaking' });
+      const r = await c.host.dbUpdate(c.project);
+      if (!r.ok) { post({ type: 'dbUpdateFailed', error: r.error ?? '' }); return; }
+      // A server's database, or a file the watcher hasn't seen yet: checked here.
+      if (c.view.dbMissing) { await databaseMade(c); }
+      return;
+    }
     case 'pull': {
       const t = c.view.tables?.result;
       if (!t) { return; }
