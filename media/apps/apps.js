@@ -470,13 +470,14 @@
   }
   const showBar = () => !(making && making.id === item) && !!detailOf();
 
-  let drawnAt = '';
+  let drawnAt = '', opened = false;
   function render() {
     const app = $('app');
     app.removeAttribute('aria-busy');
     const where = `${item}:${making?.id === item ? making.kind : ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
     const keepH = top ? document.querySelector('#main')?.offsetHeight ?? 0 : 0;
+    opened = where !== drawnAt;
     app.innerHTML = `<div class="addcols appscols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
       <div class="pane"><main id="main" class="apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main>${showBar() ? barHtml() : ''}</div></div>`;
     drawnAt = where;
@@ -678,7 +679,7 @@
     $('signUp')?.addEventListener('click', () => host.postMessage({ type: 'signUp' }));
     for (const b of document.querySelectorAll('#getPro')) { b.addEventListener('click', () => host.postMessage({ type: 'getPro', id: item })); }
     barLine();
-    if (!making && detailOf() && !nameOf()) { const nf = document.querySelector('[data-f="Name"]'); if (nf && document.activeElement === document.body) { setTimeout(() => nf.focus(), 0); } }
+    if (opened && !making && detailOf() && !nameOf()) { const nf = document.querySelector('[data-f="Name"]'); if (nf && document.activeElement === document.body) { setTimeout(() => nf.focus(), 0); } }
   }
 
   // The running step's clock.
