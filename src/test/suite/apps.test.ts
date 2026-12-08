@@ -72,6 +72,19 @@ suite('Catalog › Apps', () => {
     const write = izzyRuns.find((a) => a[0] === 'new' && !a.includes('--dry-run'));
     assert.ok(write?.includes('--expect') && write.includes('--no-restore'), `izzy wrote what it previewed: ${write?.join(' ')}`);
     assert.ok(lastOf<{ step: string; state: string }>('step', (m) => m.step === 'write')?.state === 'done');
+
+    // The app has a database (its preview has migrations), so Make the database is a step: run on its own here,
+    // after the starter's own app.db is taken away, izzy database update makes it with its tables.
+    assert.strictEqual(lastOf<{ database: boolean }>('steps')?.database, true, 'Make the database is one of the steps');
+    for (const f of fs.readdirSync(path.join(where, 'TestApp', 'Data')).filter((x) => /^app\.db/.test(x))) { fs.rmSync(path.join(where, 'TestApp', 'Data', f)); }
+    izzyRuns.length = 0;
+    await fromAppsPage({ type: 'databaseAgain' });
+    const made = await until(() => lastOf<{ db?: { ok: boolean; database: string; created: boolean; applied: string[] }; dbFailed?: string }>('created'), 120_000);
+    assert.ok(made.db?.ok && made.db.created && made.db.applied.length > 0, `izzy made the database: ${JSON.stringify(made)}`);
+    assert.strictEqual(made.db.database, 'Data/app.db');
+    assert.ok(fs.existsSync(path.join(where, 'TestApp', 'Data', 'app.db')));
+    assert.ok(izzyRuns.some((a) => a.join(' ') === 'database update --json'), izzyRuns.map((a) => a.join(' ')).join(' | '));
+    assert.strictEqual(lastOf<{ step: string; state: string }>('step', (m) => m.step === 'database')?.state, 'done');
   });
 
   test('a folder that changed since the preview: izzy writes nothing, and the page says so', async () => {

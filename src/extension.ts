@@ -17,7 +17,7 @@ import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
 import { AppProvider, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
-import { initAppsPage, showApps } from './appsPage';
+import { DbUpdate, initAppsPage, showApps } from './appsPage';
 import { appFacts, kindPhrase } from './appKind';
 import { GetStartedPages, START_VIEWS } from './getStarted';
 import { initSetupPage, showSetup } from './setupPage';
@@ -729,6 +729,18 @@ async function newApp(item?: ListItem) {
       const r = await izzy.capture(args, { cwd, token, onLine });
       for (const l of r.stdout.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) { izzy.log.info(l); onLine(l); }
       return { code: r.code, stderr: r.stderr };
+    },
+    databaseUpdate: async (cwd, token, onLine) => {
+      onLine('izzy database update');
+      const r = await izzy.capture(['database', 'update', '--json'], { cwd, token, onLine });
+      if (r.cancelled || token.isCancellationRequested) { return { cancelled: true }; }
+      // izzy's JSON on stdout, failures included (database check's error kinds, exit 1); else its sentence on stderr.
+      const at = r.stdout.indexOf('{');
+      let result: DbUpdate | undefined;
+      try { result = at >= 0 ? JSON.parse(r.stdout.slice(at, r.stdout.lastIndexOf('}') + 1)) as DbUpdate : undefined; } catch { result = undefined; }
+      for (const n of result?.notes ?? []) { onLine(n); }
+      const said = r.stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      return result ? { result, error: result.ok ? undefined : result.error?.message } : { error: said[said.length - 1] ?? `izzy database update stopped (exit ${r.code}).` };
     },
     commandLine: (args, cwd) => commandLine(args, cwd),
     settingFlags: (desc, values) => settingFlags(desc, values),

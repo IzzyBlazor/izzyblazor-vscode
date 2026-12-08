@@ -81,3 +81,6 @@ details.izout pre { margin: 6px 0 0; max-height: 260px; overflow: auto; padding:
 .way vscode-button { justify-self: start; }
 .apps p.another { margin-top: 18px; }
 .narrow .way { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+
+/* The database step didn't finish: a plain line under the ready card, not a warning. */
+.dbline { margin: 10px 0 0; color: var(--vscode-descriptionForeground); }

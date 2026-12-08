@@ -55,3 +55,25 @@ When the file isn't there (SQLite: the extension can see it before any check), o
 
 - Making a database for an app with no migrations (izzy's `database add` gives an empty context; migrations are the person's).
 - Applying pending migrations to an existing database (the check's warning card already says so, with `dotnet ef database update` to copy; once `izzy database update` exists, that card gets the button too).
+
+---
+
+## Decisions
+
+From the board "A new app's database" (`project/FirstDatabase.dc.html` on the Configure canvas, https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y, Dec 7; no comments on it, Israel: "the app database screens are done"). izzy alpha.36 answered hand-off 64 the same day, so the board's "after hand-off 64" path is the one built: no starting the app once.
+
+### Catalog › Apps (N1 to N5)
+
+- A fourth step after Build, **Make the database**, for an app with a database: `izzy database update --json` in the new app. Its line while it runs: "Making Data/app.db with its tables." and the time.
+- **Ready (N2):** the step's line "Data/app.db, 1 migration, 4 s"; one line under the steps: "Database: Data/app.db, with its tables. The sample team and roles come when the app first runs." (only what izzy's `notes` or the kit warrant).
+- **Failed (N3, N4):** the app is ready; only its database isn't. A card in izzy's words (a server that didn't answer is worded for the server), **Try Again**, **Show Log**, **Skip**; Open it stays below.
+- **Cancelled (N5):** a plain line, not a warning: "The database isn't made yet. You cancelled that step; the app makes it the first time it runs."
+
+### Settings › Database (D1 to D6)
+
+- A database that isn't made yet is **info, not a warning**: a blue line under the heading, "Data/app.db isn't made yet. Your app makes it, with its tables, the first time it runs." with **Run the App** and **Make It Now** (`izzy database update`, run at once with no review, since it changes the database and not the app's files; its result shows in the line) and "Make It Now makes the tables only; the sample data comes on the first run."
+- The File row says "Not made yet"; Show Tables and Make Models are hidden until it exists.
+- After Check the Connection: no red card; one quiet line, "Checked just now: as expected, Data/app.db isn't there yet. Nothing else is wrong."
+- After Run the App: "SuperCRM is starting in the Preview. This tab updates as soon as Data/app.db appears." The tab watches for the file and goes back to normal by itself, with "Data/app.db is made." once.
+- A server database: the same line, worded for the server.
+- Show Tables and Sign-in › Accounts: the same state, an info line and the same two buttons.

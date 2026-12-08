@@ -44,7 +44,10 @@ export interface AppsView {
 }
 
 /** The steps of making an app. */
-export type AppStep = 'write' | 'restore' | 'build';
+export type AppStep = 'write' | 'restore' | 'build' | 'database';
+
+/** `izzy database update --json`: what it made and applied (hand-off 64). */
+export interface DbUpdate { ok: boolean; provider?: string; database?: string; applied: string[]; created: boolean; written: boolean; notes: string[]; error?: { kind?: string; message?: string } }
 
 export type AppsMessage =
   | { type: 'ready' }
@@ -56,6 +59,8 @@ export type AppsMessage =
   | { type: 'create'; id: string; name: string; location: string; settings: Record<string, unknown> }
   | { type: 'cancel' }
   | { type: 'restoreAgain' }
+  /** The database step again, after it failed or was skipped. */
+  | { type: 'databaseAgain' }
   | { type: 'open'; how: 'here' | 'window' | 'workspace' }
   | { type: 'reveal'; path: string }
   | { type: 'output' }
@@ -76,6 +81,8 @@ export interface AppsHost {
   dryRun: (args: string[], cwd: string, token: vscode.CancellationToken) => Promise<ChangeSet>;
   /** izzy writing the files: its lines as they come, its exit code and what it said on stderr. */
   write: (args: string[], cwd: string, token: vscode.CancellationToken, onLine: (line: string) => void) => Promise<{ code: number; stderr: string }>;
+  /** `izzy database update --json` in the new app: izzy's answer, or why it failed in izzy's words. */
+  databaseUpdate: (cwd: string, token: vscode.CancellationToken, onLine: (line: string) => void) => Promise<{ result?: DbUpdate; error?: string; cancelled?: boolean }>;
   /** The command a person would type, quoted for their shell. */
   commandLine: (args: string[], cwd: string) => string;
   settingFlags: (desc: ItemDescription, values: Record<string, unknown>) => string[];
@@ -96,9 +103,9 @@ let current: {
   /** The last preview, for writing exactly what it showed: its key (the values), its arguments and izzy's answer. */
   last?: { key: string; args: string[]; cs: ChangeSet };
   /** Making an app: Cancel stops after the current step. */
-  making?: { target: string; name: string; cancel: boolean; token: vscode.CancellationTokenSource; files: number };
-  /** The app made, for Open it and Restore Again. */
-  made?: { target: string; name: string; files: number };
+  making?: { target: string; name: string; cancel: boolean; token: vscode.CancellationTokenSource; files: number; database: boolean; step?: AppStep };
+  /** The app made, for Open it, Restore Again and the database step again. `database`: it has one (migrations in izzy's preview). */
+  made?: { target: string; name: string; files: number; database: boolean };
 } | undefined;
 
 /** Every message posted to the page (the tests). */
@@ -253,8 +260,16 @@ async function onMessage(m: AppsMessage) {
       return;
     }
     case 'create': await create(c, m); return;
-    case 'cancel': if (c.making) { c.making.cancel = true; post({ type: 'cancelling' }); } return;
-    case 'restoreAgain': if (c.made) { await afterWrite(c, c.made.target, c.made.name, c.made.files); } return;
+    case 'cancel': {
+      if (!c.making) { return; }
+      c.making.cancel = true;
+      // Restore and build finish their step; izzy's database update is stopped at once.
+      if (c.making.step === 'database') { c.making.token.cancel(); }
+      post({ type: 'cancelling' });
+      return;
+    }
+    case 'restoreAgain': if (c.made) { await afterWrite(c, c.made.target, c.made.name, c.made.files, c.made.database); } return;
+    case 'databaseAgain': if (c.made && !c.making) { await afterWrite(c, c.made.target, c.made.name, c.made.files, true, ['database']); } return;
     case 'open': {
       if (!c.made) { return; }
       const uri = vscode.Uri.file(c.made.target);
@@ -279,7 +294,7 @@ async function create(c: NonNullable<typeof current>, m: Extract<AppsMessage, { 
   const target = path.join(m.location, m.name);
   const cwd = cwdFor(m.location);
   const token = new vscode.CancellationTokenSource();
-  c.making = { target, name: m.name, cancel: false, token, files: 0 };
+  c.making = { target, name: m.name, cancel: false, token, files: 0, database: false };
   c.host.remember(m.location);
   post({ type: 'creating', name: m.name, target });
   try {
@@ -291,6 +306,9 @@ async function create(c: NonNullable<typeof current>, m: Extract<AppsMessage, { 
     }
     const files = last.cs.creates.length;
     c.making.files = files;
+    // An app with migrations has a database to make: a step after the build.
+    const database = c.making.database = last.cs.creates.some((f) => /(^|\/)Migrations\//.test(f.path));
+    post({ type: 'steps', database });
     post({ type: 'step', step: 'write', state: 'running' });
     const started = Date.now();
     // The same ports and ids as the preview, and izzy refuses if anything differs from it.
@@ -310,19 +328,23 @@ async function create(c: NonNullable<typeof current>, m: Extract<AppsMessage, { 
       return;
     }
     post({ type: 'step', step: 'write', state: 'done', ms: Date.now() - started, files });
-    await afterWrite(c, target, m.name, files);
+    await afterWrite(c, target, m.name, files, database);
   } catch (e) {
     c.making = undefined;
     post({ type: 'refused', message: e instanceof Error ? e.message : String(e), written: false, target });
   }
 }
 
-/** Restore, then build; each a step with its lines. Cancel stops after the step that's running. */
-async function afterWrite(c: NonNullable<typeof current>, target: string, name: string, files: number) {
-  const token = c.making?.token ?? new vscode.CancellationTokenSource();
-  c.making ??= { target, name, cancel: false, token, files };
-  c.made = { target, name, files };
-  const steps: [AppStep, string[]][] = [['restore', ['restore']], ['build', ['build', '--no-restore']]];
+/**
+ * Restore, then build, then (an app with a database) `izzy database update`; each a step with its lines. Cancel stops
+ * after the step that's running, or stops izzy's update. A failed database step leaves the app ready: only its database isn't made.
+ */
+async function afterWrite(c: NonNullable<typeof current>, target: string, name: string, files: number, database: boolean, only?: AppStep[]) {
+  const token = c.making?.token && !c.making.token.token.isCancellationRequested ? c.making.token : new vscode.CancellationTokenSource();
+  c.making ??= { target, name, cancel: false, token, files, database };
+  c.made = { target, name, files, database };
+  const steps: [AppStep, string[]][] = ([['restore', ['restore']], ['build', ['build', '--no-restore']], ...(database ? [['database', []]] : [])] as [AppStep, string[]][])
+    .filter(([s]) => !only || only.includes(s));
   for (const [step, args] of steps) {
     if (c.making?.cancel) {
       c.making = undefined;
@@ -330,7 +352,25 @@ async function afterWrite(c: NonNullable<typeof current>, target: string, name: 
       return;
     }
     post({ type: 'step', step, state: 'running' });
+    if (c.making) { c.making.step = step; }
     const started = Date.now();
+    if (step === 'database') {
+      const r = await c.host.databaseUpdate(target, token.token, (text) => post({ type: 'line', step, text }));
+      if (r.cancelled || c.making?.cancel) {
+        c.making = undefined;
+        post({ type: 'cancelled', target, name, files, skipped: 'database' });
+        return;
+      }
+      c.making = undefined;
+      if (!r.result?.ok) {
+        post({ type: 'step', step, state: 'failed', ms: Date.now() - started, error: r.error ?? r.result?.error?.message });
+        post({ type: 'created', target, name, files, dbFailed: r.error ?? r.result?.error?.message ?? '', dbKind: r.result?.error?.kind, open: c.view.open });
+        return;
+      }
+      post({ type: 'step', step, state: 'done', ms: Date.now() - started, db: r.result });
+      post({ type: 'created', target, name, files, db: r.result, open: c.view.open });
+      return;
+    }
     const r = await dotnet(args, target, token.token, (text) => post({ type: 'line', step, text }), c.host.log);
     if (r.code !== 0) {
       c.making = undefined;

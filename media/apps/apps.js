@@ -355,19 +355,25 @@
 
   // ------------------------------------------------------------ creating, and the result
 
-  const STEP_TITLES = { write: 'Write the files', restore: 'Restore packages', build: 'Build' };
+  const STEP_TITLES = { write: 'Write the files', restore: 'Restore packages', build: 'Build', database: 'Make the database' };
+  /** The steps this app has: the database step only for an app with one (izzy's preview has migrations). */
+  const stepKeys = () => ['write', 'restore', 'build', ...(making?.database ? ['database'] : [])];
   const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const secs = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : clock(ms));
   function stepDetail(k, st) {
+    if (st.state === 'done' && k === 'database') {
+      const db = st.db || {}, n = (db.applied || []).length;
+      return db.created || n ? `${db.database || 'Made'}, ${plural(n, 'migration', 'migrations')}, ${secs(st.ms)}` : `${db.database || 'The database'} was already there, ${secs(st.ms)}`;
+    }
     if (st.state === 'done') { return k === 'write' ? `${plural(making.files || 0, 'file', 'files')}, ${secs(st.ms)}` : k === 'restore' ? `Restored, ${secs(st.ms)}` : `Built, ${secs(st.ms)}`; }
-    if (st.state === 'running') { const t = clock(Date.now() - st.at); return k === 'restore' ? `${t} so far. The first restore on a computer can take a minute or more.` : k === 'build' ? `${t} so far.` : 'izzy is writing them…'; }
+    if (st.state === 'running') { const t = clock(Date.now() - st.at); return k === 'restore' ? `${t} so far. The first restore on a computer can take a minute or more.` : k === 'database' ? `izzy is making the database and its tables. ${t} so far.` : k === 'build' ? `${t} so far.` : 'izzy is writing them…'; }
     if (st.state === 'failed') { return st.error || 'This step failed. The output has the details.'; }
     if (st.state === 'skipped') { return 'Not run.'; }
-    return k === 'restore' ? 'Gets the NuGet packages the app uses.' : k === 'build' ? 'Checks that it compiles.' : '';
+    return k === 'restore' ? 'Gets the NuGet packages the app uses.' : k === 'build' ? 'Checks that it compiles.' : k === 'database' ? 'Makes the app’s database, with its tables.' : '';
   }
   function stepsHtml() {
     const ic = { done: ['pass', 'okc'], running: ['loading', 'dim', 'spin'], failed: ['error', 'errc'], skipped: ['circle-slash', 'dim'], waiting: ['circle-large-outline', 'dim'] };
-    return `<ol class="msteps">${['write', 'restore', 'build'].map((k) => {
+    return `<ol class="msteps">${stepKeys().map((k) => {
       const st = making.steps[k] || { state: 'waiting' };
       const [name, cls, spin] = ic[st.state];
       return `<li class="mstep is-${st.state}">${icon(name, cls, spin || '')}<div><div class="stt">${STEP_TITLES[k]}</div><div class="dim" id="sd-${k}">${esc(stepDetail(k, st))}</div></div></li>`;
@@ -387,7 +393,7 @@
     const others = making.blocked ? card(`${esc(making.name)} is still being created. Wait for it to finish, or cancel it, before choosing another app.`, '', 'info', 'plain') : '';
     return `${others}<h2 class="title">Creating ${esc(making.name)}</h2><p class="sub dim">From ${esc(it?.name || '')}, in <span class="mono">${esc(making.target)}</span></p>
       ${stepsHtml()}${outHtml(true)}
-      <div class="buttons cancelrow">${making.cancelling ? `<span class="dim">Stopping after this step…</span>` : btn('cancel', 'Cancel', true)}<span class="dim">Stops after the current step. The files already written stay; you can delete the folder.</span></div>`;
+      <div class="buttons cancelrow">${making.cancelling ? `<span class="dim">Stopping after this step…</span>` : btn('cancel', 'Cancel', true)}<span class="dim">${making.steps.database?.state === 'running' ? 'Stops making the database. The app is ready either way.' : 'Stops after the current step. The files already written stay; you can delete the folder.'}</span></div>`;
   }
   /** The ways to open it, the default first: a new window while a folder is open here (Open Here would close it). */
   function openHtml() {
@@ -399,7 +405,7 @@
   }
   function createdHtml() {
     const { dbText, authText } = phrases(making);
-    const failed = making.failed, cancelled = making.kind === 'cancelled';
+    const failed = making.failed, cancelled = making.kind === 'cancelled' && making.skipped !== 'database';
     const has = [authText, dbText ? `${dbText}${/SQLite/.test(dbText) ? ' at Data/app.db' : ''}` : ''].filter(Boolean);
     let h = `<h2 class="title">${esc(making.name)} ${failed || cancelled ? 'was created' : 'is ready'}</h2><p class="sub mono">${esc(making.target)}</p>`;
     if (failed || cancelled) {
@@ -410,12 +416,32 @@
       h += card(esc(why), btn('restoreAgain', failed === 'build' ? 'Build Again' : cancelled ? 'Restore and Build' : 'Restore Again', true) + btn('output', 'Show Log', true), 'warning', 'warn');
       h += outHtml(false);
     } else {
-      h += card(`izzy wrote ${plural(making.files || 0, 'file', 'files')}, the packages restored, and the app builds.${has.length ? ` The app has ${esc(andList(has))}.` : ''}`, '', 'pass', 'ok');
+      const db = making.steps.database?.state === 'done' ? making.steps.database.db : null;
+      if (making.database) { h += stepsHtml(); }
+      // A database that failed to make has its own card, which says the app is ready.
+      if (making.dbFailed === undefined || making.dbSkipped) {
+        h += card(`izzy wrote ${plural(making.files || 0, 'file', 'files')}, the packages restored, and the app builds.${has.length ? ` The app has ${esc(andList(has))}.` : ''}`
+          + (db ? ` izzy made the database${db.database && !has.some((x) => x.includes(db.database)) ? ` (${esc(db.database)})` : ''}, with its tables.` : ''), '', 'pass', 'ok');
+      }
+      h += dbHtml();
     }
     h += openHtml();
     h += `<p class="another"><button class="link" id="another">Create Another App</button> <span class="dim">· No Undo here: delete the folder to remove it.</span></p>`;
     return h;
   }
+  /** The database step didn't finish: the app is ready, only its database isn't made (failed, cancelled or skipped). */
+  function dbHtml() {
+    const later = 'Settings › Database has Make It Now once the app is open.';
+    if (making.dbFailed !== undefined && !making.dbSkipped) {
+      return card(`<b>The app is ready, but its database isn’t made.</b> ${making.dbFailed ? `izzy said: “${esc(making.dbFailed)}”` : 'izzy couldn’t make it. The log has the details.'} Fix that, then try again, or skip it: ${later}`,
+        btn('dbAgain', 'Try Again', true) + btn('output', 'Show Log', true) + btn('dbSkip', 'Skip', true), 'warning', 'warn');
+    }
+    if (making.dbFailed !== undefined || making.skipped === 'database') {
+      return `<p class="help dbline">The database isn’t made yet. ${making.skipped === 'database' ? 'You cancelled that step.' : 'You skipped that step.'} ${later}</p>`;
+    }
+    return '';
+  }
+
   function noticeHtml() {
     if (notice.kind === 'stale') { return card(`<b>${esc(notice.target)} changed after izzy checked it.</b> ${notice.files ? `${plural(notice.files, 'file', 'files')} appeared in it, so izzy wrote nothing.` : 'izzy wrote nothing.'} Your settings are kept: create the app somewhere else, or empty the folder and try again.`, `<vscode-button secondary data-reveal="${esc(notice.target)}">Show the Folder</vscode-button>`, 'warning', 'warn'); }
     if (notice.kind === 'refused') {
@@ -641,6 +667,8 @@
     $('copy')?.addEventListener('click', () => host.postMessage({ type: 'copy', id: item, name: nameOf(), location: locationOf(), settings: settingsOut() }));
     $('cancel')?.addEventListener('click', () => { making.cancelling = true; render(); host.postMessage({ type: 'cancel' }); });
     $('restoreAgain')?.addEventListener('click', () => { making = { ...making, kind: 'creating', failed: undefined, steps: { write: making.steps.write || { state: 'done', ms: 0 } }, cancelling: false }; render(); host.postMessage({ type: 'restoreAgain' }); });
+    $('dbAgain')?.addEventListener('click', () => { making = { ...making, kind: 'creating', dbFailed: undefined, skipped: undefined, steps: { ...making.steps, database: undefined }, cancelling: false }; render(); host.postMessage({ type: 'databaseAgain' }); });
+    $('dbSkip')?.addEventListener('click', () => { making.dbSkipped = true; render(); });
     $('another')?.addEventListener('click', () => { edits[making.id] = { Location: locationOf() }; making = null; render(); send(); document.querySelector('[data-f="Name"]')?.focus(); });
     $('tryAgain')?.addEventListener('click', () => { notice = null; render(); send(); });
     $('output')?.addEventListener('click', () => host.postMessage({ type: 'output' }));
@@ -654,7 +682,7 @@
   // The running step's clock.
   setInterval(() => {
     if (making?.kind !== 'creating' || making.id !== item) { return; }
-    for (const k of ['write', 'restore', 'build']) { const st = making.steps[k]; const el = $(`sd-${k}`); if (st?.state === 'running' && el) { el.textContent = stepDetail(k, st); } }
+    for (const k of stepKeys()) { const st = making.steps[k]; const el = $(`sd-${k}`); if (st?.state === 'running' && el) { el.textContent = stepDetail(k, st); } }
   }, 1000);
 
   window.addEventListener('message', (e) => {
@@ -672,6 +700,7 @@
       case 'summary': if (m.key === keyOf()) { summary[m.id] = m; barLine(); } break;
       case 'browsed': E().Location = m.value; render(); send(); break;
       case 'creating': break;
+      case 'steps': if (making) { making.database = !!m.database; if (making.id === item) { render(); } } break;
       case 'step': {
         if (!making) { break; }
         making.steps[m.step] = { ...m, at: Date.now() };
@@ -687,8 +716,8 @@
         break;
       }
       case 'cancelling': break;
-      case 'created': if (making) { Object.assign(making, { kind: 'created', failed: m.failed, error: m.error, files: m.files }); if (m.failed) { const st = making.steps; for (const k of ['restore', 'build']) { if (!st[k] || st[k].state === 'waiting') { st[k] = { state: 'skipped' }; } } } item = making.id; render(); } break;
-      case 'cancelled': if (making) { Object.assign(making, { kind: 'cancelled', skipped: m.skipped, files: m.files }); const st = making.steps; for (const k of ['restore', 'build']) { if (!st[k]) { st[k] = { state: 'skipped' }; } } item = making.id; render(); } break;
+      case 'created': if (making) { Object.assign(making, { kind: 'created', failed: m.failed, error: m.error, files: m.files, dbFailed: m.dbFailed, dbSkipped: false, skipped: undefined }); if (m.failed) { const st = making.steps; for (const k of stepKeys().slice(1)) { if (!st[k] || st[k].state === 'waiting') { st[k] = { state: 'skipped' }; } } } item = making.id; render(); } break;
+      case 'cancelled': if (making) { Object.assign(making, { kind: 'cancelled', skipped: m.skipped, files: m.files }); const st = making.steps; for (const k of stepKeys().slice(1)) { if (!st[k] || st[k].state === 'running') { st[k] = { state: 'skipped' }; } } item = making.id; render(); } break;
       case 'stale': notice = { kind: 'stale', id: making?.id || item, target: m.target, files: m.files }; making = null; delete summary[item]; render(); send(); break;
       case 'refused': notice = { kind: 'refused', id: making?.id || item, message: m.message, written: m.written, target: m.target }; making = null; render(); send(); break;
     }
