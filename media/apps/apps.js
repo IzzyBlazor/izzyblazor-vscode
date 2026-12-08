@@ -122,6 +122,11 @@
   const locationOf = () => String(E().Location ?? view?.location ?? '').trim();
   const targetOf = () => (nameOf() && locationOf() ? `${locationOf().replace(/[\\/]+$/, '')}${view?.sep || '\\'}${nameOf()}` : '');
   const keyOf = () => JSON.stringify([item, nameOf(), locationOf(), settingsOut()]);
+  /** The last command was for this name and location: its count of the folder's files still holds while izzy is asked about other settings. */
+  function sameFolder() {
+    if (!command?.key) { return false; }
+    try { const [, n, l] = JSON.parse(command.key); return n === nameOf() && l === locationOf(); } catch { return false; }
+  }
 
   // ------------------------------------------------------------ checks before izzy runs, and the gates
 
@@ -140,7 +145,7 @@
     const n = nameOf();
     if (n && !CSHARP.test(n)) { p.Name = { text: `A C# name starts with a letter or underscore and uses only letters, digits, dots and underscores: try ${suggest(n)}.`, fix: suggest(n) }; }
     if (!locationOf()) { p.Location = { text: 'Choose where the app goes.' }; }
-    else if (n && command?.key === keyOf() && command.files > 0) { p.Location = { text: `${command.target} already has ${plural(command.files, 'file', 'files')}. Choose another location or name.`, folder: command.target }; }
+    else if (n && sameFolder() && command.files > 0) { p.Location = { text: `${command.target} already has ${plural(command.files, 'file', 'files')}. Choose another location or name.`, folder: command.target }; }
     const b = String(E().Brand ?? '').trim();
     const pat = S().Brand?.pattern;
     if (b && pat && !new RegExp(pat).test(b.toLowerCase())) { p.Brand = { text: 'Pick a color above, or type a hex color such as #0a7d5a.' }; }
