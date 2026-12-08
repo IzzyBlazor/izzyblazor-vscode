@@ -250,6 +250,15 @@
     return `${brandNames().includes(v) ? v.charAt(0).toUpperCase() + v.slice(1) : v}. Buttons, links and selection use it.`;
   }
   const whereHelp = () => (!nameOf() || !locationOf() ? '' : `izzy creates ${targetOf()}.${locationOf() === view.location ? ' This is the last location you used.' : ''}`);
+  /** A custom color shown on the custom dot (and in the hex box, from the picker) without drawing the page again. */
+  function showCustom(v, fromPicker) {
+    const ok = /^#[0-9a-f]{6}$/i.test(v);
+    for (const d of document.querySelectorAll('[data-brand]')) { d.setAttribute('aria-pressed', 'false'); }
+    const lab = document.querySelector('.bcustom'), dot = document.querySelector('.bcdot');
+    lab?.classList.add('picked');
+    if (dot) { if (ok) { dot.style.background = v; } else { dot.removeAttribute('style'); } }
+    if (fromPicker) { const tf = document.querySelector('vscode-textfield[data-f="Brand"]'); if (tf) { tf.value = v; } }
+  }
   function brandField() {
     if (!S().Brand) { return ''; }
     const v = String(val('Brand') || '').trim().toLowerCase();
@@ -258,7 +267,10 @@
     const shown = v || presetBrand();
     const dots = names.map((x) => `<button class="bdot" data-brand="${esc(x)}" aria-pressed="${!custom && shown === x}" title="${esc(x.charAt(0).toUpperCase() + x.slice(1))}" aria-label="${esc(x)}" style="background:${BRAND_HEX[x] || 'var(--vscode-foreground)'}"></button>`).join('');
     const help = brandHelp();
-    return `<div class="f" data-field="Brand">${lab('Brand color', S().Brand.description)}<div class="brandrow"><div class="bdots" role="group" aria-label="Brand color">${dots}</div>
+    // As on the Appearance page: the named colors, then a dot holding the system's color picker, then the hex.
+    const hex = custom && /^#[0-9a-f]{6}$/i.test(v) ? v : '';
+    const pick = `<label class="bdot bcustom${custom ? ' picked' : ''}" title="Pick a custom brand color"><input type="color" id="brandPick" value="${esc(hex || BRAND_HEX[shown] || '#2563eb')}" aria-label="Pick a custom brand color"><span class="bcdot"${hex ? ` style="background:${esc(hex)}"` : ''}></span></label>`;
+    return `<div class="f" data-field="Brand">${lab('Brand color', S().Brand.description)}<div class="brandrow"><div class="bdots" role="group" aria-label="Brand color">${dots}${pick}</div>
       <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : BRAND_HEX[shown] || '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
   }
 
@@ -681,13 +693,15 @@
     $('pick')?.addEventListener('change', () => chooseFromList($('pick').value));
     const main = $('main');
     main?.addEventListener('input', (e) => {
+      if (e.target.id === 'brandPick') { showCustom(e.target.value, true); return; }
       const el = e.target.closest?.('vscode-textfield[data-f]');
       if (!el) { return; }
       E()[el.dataset.f] = String(e.composedPath()[0].value ?? el.value ?? '');
-      if (el.dataset.f === 'Brand') { for (const d of document.querySelectorAll('[data-brand]')) { d.setAttribute('aria-pressed', 'false'); } }
+      if (el.dataset.f === 'Brand') { showCustom(String(E().Brand).trim(), false); }
       refresh();
     });
     main?.addEventListener('change', (e) => {
+      if (e.target.id === 'brandPick') { E().Brand = e.target.value.toLowerCase(); again('#brandPick'); return; }
       const el = e.target.closest?.('[data-f]');
       if (!el || el.tagName === 'VSCODE-TEXTFIELD') { return; }
       E()[el.dataset.f] = el.tagName === 'VSCODE-CHECKBOX' ? el.checked : String(el.value);
