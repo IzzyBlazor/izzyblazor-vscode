@@ -1808,6 +1808,8 @@
     // Drawn again on every change: the page and the list keep where they were scrolled to.
     const where = `${item}:${typeof p === 'object' ? p?.kind : p || ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
+    // The new page is shorter until Elements has drawn its controls, which would clamp the scroll: it keeps the old height a moment.
+    const keepH = top ? document.querySelector('.pane')?.scrollHeight ?? 0 : 0;
     const own = scopeOf(item) === 'own', lib = isCmp(item);
     const lhead = lib && view?.components ? `<div class="lhead">Components <span class="dim">${comps().length}</span></div>`
       : isBlk(item) && view?.blocks ? `<div class="lhead">Blocks <span class="dim">${listed().length}</span></div>` : '';
@@ -1817,6 +1819,11 @@
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
     warmList();
+    const main = $('main');
+    if (keepH && main) {
+      main.style.minHeight = `${keepH}px`;
+      setTimeout(() => { if (main.isConnected) { main.style.minHeight = ''; } }, 500);
+    }
     if (pane) { pane.scrollTop = top; }
     if (side) { side.scrollTop = listTop; setTimeout(() => { if (side.isConnected) { side.scrollTop = listTop; } }); }
     after();

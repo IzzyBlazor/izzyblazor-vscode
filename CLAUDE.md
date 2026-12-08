@@ -72,7 +72,7 @@ Mostly built in a sandbox without VS Code or a real izzy, tested with Node harne
 
 **Not yet seen in VS Code:** live hot reload; the rest of the Theme page (contrast on the new sample, color dragging, Your app); the audit; the shell pickers; New App; drag and drop; Wrap/Unwrap/Extract; most other views. I can't drive VS Code's UI from here: Israel runs the checks and pastes the IzzyBlazor log. SuperCRM isn't under git, so after a check that writes, clean it up (see `docs/test-2026-11-28.md`).
 
-## Where things stand (0.1.0-alpha.229, Dec 7, izzy alpha.36)
+## Where things stand (0.1.0-alpha.230, Dec 7, izzy alpha.36)
 
 0.1.0-alpha.N replaced 0.19.0. Since then: bugs 1 to 4 from `docs/test-2026-11-28.md` fixed; Undo Last Change; Check Setup's F5 row; audit sign-in (stage 4); Maintain â€º Generated removed until stage 5; and alpha.31 made the minimum, with the contract-1 code (the extension writing files through Refactor Preview, version checks, the step-by-step Pages for a Model) deleted.
 
@@ -207,6 +207,7 @@ IZZY_TEST_SOURCE=<path> npm test      # another copy of SuperCRM (default D:\Dev
 - A view's name from package.json (`contributes.views`) can stay the old one after Reload Window; restarting VS Code shows the new one (Help & Feedback, alpha.205). Say so when a build renames a view.
 - SQLite's `app.db-shm`/`-wal` files come and go with its connections (a database check opens it), so a test's `differences()` could see them vanish mid-test (alpha.208): `differences()` ignores `*.db-shm|wal|journal`.
 - `e.composedPath()` is empty once an event has finished dispatching: read it in the listener, never in a `setTimeout` (Add a Person's email was never kept, alpha.217).
+- A page rebuilt with `innerHTML` is shorter until Elements draws its controls, so restoring `scrollTop` at once is clamped (CRUD's + Field jumped up, alpha.230): the Add page's `render` holds `main`'s old height (`keepH`, min-height for 500 ms) while it restores the scroll.
 - A big picture drawn into a page rebuilt with `innerHTML` is decoded off the main thread: its frame is empty for a few frames even from the cache, and reads as a flash. Decode it first (`new Image()`, `decode()`), mark it `decoding="sync"`, and use codicon spans for icons in a list that's redrawn (alpha.226). To see a flash, record frames with Chrome's DevTools protocol (`Page.startScreencast`) right after a click.
 - Webviews can be driven outside VS Code: render `html()` from `out/` with a stubbed `vscode`, serve it and `media/vendor` from a routed http origin (module scripts don't load from `file://`), and drive it with Playwright.
 
