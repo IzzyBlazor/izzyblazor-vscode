@@ -615,7 +615,7 @@
     const r = crudRouteOf(m);
     const pl = wordOf(m, 'Plural') || m, one = wordOf(m, 'Singular') || m;
     return `<div class="f" data-field="Route">${lab('Address')}${textField('Route', wordOf(m, 'Route'), `${m}: address`, '', 'class="mono"')}${under('Route', `CRUD Pages also uses ${r}/{id} and ${r}/new.`)}</div>
-      <div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Plural${textField('Plural', wordOf(m, 'Plural'), `${m}: plural`)}</label><label class="sublab">Singular${textField('Singular', wordOf(m, 'Singular'), `${m}: singular`)}</label></div>
+      <div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Singular${textField('Singular', wordOf(m, 'Singular'), `${m}: singular`)}</label><label class="sublab">Plural${textField('Plural', wordOf(m, 'Plural'), `${m}: plural`)}</label></div>
         <p class="help" id="wordsNote">${esc(wordsNote(one, pl))}</p></div>`;
   }
 
@@ -665,7 +665,7 @@
   function detailsSum() {
     const v = crudValues(), tm = tabModel(), out = [];
     // With several, the words are each model's, in section 1.
-    if (!v.Models && (v.Plural || v.Singular)) { out.push(`${C().Plural ?? cdef('Plural')} / ${C().Singular ?? cdef('Singular')}`); }
+    if (!v.Models && (v.Plural || v.Singular)) { out.push(`${C().Singular ?? cdef('Singular')} / ${C().Plural ?? cdef('Plural')}`); }
     if (v.Nav === false) { out.push('no link in the navigation'); } else if (v.Icon) { out.push(`icon ${v.Icon}`); }
     const n = (k) => (tm ? listOf(tm, k).length : 0);
     if (v.Search) { out.push(n('Search') ? `search ${plural(n('Search'), 'field', 'fields')}` : 'no search'); }
@@ -715,7 +715,7 @@
       : conn ? `<div class="f" data-field="Connection">${lab('Connection')}${textField('Connection', C().Connection ?? '', 'Connection', db.connection || 'DefaultConnection')}</div>` : '';
     const inner = [
       several() ? '' : grp('Words and navigation'),
-      several() ? grp('Navigation') : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Plural${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}</label><label class="sublab">Singular${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</label></div>
+      several() ? grp('Navigation') : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Singular${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</label><label class="sublab">Plural${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}</label></div>
         <p class="help" id="wordsNote">${esc(wordsNote(one, pl))}</p></div>`,
       `<div class="f" data-field="Nav">${several() ? '' : lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}<span class="dim">Icon</span>${textField('Icon', C().Icon ?? '', 'Icon', String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1]?.replace(/^Lucide\./, '') || ''), 'class="icon"')}</div></div>`,
       grp('Search and filters', ` ${pro()}`),
