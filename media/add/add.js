@@ -593,8 +593,8 @@
       const type = r ? `→ ${r.target}` : c.type || c.kind;
       const choicesD = r?.displayChoices || [];
       const shownBy = !r ? '' : can && choicesD.length ? select('', `${c.name}: link shown by`, choicesD.map((x) => [x, x]), displayOf(m, c), `data-display="${esc(r.target)}"`) : esc(displayOf(m, c) || '');
-      // Only what izzy's data says: set by the app (readOnly) isn't in the dialog; long text is, in a bigger box.
-      const inIt = c.readOnly ? `<span class="note">No · set by the app</span>` : `${icon('check', 'dim')}${c.kind === 'longtext' ? ' <span class="note">long text</span>' : ''}`;
+      // Only what izzy's data says: set by the app (readOnly) isn't in the dialog; everything else is (long text too, in a bigger box).
+      const inIt = c.readOnly ? `<span class="note">No · set by the app</span>` : icon('check', 'dim');
       const box = can ? `<vscode-checkbox data-col="${esc(n)}" aria-label="Show ${esc(n)}" ${on.includes(n) ? 'checked' : ''} ${locked ? `disabled title="The ${where} needs it while people add or edit."` : ''}></vscode-checkbox>`
         : `<span class="cbx on fixed" aria-hidden="true">${icon('check')}</span>`;
       return `<tr class="frow ${can ? 'drag' : ''}" data-row="${esc(n)}" ${can ? 'draggable="true"' : ''}>${td(can ? icon('gripper', 'grip') : '', 'g')}${td(box, 'b')}${td(esc(n))}${td(esc(type), 'mono dim')}${td(shownBy)}${td(inIt)}</tr>`;
