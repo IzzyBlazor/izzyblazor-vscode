@@ -87,8 +87,8 @@ export type PageMessage =
    * `command`: only the command shown (answered `personaCommand`); `copy`: copied.
    */
   | { type: 'persona'; op: 'add' | 'remove'; values: PersonaValues; command?: boolean; copy?: boolean }
-  /** Shows the app in the Preview as one of izzy's people (`as`: izzy's header value). */
-  | { type: 'previewAs'; as: string }
+  /** Shows the app in the Preview as one of izzy's people (`as`: izzy's header value); `path`: the page to open (a policy's). */
+  | { type: 'previewAs'; as: string; path?: string }
   /** izzy's preview piece in Program.cs (`preview add`), reviewed in the page, for an app made before it. */
   | { type: 'previewPiece' }
   | { type: 'link'; url: string }
@@ -149,8 +149,8 @@ export interface ConfigureHost {
   personas: (project: ProjectInfo) => Promise<PreviewInfo | { error: string }>;
   /** `preview persona add|remove`: reviewed in the page, or written at once (`direct`) with Undo; true when written. */
   persona: (project: ProjectInfo, args: string[], label: string, page: { decide: (r: PageReview) => Promise<boolean>; applied: (what: string) => void }, direct: boolean) => Promise<boolean>;
-  /** The Preview, showing the app as `as`. */
-  previewAs: (project: ProjectInfo, as: string) => Promise<void>;
+  /** The Preview, showing the app as `as`, on `path` when given. */
+  previewAs: (project: ProjectInfo, as: string, path?: string) => Promise<void>;
   /** izzy's preview piece was added: the app the extension runs starts again, since Program.cs runs once. */
   pieceAdded: (project: ProjectInfo) => void;
   /** A Pro plan: no "Pro" labels (the preview opens Pro features but keeps them). */
@@ -372,7 +372,7 @@ async function onMessage(m: PageMessage) {
       post({ type: 'personas', ...await c.host.personas(c.project).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })) });
       return;
     }
-    case 'previewAs': await c.host.previewAs(c.project, m.as); return;
+    case 'previewAs': await c.host.previewAs(c.project, m.as, typeof m.path === 'string' && m.path.startsWith('/') ? m.path : undefined); return;
     case 'previewPiece': {
       if (c.review) { return; }
       post({ type: 'preparing', tab: 'auth' });

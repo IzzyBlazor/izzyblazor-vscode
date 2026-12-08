@@ -452,10 +452,11 @@ export class Preview implements vscode.Disposable {
 
   /**
    * The Preview showing `project` as `as` (Settings › Sign-in's Preview As): the app started and the Preview opened if
-   * they aren't, izzy's list read fresh (the person may be new), then the person.
+   * they aren't, izzy's list read fresh (the person may be new), then the person; on `path` when given (a policy's page).
    */
-  async showAs(project: ProjectInfo, as: string) {
+  async showAs(project: ProjectInfo, as: string, path?: string) {
     if (!(await this.start(project.csproj))) { return; }
+    if (path) { this.path = path; }
     await this.openPanel();
     void this.update();
     if (!this.host) { return; }

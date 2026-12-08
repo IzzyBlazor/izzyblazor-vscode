@@ -1283,7 +1283,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo, way?: strin
       const result = await dryRunAndReview(args, p, label, { page, direct, build: false });
       return result === 'applied';
     },
-    previewAs: async (p, as) => { await previewRef?.showAs(p, as); },
+    previewAs: async (p, as, path) => { await previewRef?.showAs(p, as, path); },
     pieceAdded: (p) => previewRef?.pieceAdded(p),
     pro: () => !labelsPro(account.state.plan),
   };

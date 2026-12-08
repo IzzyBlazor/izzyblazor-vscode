@@ -182,4 +182,29 @@ suite('Preview as', () => {
     await inside.restoreWho();
     assert.strictEqual(inside.who.want, undefined, 'Back to Me is kept too');
   });
+
+  test('a policy’s Preview as buttons: its first page, as someone it lets in, then as someone it keeps out', async function () {
+    this.timeout(120_000);
+    const { preview } = await extension();
+    const inside = preview as unknown as PreviewInside;
+    const project = (await findProjects()).find((p) => p.name === 'SuperCRM')!;
+    fs.mkdirSync(file('obj/izzy'), { recursive: true });
+    fs.writeFileSync(file('obj/izzy/preview-token'), 'file-token\n');
+    preview.attach(project, `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`);
+    await vscode.commands.executeCommand('izzy.preview', vscode.Uri.file(file('Components/Pages/Reports.razor')));
+    await inside.loadPersonas();
+    if (inside.info?.info.installed !== true) { return; } // the first test adds izzy's lines and takes them out again
+    app.set('say');
+
+    // Settings › Policies › ManageUsers: Preview as Someone Allowed In opens /settings as izzy's policy person.
+    await preview.showAs(project, 'policy:ManageUsers', '/settings');
+    assert.strictEqual(inside.path, '/settings');
+    assert.strictEqual((await page(inside)).as, 'policy:ManageUsers');
+    assert.strictEqual(inside.whoView().label, 'ManageUsers');
+    // Then Preview as Manager (ManageUsers lets in Admin only): the same page.
+    await preview.showAs(project, 'role:Manager', '/settings');
+    assert.strictEqual(inside.path, '/settings');
+    assert.strictEqual((await page(inside)).as, 'role:Manager');
+    inside.backToMe();
+  });
 });

@@ -168,6 +168,8 @@ body.vscode-high-contrast .pro, body.vscode-high-contrast-light .pro { border-co
 .uses .usehead { display: flex; gap: 12px; align-items: baseline; }
 .uses code.useline { font-family: var(--vscode-editor-font-family); font-size: .92em; color: var(--vscode-descriptionForeground); background: none; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pacts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+/* A policy's Preview as buttons and the line saying which page opens. */
+.pashelp { margin: 6px 0 0; color: var(--vscode-descriptionForeground); font-size: .95em; }
 
 /* Sign-in: the ways grouped, a picked way's steps, options chosen once. */
 .list .grp { font-size: .85em; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); margin: 14px 10px 4px; }

@@ -105,6 +105,8 @@
         ppl.data = m;
         if ($('peopleState')) { $('peopleState').textContent = peopleState(); }
         if (tab === 'auth' && way === 'people' && !reviewing.auth && was !== JSON.stringify([m.error, m.installed, m.personas, peopleRoles()])) { redrawPeople(); }
+        // A policy's Preview as buttons: only their row, so a field being edited keeps its focus.
+        if (tab === 'policies' && $('pAs')) { const p = (view.policies?.policies || []).find((x) => x.name === policy); if (p) { $('pAs').innerHTML = policyAsHtml(p); wirePolicyAs(); } }
         break;
       }
       case 'personaCommand': ppl.command = m.text; { const c = $('pnCmd'); if (c && personValues().name && !nameTaken()) { c.innerHTML = cmdHtml(m.text); } } break;
@@ -1181,7 +1183,7 @@
 
     // A Roles page's permission: who gets in is set in the running app.
     if (p.permission) {
-      return `<h2 class="title">${esc(p.name)}</h2>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}
+      return `<h2 class="title">${esc(p.name)}</h2>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}<div id="pAs">${policyAsHtml(p)}</div>
         <h3 class="first">Who gets in</h3><div class="who">${p.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join('') || '<span class="dim">No role yet</span>'}</div>
         <p class="note">${icon('info')}<span>This app uses permissions, so who gets in is set on the Roles page while your app runs. You can’t change or rename these policies here.</span></p>
         <div class="pacts">${btn('pRolesPage', 'Open the Roles Page in the Preview', true)}</div>${usesHtml}`;
@@ -1197,7 +1199,7 @@
       ? `<div class="f"><vscode-label for="pTo">New name for ${esc(p.name)}</vscode-label><vscode-textfield id="pTo" value="${esc(renaming.to)}" placeholder="${esc(p.name)}"></vscode-textfield>
           <p class="help">Use a C# name. Every use in the app changes with it.</p><p class="bad" id="pToBad" hidden></p></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`
         + policyBar('pRen', renameSentence(p, renaming.to), 'Review Changes')
-      : `<div class="titlerow"><h2 class="title">${esc(p.name)}</h2><span class="tacts">${btn('pRename', 'Rename…', true, 'icon="edit"')}${btn('pRemove', 'Remove…', true, 'icon="trash"')}</span></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`;
+      : `<div class="titlerow"><h2 class="title">${esc(p.name)}</h2><span class="tacts">${btn('pRename', 'Rename…', true, 'icon="edit"')}${btn('pRemove', 'Remove…', true, 'icon="trash"')}</span></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}<div id="pAs">${policyAsHtml(p)}</div>`;
     const form = renaming?.name === p.name ? '' : `<h3 class="first">Who gets in</h3>
       <div class="f"><vscode-label>Roles</vscode-label><div class="checks">${known.map((r) => `<vscode-checkbox data-erole="${esc(r)}" label="${esc(r)}" ${roles.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>
       ${props.Authenticated ? `<div class="f"><vscode-checkbox id="eAuth" label="Or anyone signed in" ${authd ? 'checked' : ''}></vscode-checkbox><p class="help">Every account gets in, whatever its roles.</p></div>` : ''}
@@ -1206,6 +1208,33 @@
       <p class="bad" id="eWhoBad" hidden></p>
       ${changed ? policyBar('pSet', setSentence(p, ch), 'Review Changes') : ''}`;
     return head + refused + form + usesHtml;
+  }
+
+  /**
+   * Preview as someone the policy lets in (izzy's `policy:<Name>` person) and someone it keeps out: a visitor when anyone
+   * signed in gets in, else izzy's first role person with none of its roles, else a visitor. Both open its first page
+   * with no `{parameter}` in its address. Shown once izzy's people are read and it has one for the policy.
+   */
+  function policyAsHtml(p) {
+    const all = ppl.data && !ppl.data.error ? ppl.data.personas || [] : [];
+    const has = all.find((x) => x.as === `policy:${p.name}`);
+    if (!has) { return ''; }
+    const visitor = all.find((x) => x.as === 'signed-out');
+    const out = (!p.authenticated && all.find((x) => x.source === 'derived' && !x.roles.some((r) => p.roles.includes(r)))) || visitor;
+    const page = p.pages.find((u) => u.address && !u.address.includes('{'));
+    const path = page ? ` data-path="${esc(page.address)}"` : '';
+    const hasTip = `${p.name} lets in ${has.roles.length ? list(has.roles) : 'this person'}. ${has.user ? `The Preview acts as ${has.user}.` : 'This made-up person has no account.'}`;
+    const outBtn = !out ? '' : out.as === 'signed-out'
+      ? `<vscode-button secondary data-pas="signed-out"${path} title="${esc(p.name)} keeps out visitors who aren’t signed in.">Preview as a Visitor</vscode-button>`
+      : `<vscode-button secondary data-pas="${esc(out.as)}"${path} title="${esc(`${p.name} keeps ${out.name} out.${out.user ? ` The Preview acts as ${out.user}.` : ''}`)}">Preview as ${esc(out.name)}</vscode-button>`;
+    return `<div class="pacts pas"><vscode-button secondary icon="eye" data-pas="${esc(has.as)}"${path} title="${esc(hasTip)}">Preview as Someone Allowed In</vscode-button>${outBtn}</div>`
+      + `<p class="pashelp">${page ? `The Preview opens ${esc(page.address)} as the person you pick.` : 'The Preview stays on the page it shows now, as the person you pick.'}</p>`;
+  }
+
+  function wirePolicyAs() {
+    for (const b of document.querySelectorAll('#pAs [data-pas]')) {
+      b.addEventListener('click', () => host.postMessage({ type: 'previewAs', as: b.dataset.pas, ...(b.dataset.path ? { path: b.dataset.path } : {}) }));
+    }
   }
 
   /** izzy's settings for `policy add` in this app: the CRM kit's have no Authenticated or Claim. */
@@ -1562,6 +1591,8 @@
     $('pSetReview')?.addEventListener('click', submitSet);
     for (const id of ['pRenCopy', 'pSetCopy']) { $(id)?.addEventListener('click', () => { const v = policyChangeValues(); if (v) { host.postMessage({ type: 'copy', tab: 'policies', values: v }); } }); }
     $('pRolesPage')?.addEventListener('click', () => host.postMessage({ type: 'rolesPage' }));
+    wirePolicyAs();
+    if (tab === 'policies' && view.auth?.providers?.length && !ppl.asked) { ppl.asked = true; host.postMessage({ type: 'personas' }); }
     if ($('pSetBar') || $('pRenBar')) { askPolicyChange(); }
     $('newPolicy')?.addEventListener('click', () => { newPolicy = {}; render(); $('pName')?.focus(); });
     $('pCancel')?.addEventListener('click', () => { newPolicy = null; render(); });
