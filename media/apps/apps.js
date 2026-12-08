@@ -476,12 +476,15 @@
     app.removeAttribute('aria-busy');
     const where = `${item}:${making?.id === item ? making.kind : ''}`;
     const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
+    const keepH = top ? document.querySelector('#main')?.offsetHeight ?? 0 : 0;
     app.innerHTML = `<div class="addcols appscols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
       <div class="pane"><main id="main" class="apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main>${showBar() ? barHtml() : ''}</div></div>`;
     drawnAt = where;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
+    const main = $('main');
+    if (keepH && main) { main.style.minHeight = `${keepH}px`; setTimeout(() => { if (main.isConnected) { main.style.minHeight = ''; } }, 500); }
     if (pane) { pane.scrollTop = top; }
-    if (side) { side.scrollTop = listTop; }
+    if (side) { side.scrollTop = listTop; setTimeout(() => { if (side.isConnected) { side.scrollTop = listTop; } }); }
     const out = $('outLines');
     if (out) { out.scrollTop = out.scrollHeight; }
     after();
@@ -552,7 +555,7 @@
     barLine();
   }
   /** Drawn again (a choice that shows or hides others), the focus kept on the control. */
-  function again(sel) { render(); send(); document.querySelector(sel)?.focus(); }
+  function again(sel) { render(); send(); document.querySelector(sel)?.focus({ preventScroll: true }); }
 
   // A pick from the list waits for its picture (at most PIC_WAIT): a 2560-wide picture is decoded off the main thread, and
   // drawn into a new page at once its frame stayed empty for a moment, so the page flashed (Israel). The host sends every
