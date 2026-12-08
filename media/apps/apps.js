@@ -171,8 +171,32 @@
   const under = (n, help = '') => {
     const bad = problems()[n];
     if (bad) { return `<p class="fl bad" id="under-${n}">${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}${bad.folder ? ` <button class="link" data-reveal="${esc(bad.folder)}">Show the Folder</button>` : ''}</span></p>`; }
-    return `<p class="fl help" id="under-${n}" ${help ? '' : 'hidden'}>${md(help)}</p>`;
+    return helpP(n, help);
   };
+  /** A note whose words follow a choice: every wording in one place, only the current one seen, so the note keeps the height of its longest and nothing below it moves. */
+  function helpInner(n, help) {
+    const all = [...new Set([help, ...variantsOf(n)].filter(Boolean))];
+    if (all.length < 2) { return md(help); }
+    return all.map((t) => (t === help ? `<span class="on">${md(t)}</span>` : `<span aria-hidden="true">${md(t)}</span>`)).join('');
+  }
+  function helpP(n, help) {
+    const inner = helpInner(n, help);
+    return `<p class="fl help${inner.includes('<span aria-hidden') ? ' stack' : ''}" id="under-${n}" ${inner ? '' : 'hidden'}>${inner}</p>`;
+  }
+  /** Every note a field can show, whatever is picked. */
+  function variantsOf(n) {
+    const s = S();
+    switch (n) {
+      case 'Interactivity': return [...Object.values(HINTS.Interactivity), ...(shows('AllInteractive') ? Object.values(HINTS.Everywhere) : [])];
+      case 'AllInteractive': return Object.values(HINTS.AllInteractive);
+      case 'Auth': return Object.values(HINTS.Auth);
+      case 'Nav': return Object.values(HINTS.Nav);
+      case 'Database': return Object.values(DB_HINTS);
+      case 'Preset': case 'Shell': return s[n] ? Object.values(parens(n)).map(sentence) : [];
+      case 'Brand': return s.Brand ? [brandHelp(''), ...brandNames().map((x) => brandHelp(x))] : [];
+      default: return [];
+    }
+  }
   function seg(n) {
     const s = S()[n], v = String(val(n)), pros = itemOf()?.proChoices?.[n] || [];
     return `<div class="seg" role="radiogroup" aria-label="${esc(labelOf(n))}">${s.enum.map((x) => `<button role="radio" data-seg="${esc(n)}" data-v="${esc(x)}" aria-pressed="${v === x}">${esc(choiceTitle(n, x))}${pros.includes(x) && labelPro() ? ` ${pro()}` : ''}</button>`).join('')}</div>`;
@@ -201,19 +225,27 @@
   // The notes under the choices that change with them.
   function dbHint() {
     const d = val('Database'), ind = val('Auth') === 'Individual';
-    if (d === 'Sqlite') { return 'The data goes in a file beside the app, Data/app.db. You don’t need a server.'; }
-    if (d === 'SqlServer') { return val('UseLocalDB') ? 'The app uses SQL Server LocalDB on this computer (Windows only).' : 'The app connects to SQL Server on this computer with your Windows sign-in. You can change the connection in Settings › Database.'; }
-    if (d === 'Postgres') { return 'Set your server’s connection in Settings › Database afterward.'; }
-    return ind ? 'With Individual sign-in, accounts still go in an SQLite file, Data/app.db.' : 'No database. You can add one later in Settings › Database.';
+    if (d === 'Sqlite') { return DB_HINTS.Sqlite; }
+    if (d === 'SqlServer') { return val('UseLocalDB') ? DB_HINTS.LocalDB : DB_HINTS.SqlServer; }
+    if (d === 'Postgres') { return DB_HINTS.Postgres; }
+    return ind ? DB_HINTS.NoneIndividual : DB_HINTS.None;
   }
+  const DB_HINTS = {
+    Sqlite: 'The data goes in a file beside the app, Data/app.db. You don’t need a server.',
+    LocalDB: 'The app uses SQL Server LocalDB on this computer (Windows only).',
+    SqlServer: 'The app connects to SQL Server on this computer with your Windows sign-in. You can change the connection in Settings › Database.',
+    Postgres: 'Set your server’s connection in Settings › Database afterward.',
+    NoneIndividual: 'With Individual sign-in, accounts still go in an SQLite file, Data/app.db.',
+    None: 'No database. You can add one later in Settings › Database.',
+  };
   const brandNames = () => /\^\(([a-z|]+)\)\$/.exec(S().Brand?.pattern || '')?.[1]?.split('|') || [];
   /** The preset's own brand, which an empty Brand keeps (the Theme tab's PRESET_COLORS; a kit has no Preset: Standard's). */
   const PRESET_BRAND = { Standard: 'blue', Compact: 'indigo', Soft: 'teal', Editorial: 'ink' };
   const presetBrand = () => PRESET_BRAND[S().Preset ? val('Preset') : 'Standard'] || 'blue';
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const BRAND_HEX = { blue: '#2563eb', ink: '#18181b', indigo: '#4f46e5', violet: '#7c3aed', teal: '#0d9488', green: '#16a34a', rose: '#e11d48' };
-  function brandHelp() {
-    const v = String(val('Brand') || '').trim().toLowerCase();
+  function brandHelp(as) {
+    const v = as === undefined ? String(val('Brand') || '').trim().toLowerCase() : as;
     if (!v) { return `${cap(presetBrand())}, the ${S().Preset ? `${val('Preset')} preset’s` : 'default'} color. Buttons, links and selection use it.`; }
     return `${brandNames().includes(v) ? v.charAt(0).toUpperCase() + v.slice(1) : v}. Buttons, links and selection use it.`;
   }
@@ -480,16 +512,21 @@
     const app = $('app');
     app.removeAttribute('aria-busy');
     const where = `${item}:${making?.id === item ? making.kind : ''}`;
-    const top = where === drawnAt ? document.querySelector('.pane')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
-    const keepH = top ? document.querySelector('#main')?.offsetHeight ?? 0 : 0;
+    const top = where === drawnAt ? document.querySelector('.pscroll')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
+    const keepH = top ? document.querySelector('.pscroll')?.scrollHeight ?? 0 : 0;
     opened = where !== drawnAt;
     app.innerHTML = `<div class="addcols appscols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
-      <div class="pane"><main id="main" class="apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main>${showBar() ? barHtml() : ''}</div></div>`;
+      <div class="pane"><div class="pscroll"><main id="main" class="apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main></div>${showBar() ? barHtml() : ''}</div></div>`;
     drawnAt = where;
-    const pane = document.querySelector('.pane'), side = document.querySelector('.list');
+    const pane = document.querySelector('.pscroll'), side = document.querySelector('.list');
+    barLine(); // the bar's sentence first: drawn empty, the bar is a line shorter and the scroll below would be set against the wrong height
     const main = $('main');
     if (keepH && main) { main.style.minHeight = `${keepH}px`; setTimeout(() => { if (main.isConnected) { main.style.minHeight = ''; } }, 500); }
-    if (pane) { pane.scrollTop = top; }
+    if (pane) {
+      pane.scrollTop = top;
+      // Clamped while Elements draws its controls: put it back once they have, unless the person has scrolled since.
+      if (top && pane.scrollTop !== top) { const was = pane.scrollTop; for (const ms of [0, 50, 150]) { setTimeout(() => { if (pane.isConnected && pane.scrollTop === was) { pane.scrollTop = top; } }, ms); } }
+    }
     if (side) { side.scrollTop = listTop; setTimeout(() => { if (side.isConnected) { side.scrollTop = listTop; } }); }
     const out = $('outLines');
     if (out) { out.scrollTop = out.scrollHeight; }
@@ -501,6 +538,8 @@
       <div class="row">${btn('create', 'Create App', false, canCreate() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(command?.text || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
   const BAR_KINDS = { info: ['info', 'dim'], error: ['error', 'errc'], warn: ['warning', 'warnc'], busy: ['loading', 'dim'], gate: ['lock', 'dim'] };
+  /** The last sentence izzy answered for, kept while it works out a changed setting so the bar doesn't change height. */
+  let lastLine = null;
   function barLine() {
     const el = $('what');
     if (!el) { return; }
@@ -511,7 +550,7 @@
     else if (bad.length) { t = bad.length === 1 ? `Fix the ${{ Name: 'name', Location: 'location', Brand: 'brand color' }[bad[0]] || 'setting'} to create the app.` : `Fix ${bad.length} settings to create the app.`; kind = 'error'; }
     else if (!nameOf()) { t = 'Give the app a name to see what izzy will create.'; }
     else if (g === 'value') { const p = proPick(); t = `${choiceTitle(p[0], p[1])} needs Pro. Pick another ${labelOf(p[0]).toLowerCase()} or get Pro.`; kind = 'gate'; }
-    else if (!s || s === 'asking' || s.key !== keyOf()) { t = 'izzy is working it out…'; kind = 'busy'; }
+    else if (!s || s === 'asking' || s.key !== keyOf()) { t = lastLine?.item === item ? lastLine.t : 'izzy is working it out…'; kind = 'busy'; }
     else if (s.error) { t = s.error; kind = 'error'; }
     else {
       const { dbText, authText } = phrases({ settings: settingsOut(), schema: S() });
@@ -520,6 +559,7 @@
       if (g === 'pro') { t = `Get Pro to create ${nameOf()}. izzy would create ${andList(has)}.`; kind = 'gate'; }
       if (s.warnings?.length) { t += ` ${s.warnings.join(' ')}`; kind = 'warn'; }
     }
+    if (kind === 'info' || kind === 'warn') { lastLine = { item, t }; }
     el.textContent = t;
     const ic = $('whatIc');
     const [n, cls] = BAR_KINDS[kind];
@@ -551,9 +591,10 @@
       if (!u) { continue; }
       const help = n === 'Name' ? 'The project and its namespace take this name.' : n === 'Location' ? whereHelp() : brandHelp();
       const bad = p[n];
-      u.className = `fl ${bad ? 'bad' : 'help'}`;
+      const inner = bad ? '' : helpInner(n, help);
+      u.className = `fl ${bad ? 'bad' : `help${inner.includes('<span aria-hidden') ? ' stack' : ''}`}`;
       u.hidden = !bad && !help;
-      u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}${bad.folder ? ` <button class="link" data-reveal="${esc(bad.folder)}">Show the Folder</button>` : ''}</span>` : esc(help);
+      u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}${bad.folder ? ` <button class="link" data-reveal="${esc(bad.folder)}">Show the Folder</button>` : ''}</span>` : inner;
       const tf = document.querySelector(`vscode-textfield[data-f="${n}"]`);
       if (tf) { if (bad) { tf.setAttribute('invalid', ''); } else { tf.removeAttribute('invalid'); } }
     }

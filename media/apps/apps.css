@@ -84,3 +84,11 @@ details.izout pre { margin: 6px 0 0; max-height: 260px; overflow: auto; padding:
 
 /* The database step didn't finish: a plain line under the ready card, not a warning. */
 .dbline { margin: 10px 0 0; color: var(--vscode-descriptionForeground); }
+/* A note whose words follow a choice keeps the height of its longest wording, so picking doesn't move what's below. */
+.fl.stack { display: grid; }
+.fl.stack > span { grid-area: 1 / 1; visibility: hidden; }
+.fl.stack > span.on { visibility: visible; }
+/* The form scrolls on its own above the bar, so a bar that grows or shrinks (izzy's sentence, the command) never moves the form. */
+.appscols .pane { overflow: hidden; }
+.appscols .pscroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; display: flex; flex-direction: column; scroll-padding-bottom: 16px; }
+.appscols .pane .bar { position: static; flex: none; }
