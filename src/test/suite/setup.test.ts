@@ -43,7 +43,7 @@ suite('Set Up IzzyBlazor', () => {
   });
   teardown(() => { closeSetup(); fs.rmSync(OLD, { recursive: true, force: true }); });
 
-  test('what kind of app a folder has, and Get Started’s step 2 for it', () => {
+  test('what kind of app a folder has, and Get Started’s steps and the start view for it', async () => {
     // izzy's `app` (init --help --json, hand-off 59) in the page's words.
     const facts = appFacts({ kind: 'razor-pages', framework: 'net10.0', styles: [{ name: 'Bootstrap', version: '5.3.3', file: 'Pages/Shared/_Layout.cshtml' }], login: false, reason: null });
     assert.deepStrictEqual(facts, { kind: 'Razor Pages', framework: 'net10.0', styles: 'Bootstrap 5.3.3, linked in Pages/Shared/_Layout.cshtml', bootstrap: false, login: false });
@@ -64,6 +64,28 @@ suite('Set Up IzzyBlazor', () => {
       assert.match(step().line, /No folder is open/);
       status.folder = { kind: 'empty' };
       assert.deepStrictEqual(step().buttons.map((b) => b.command), ['izzy.newApp'], 'an empty folder: New App only');
+
+      // The order by what each needs first; Sign in can be skipped.
+      const gs = new GetStartedProvider();
+      assert.deepStrictEqual(gs.steps().map((s) => s.id), ['cli', 'signin', 'app', 'agent', 'added']);
+      assert.strictEqual(gs.steps().find((s) => s.id === 'signin')!.foot?.link.command, 'izzy.skipSignIn');
+      // The start view: worded for the folder, exactly one primary button, Recent only where there's no app.
+      status.folder = { kind: 'app', name: 'OldCrm', phrase: kindPhrase('Razor Pages') };
+      let home = gs.start();
+      assert.strictEqual(home.line, 'OldCrm is a Razor Pages app without IzzyBlazor.');
+      assert.deepStrictEqual(home.buttons.filter((b) => b.primary).map((b) => b.command), ['izzy.init']);
+      assert.deepStrictEqual(home.recent, []);
+      status.folder = { kind: 'none' };
+      home = gs.start();
+      assert.match(home.line, /^There’s no IzzyBlazor app here/);
+      assert.ok(home.buttons.some((b) => b.command === 'workbench.action.files.openFolder'), 'Open Folder…');
+      assert.strictEqual(home.buttons.filter((b) => b.primary).length, 1);
+      assert.ok(home.recent.length <= 5);
+      // Hidden, it stays hidden; Show Get Started brings it back.
+      await vscode.commands.executeCommand('izzy.dismissGetStarted');
+      assert.ok(gs.finished(), 'hidden');
+      await vscode.commands.executeCommand('izzy.getStarted');
+      assert.ok(!gs.finished(), 'shown again');
     } finally { status.folder = was; }
   });
 

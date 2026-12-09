@@ -16,7 +16,7 @@ import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMove
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
-import { AppProvider, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
+import { AppProvider, CatalogViewProvider, changed, dismissGetStarted, GetStartedProvider, HelpProvider, initSidebarState, markDone, rememberApp, reportBug, rowBadges, showGetStartedAgain, sidebarChanged, status } from './sidebar';
 import { DbUpdate, initAppsPage, showApps } from './appsPage';
 import { appFacts, kindPhrase } from './appKind';
 import { GetStartedPages, START_VIEWS } from './getStarted';
@@ -141,6 +141,8 @@ export async function activate(context: vscode.ExtensionContext) {
     account.onDidChange((a) => { status.signedIn = isSignedIn(a.plan); status.pro = !labelsPro(a.plan); catalog.redraw(); changed(); }),
   );
   cmd('izzy.dismissGetStarted', () => dismissGetStarted());
+  // Get Started's "skip" on Sign in: IzzyBlazor App needs no account, so the step counts as done.
+  cmd('izzy.skipSignIn', () => markDone('signin'));
   cmd('izzy.feedback', (about?: unknown) => openFeedback(izzy, account, typeof about === 'string' ? about : undefined));
   const extVersion = String(context.extension.packageJSON.version);
   cmd('izzy.reportBug', async () => reportBug(extVersion, reportText(await runChecks(izzy, account))));
@@ -385,9 +387,11 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // The walkthrough opens by itself only after a Marketplace install, not a .vsix or an update: open it once here.
   const walkthrough = `${context.extension.id}#izzy.start`;
+  // Show Get Started (Help and Feedback, the Command Palette): back after it was hidden or finished, and opened.
   cmd('izzy.getStarted', async () => {
     await showGetStartedAgain();
-    return vscode.commands.executeCommand('workbench.action.openWalkthrough', walkthrough, false);
+    await vscode.commands.executeCommand('setContext', 'izzy.getStarted', 'on');
+    await vscode.commands.executeCommand(`${status.hasProject ? 'izzy.getStartedFolded' : 'izzy.getStartedView'}.focus`);
   });
   if (!context.globalState.get<boolean>('izzy.walkthroughShown')) {
     await context.globalState.update('izzy.walkthroughShown', true);
@@ -462,6 +466,10 @@ async function updateProjectContext() {
   const projects = await findProjects();
   await vscode.commands.executeCommand('setContext', 'izzy.hasProject', projects.some((p) => p.izzyVersion));
   status.hasProject = projects.some((p) => p.izzyVersion);
+  // Get Started's agent step: an app here with the IzzyBlazor skill (izzy agent, or Create App's Connect coding agents).
+  status.agentFiles = projects.some((p) => p.izzyVersion && hasAgentFiles(p.root.fsPath));
+  // The start view's Recent: the apps opened with IzzyBlazor.
+  for (const p of projects.filter((x) => x.izzyVersion)) { void rememberApp({ path: p.root.fsPath, name: p.name }); }
   const without = projects.filter((p) => !p.izzyVersion);
   status.folder = !vscode.workspace.workspaceFolders?.length ? { kind: 'none' }
     : status.hasProject ? { kind: 'izzy' }
@@ -475,6 +483,11 @@ async function updateProjectContext() {
   const apps = projects.filter((p) => p.izzyVersion);
   const app = apps.find((p) => findToolManifest(p.root.fsPath)) ?? apps[0];
   if (izzy.setAppDir(app?.root.fsPath) && cliChecked) { await checkCli(); }
+}
+
+/** The files `izzy agent` writes for coding agents: the IzzyBlazor skill. */
+function hasAgentFiles(folder: string): boolean {
+  return ['.agents', '.claude'].some((d) => fs.existsSync(path.join(folder, d, 'skills', 'izzyblazor', 'SKILL.md')));
 }
 
 async function installCli() {
@@ -750,6 +763,12 @@ async function newApp(item?: ListItem) {
     defaultLocation: () => extContext.globalState.get<string>('izzy.newAppParent')
       ?? (vscode.workspace.workspaceFolders?.[0] ? path.dirname(vscode.workspace.workspaceFolders[0].uri.fsPath) : os.homedir()),
     remember: (location) => { void extContext.globalState.update('izzy.newAppParent', location); },
+    created: (target, name) => {
+      void rememberApp({ path: target, name });
+      void markDone('app');
+      // Connect coding agents was ticked: izzy wrote the agent files.
+      if (hasAgentFiles(target)) { void markDone('agent'); }
+    },
   }, item?.id);
 }
 

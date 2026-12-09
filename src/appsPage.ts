@@ -92,6 +92,8 @@ export interface AppsHost {
   remember: (location: string) => void;
   /** The open folder's app without IzzyBlazor, if there's one. */
   setupApp: () => string | undefined;
+  /** izzy wrote the app (before the restore): Get Started's progress and the start view's Recent. */
+  created: (target: string, name: string) => void;
 }
 
 let panel: vscode.WebviewPanel | undefined;
@@ -328,6 +330,7 @@ async function create(c: NonNullable<typeof current>, m: Extract<AppsMessage, { 
       return;
     }
     post({ type: 'step', step: 'write', state: 'done', ms: Date.now() - started, files });
+    c.host.created(target, m.name);
     await afterWrite(c, target, m.name, files, database);
   } catch (e) {
     c.making = undefined;

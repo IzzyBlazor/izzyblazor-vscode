@@ -1,6 +1,8 @@
 // Three sidebar sections beside the catalog: Get started (a checklist until it's done), Your app (the
 // open IzzyBlazor app and what to do with it) and Help & Feedback.
+import * as fs from 'node:fs';
 import { release } from 'node:os';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { contrastChecks, failingChecks, failText } from './contrast';
 import { CONFIG_IDS, ConfigId, ConfigState, settingsAreas, settingsNote } from './configure';
@@ -29,6 +31,8 @@ export const status = {
    * What the open folder has, for Get Started's step 2: no folder, nothing .NET, one app without IzzyBlazor (its name
    * and kind, "a Razor Pages app"), several, or an IzzyBlazor app.
    */
+  /** The open IzzyBlazor app has the IzzyBlazor skill for coding agents (izzy agent, or Create App's Connect coding agents). */
+  agentFiles: false,
   folder: { kind: 'none' } as { kind: 'none' | 'empty' | 'izzy' } | { kind: 'app'; name: string; phrase: string } | { kind: 'apps'; count: number },
 };
 
@@ -52,10 +56,18 @@ export function initSidebarState(context: vscode.ExtensionContext) {
   globalMemento = context.globalState;
 }
 
-/** Records a step done in this folder (added something, wrote agent files). */
-export async function markDone(step: 'added' | 'agent') {
-  if (memento?.get<boolean>(`izzy.done.${step}`)) { return; }
-  await memento?.update(`izzy.done.${step}`, true);
+/** Get Started's steps, in the order the Apps board gives them: what each needs comes first. */
+export type StepId = 'cli' | 'signin' | 'app' | 'agent' | 'added';
+const doneKey = (k: StepId) => `izzy.getStarted.done.${k}`;
+const recorded = (k: StepId) => !!globalMemento?.get<boolean>(doneKey(k));
+
+/**
+ * Records a step done. Get Started is the person's, not the app's: a step counts the first time it's done in any app
+ * and stays done (globalState), so a new window or another app doesn't ask again.
+ */
+export async function markDone(step: StepId) {
+  if (recorded(step)) { return; }
+  await globalMemento?.update(doneKey(step), true);
   changed();
 }
 
@@ -70,34 +82,64 @@ export interface Step { id: string; label: string; done: boolean; line: string; 
   /** A note under the buttons ("You review every change first."). */
   note?: string }
 
+/** An app made or opened with IzzyBlazor, for the start view's Recent: its folder and name. */
+export interface RecentApp { path: string; name: string }
+/** The start view for returning people (Get Started finished or hidden, no IzzyBlazor app here): one line, the buttons, Recent. */
+export interface StartView { line: string; buttons: StepButton[]; foot?: Step['foot']; recent: (RecentApp & { parent: string })[] }
+
 export class GetStartedProvider {
   steps(): Step[] {
-    const done = (k: string) => !!memento?.get<boolean>(`izzy.done.${k}`);
+    // What's true now counts too, and is kept: a step done once stays done.
+    const now: Record<StepId, boolean> = {
+      cli: status.cli === 'ok', signin: status.signedIn, app: status.hasProject, agent: status.agentFiles, added: false,
+    };
+    for (const k of Object.keys(now) as StepId[]) { if (now[k] && !recorded(k)) { void globalMemento?.update(doneKey(k), true); } }
+    const done = (k: StepId) => now[k] || recorded(k);
     return [
-      { id: 'cli', label: 'Install izzy', done: status.cli === 'ok',
+      { id: 'cli', label: 'Install izzy', done: done('cli'),
         line: status.cli === 'outdated' ? 'This extension needs a newer izzy.' : 'izzy is the command-line tool this extension runs.',
         buttons: [{ label: status.cli === 'outdated' ? 'Update izzy' : 'Install izzy', command: 'izzy.installCli', primary: true }] },
-      { id: 'app', label: 'Create an app or set one up', done: status.hasProject, ...appStep() },
-      { id: 'signin', label: 'Sign in (free)', done: status.signedIn,
-        line: 'A free account adds six shell starters, 12 blocks and the Izzy CRM kit.',
-        buttons: [{ label: 'Sign In', command: 'izzy.signIn', primary: true }] },
-      { id: 'added', label: 'Add a block or component', done: done('added'),
-        line: 'Pick one from the Catalog, or right-click in a .razor page.',
-        buttons: [{ label: 'Search Catalog…', command: 'izzy.search', primary: true }] },
+      { id: 'signin', label: 'Sign in (free)', done: done('signin'),
+        line: 'A free account unlocks the starters, the CRM kit, page templates and blocks.',
+        buttons: [{ label: 'Sign In…', command: 'izzy.signIn', primary: true }],
+        foot: { before: 'Or ', link: { label: 'skip', command: 'izzy.skipSignIn' }, after: ': the IzzyBlazor App starter needs no account.' } },
+      { id: 'app', label: 'Create an app or set one up', done: done('app'), ...appStep() },
       { id: 'agent', label: 'Let your coding agent use izzy', done: done('agent'),
         line: 'Write the IzzyBlazor skill and MCP settings for your coding agent.',
         buttons: [{ label: 'Write Agent Files', command: 'izzy.agent', primary: true }] },
+      { id: 'added', label: 'Add a block or component', done: done('added'),
+        line: 'Pick one from the Catalog, or right-click in a .razor page.',
+        buttons: [{ label: 'Search Catalog…', command: 'izzy.search', primary: true }] },
     ];
   }
 
-  /** Every step done, or the person hid the list once there's an app (with none, it's the only place to start). */
+  /**
+   * Get Started shows until every step is done or the person hides it; after that it never comes back on its own,
+   * only from Show Get Started (Help and Feedback, the Command Palette).
+   */
   finished(): boolean {
     if (globalMemento?.get<boolean>('izzy.getStartedShown')) { return false; }
-    return !!globalMemento?.get<boolean>('izzy.getStartedDismissed') || this.steps().every((x) => x.done);
+    return !!globalMemento?.get<boolean>('izzy.getStartedHidden') || this.steps().every((x) => x.done);
+  }
+
+  /** The start view (the Apps board's frames 5 and 6): no progress; worded for the folder. */
+  start(): StartView {
+    const f = status.folder;
+    if (f.kind === 'app' || f.kind === 'apps') {
+      const { line, buttons, foot } = appStep();
+      return { line, buttons, foot, recent: [] };
+    }
+    const cli: StepButton[] = status.cli === 'missing' || status.cli === 'outdated'
+      ? [{ label: status.cli === 'outdated' ? 'Update izzy' : 'Install izzy', command: 'izzy.installCli', primary: true }] : [];
+    return {
+      line: cli.length ? (status.cli === 'outdated' ? 'There’s no IzzyBlazor app here, and this extension needs a newer izzy.' : 'There’s no IzzyBlazor app here, and izzy isn’t installed.') : 'There’s no IzzyBlazor app here.',
+      buttons: [...cli, { label: 'New App…', command: 'izzy.newApp', primary: !cli.length }, { label: 'Open Folder…', command: 'workbench.action.files.openFolder' }],
+      recent: recentApps().map((r) => ({ ...r, parent: path.dirname(r.path) })),
+    };
   }
 }
 
-/** Step 2 as the folder allows (the Apps board's Get Started frames): New App for no app, Set Up for one without IzzyBlazor. */
+/** Step 3 as the folder allows (the Apps board's Get Started frames): New App for no app, Set Up for one without IzzyBlazor. */
 function appStep(): Pick<Step, 'line' | 'buttons' | 'foot' | 'note'> {
   const f = status.folder;
   const newApp: StepButton = { label: 'New App…', command: 'izzy.newApp', primary: true };
@@ -116,14 +158,28 @@ function appStep(): Pick<Step, 'line' | 'buttons' | 'foot' | 'note'> {
 }
 
 export async function dismissGetStarted() {
-  await globalMemento?.update('izzy.getStartedDismissed', true);
+  await globalMemento?.update('izzy.getStartedHidden', true);
   await globalMemento?.update('izzy.getStartedShown', false);
   changed();
 }
 
 export async function showGetStartedAgain() {
-  await globalMemento?.update('izzy.getStartedDismissed', false);
+  await globalMemento?.update('izzy.getStartedHidden', false);
   await globalMemento?.update('izzy.getStartedShown', true);
+  changed();
+}
+
+const RECENT = 'izzy.recentApps';
+/** Up to five apps made or opened with IzzyBlazor, newest first, whose folders are still there. */
+export function recentApps(): RecentApp[] {
+  return (globalMemento?.get<RecentApp[]>(RECENT) ?? []).filter((r) => fs.existsSync(r.path)).slice(0, 5);
+}
+/** Keeps an app for Recent (opened here, or made on Catalog › Apps). */
+export async function rememberApp(app: RecentApp) {
+  const all = globalMemento?.get<RecentApp[]>(RECENT) ?? [];
+  const same = (r: RecentApp) => path.resolve(r.path).toLowerCase() === path.resolve(app.path).toLowerCase();
+  if (all[0] && same(all[0]) && all[0].name === app.name) { return; }
+  await globalMemento?.update(RECENT, [app, ...all.filter((r) => !same(r))].slice(0, 10));
   changed();
 }
 
