@@ -169,6 +169,8 @@ export interface PageGroup {
   as?: Who;
   /** Skipped as `as`: who may open the page (in words), and izzy's people who may, to check it as instead. */
   allowed?: { needs: string; people: Who[] };
+  /** The folder of the report the run that checked this page wrote (report.html, report.md, results.json, tasks.md). */
+  report?: string;
 }
 /** Someone the audit checks pages as (`--as`): izzy's header value (`role:Viewer`) and the name shown ("Viewer"). */
 export interface Who { as: string; name: string }
@@ -457,7 +459,7 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         if (p.as) { tip.appendMarkdown(`, as ${p.as.name} through izzy’s preview`); }
         else if (p.signedInAs !== undefined && !p.blocked) { tip.appendMarkdown(p.signedInAs ? `, signed in as ${p.signedInAs}` : ', signed in'); }
         item.tooltip = tip;
-        item.contextValue = p.route ? 'auditPage:file' : 'auditPage';
+        item.contextValue = (p.route ? 'auditPage:file' : 'auditPage') + (p.report ? ':report' : '');
         return item;
       }
       case 'finding': {
@@ -913,9 +915,15 @@ export class Audit implements vscode.Disposable {
       return `${who.name}: ${groups.every((g) => g.blocked) ? 'not allowed' : problems ? plural(problems, 'problem') : 'no problems'}`;
     });
     const stopped = done.length < people.length ? ` The checks stopped after ${plural(done.length, 'role')}.` : '';
+    const reports = done.filter(({ groups }) => groups[0]?.report).map(({ who, groups }) => ({ who, folder: groups[0].report! }));
     const c = await vscode.window.showInformationMessage(`izzy checked ${what} as ${plural(done.length, 'role')}. ${parts.join('; ')}.${stopped}`,
-      ...(done.some(({ groups }) => groups.some((g) => g.findings.length)) ? ['Show Problems'] : []));
+      ...(done.some(({ groups }) => groups.some((g) => g.findings.length)) ? ['Show Problems'] : []), ...(reports.length ? ['Open Report…'] : []));
     if (c === 'Show Problems') { void vscode.commands.executeCommand('workbench.actions.view.problems'); }
+    if (c === 'Open Report…') {
+      // One report per role: each run wrote its own.
+      const pick = reports.length === 1 ? reports[0] : await vscode.window.showQuickPick(reports.map((r) => ({ label: r.who.name, description: vscode.workspace.asRelativePath(r.folder), ...r })), { title: 'Open the Report For' });
+      if (pick) { await this.openReport(undefined, vscode.Uri.file(pick.folder)); }
+    }
   }
 
   /** Who may open a page skipped as someone, read from its file, and izzy's people who may: to check it as them instead. */
@@ -1028,6 +1036,7 @@ export class Audit implements vscode.Disposable {
       this.project = project;
       this.fixed = fixedList(result);
       this.report = await this.reportFolder(project, result, started);
+      for (const g of groups) { g.report = this.report?.fsPath; }
       if (this.report) { this.scopes[scope] = vscode.Uri.joinPath(this.report, 'results.json').fsPath; }
       await this.refreshSignIn(project, result);
       this.publish();
@@ -1264,22 +1273,37 @@ export class Audit implements vscode.Disposable {
    * The run's report files. With no file named: a pick of the ones this run wrote, the HTML report first (it has
    * a picture of each element), and the folder itself.
    */
-  async openReport(file?: ReportFile) {
-    if (!this.report) { return; }
+  /** A page row's report: the one written by the run that checked it. */
+  async openPageReport(node?: Node) {
+    if (node?.type !== 'page') { return this.openReport(); }
+    await this.openReport(undefined, node.page.report ? vscode.Uri.file(node.page.report) : undefined);
+  }
+
+  async openReport(file?: ReportFile, folder = this.report) {
+    if (!folder) {
+      // Nothing written: signed out, a check writes no report files; else this check didn't write any.
+      if (!isSignedIn(this.account.state.plan)) {
+        const c = await vscode.window.showInformationMessage('Checks write a report (an HTML page with a picture of each problem, and a list of fixes) once you sign in with a free account. Until then the results are in this view and the Problems panel.', 'Sign In…');
+        if (c) { void vscode.commands.executeCommand('izzy.signIn'); }
+      } else {
+        void vscode.window.showInformationMessage(this.pages.length ? 'This check didn’t write a report. Run it again to make one.' : 'No check has run yet. Check a page, and its report opens from here.');
+      }
+      return;
+    }
     if (!file) {
-      const exists = async (f: string) => vscode.workspace.fs.stat(vscode.Uri.joinPath(this.report!, f)).then(() => true, () => false);
+      const exists = async (f: string) => vscode.workspace.fs.stat(vscode.Uri.joinPath(folder, f)).then(() => true, () => false);
       const options: (vscode.QuickPickItem & { file: ReportFile })[] = [];
       if (await exists('report.html')) { options.push({ label: '$(globe) HTML Report', description: 'in your browser', detail: 'The report shows each finding with a picture of the element on the page.', file: 'report.html' }); }
       if (await exists('report.md')) { options.push({ label: '$(markdown) Markdown Report', description: 'in VS Code', file: 'report.md' }); }
       if (await exists('results.json')) { options.push({ label: '$(json) results.json', description: 'in an editor', detail: 'This file has izzy’s full results.', file: 'results.json' }); }
       if (await exists('tasks.md')) { options.push({ label: '$(checklist) tasks.md', description: 'in an editor', detail: 'This file lists the fixes, to hand to a person or an agent.', file: 'tasks.md' }); }
-      options.push({ label: `$(folder-opened) Reveal the Report Folder`, description: vscode.workspace.asRelativePath(this.report), file: 'folder' });
+      options.push({ label: `$(folder-opened) Reveal the Report Folder`, description: vscode.workspace.asRelativePath(folder), file: 'folder' });
       const pick = await vscode.window.showQuickPick(options, { title: 'Open the Audit Report' });
       if (!pick) { return; }
       file = pick.file;
     }
-    if (file === 'folder') { await vscode.commands.executeCommand('revealFileInOS', this.report); return; }
-    const uri = vscode.Uri.joinPath(this.report, file);
+    if (file === 'folder') { await vscode.commands.executeCommand('revealFileInOS', folder); return; }
+    const uri = vscode.Uri.joinPath(folder, file);
     try { await vscode.workspace.fs.stat(uri); } catch {
       if (file === 'tasks.md' && !isSignedIn(this.account.state.plan)) {
         await showGate(this.account, 'account', { id: 'audit', name: 'tasks.md', kind: 'recipe' } as never);

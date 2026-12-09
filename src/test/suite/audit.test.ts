@@ -51,5 +51,10 @@ suite('Accessibility audit and sign-in', () => {
     const labels = rows.map((r) => typeof r.label === 'string' ? r.label : r.label?.label ?? '');
     assert.ok(labels.includes('Check as Me'), `The view should say who the next check is as: ${labels.join(', ')}`);
     assert.ok(labels.includes('/ as Viewer'), `The page’s row should say who it was checked as: ${labels.join(', ')}`);
+    // Its row opens the report that run wrote (signed in, izzy writes report.html).
+    const row = rows[labels.indexOf('/ as Viewer')];
+    assert.match(String(row.contextValue), /:report$/, 'The page’s row should offer its report.');
+    const reports = fs.readdirSync(file('.izzy/audit')).map((d) => file(`.izzy/audit/${d}/report.html`)).filter((f) => fs.existsSync(f));
+    assert.ok(reports.length, 'The run should have written report.html.');
   });
 });
