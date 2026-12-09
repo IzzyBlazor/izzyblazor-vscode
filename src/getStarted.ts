@@ -30,6 +30,8 @@ export class GetStartedPages implements vscode.WebviewViewProvider {
       for (const v of this.views) { v.description = text; }
       // on: Get Started shows (open or folded); off: the start view shows where there's no IzzyBlazor app.
       void vscode.commands.executeCommand('setContext', 'izzy.getStarted', this.provider.finished() ? 'off' : 'on');
+      // A window with no IzzyBlazor app: the steps (first time) or the start view.
+      void vscode.commands.executeCommand('setContext', 'izzy.emptyView', this.provider.emptyView());
       this.post();
     };
     update();

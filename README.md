@@ -33,7 +33,7 @@ Changes to your files are shown for review before they're written, and every cha
 Open the IzzyBlazor icon in the Activity Bar.
 
 - **Get Started** walks you through five steps: install izzy, sign in (free, or skip it), create an app or set one up, let your coding agent use izzy, and add a block or component. The step to do now shows only the buttons that fit the folder: **New App…** with no app, **Set Up IzzyBlazor in This App…** for an app that doesn't use IzzyBlazor yet. Your progress is kept across windows. Hide it from the view's ⋯ menu; **IzzyBlazor: Show Get Started** brings it back.
-- Until the folder has an IzzyBlazor app, Get Started is the only view besides Help & Feedback. Once it has one, Get Started folds and **Project** and **Catalog** start open. **Site Map**, **Accessibility** and **Help & Feedback** start closed. After Get Started is done or hidden, a window with no IzzyBlazor app shows a short start view with **New App…**, **Open Folder…** and your recent apps. **Properties** opens in the secondary side bar.
+- Until the folder has an IzzyBlazor app, Get Started is the only view besides Help & Feedback. Once it has one, Get Started folds and **Project** and **Catalog** start open. **Site Map**, **Accessibility** and **Help & Feedback** start closed. Once you've made or opened an IzzyBlazor app, a window with no IzzyBlazor app shows a short start view with **New App…**, **Open Folder…** and your recent apps. **Properties** opens in the secondary side bar.
 
 ---
 

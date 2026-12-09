@@ -84,8 +84,14 @@ suite('Set Up IzzyBlazor', () => {
       // Hidden, it stays hidden; Show Get Started brings it back.
       await vscode.commands.executeCommand('izzy.dismissGetStarted');
       assert.ok(gs.finished(), 'hidden');
+      assert.strictEqual(gs.emptyView(), 'home', 'hidden: an empty window shows the start view');
       await vscode.commands.executeCommand('izzy.getStarted');
       assert.ok(!gs.finished(), 'shown again');
+      assert.strictEqual(gs.emptyView(), 'steps', 'asked for: the steps, even in an empty window');
+      // The test window has an IzzyBlazor app, so the Create step is done: once hidden again, an empty window is home.
+      await vscode.commands.executeCommand('izzy.dismissGetStarted');
+      status.folder = { kind: 'none' };
+      assert.strictEqual(gs.emptyView(), 'home');
     } finally { status.folder = was; }
   });
 

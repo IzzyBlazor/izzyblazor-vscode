@@ -122,6 +122,17 @@ export class GetStartedProvider {
     return !!globalMemento?.get<boolean>('izzy.getStartedHidden') || this.steps().every((x) => x.done);
   }
 
+  /**
+   * What a window with no IzzyBlazor app shows: Get Started's steps only until the person has made or opened an app
+   * once (Israel, Dec 8: an empty window is first-time help only for someone who hasn't), or when they asked for it
+   * with Show Get Started; else the start view. In an app's window Get Started stays, folded, until finished or hidden.
+   */
+  emptyView(): 'steps' | 'home' {
+    if (globalMemento?.get<boolean>('izzy.getStartedShown')) { return 'steps'; }
+    const madeApp = this.steps().find((s) => s.id === 'app')!.done || recentApps().length > 0;
+    return this.finished() || madeApp ? 'home' : 'steps';
+  }
+
   /** The start view (the Apps board's frames 5 and 6): no progress; worded for the folder. */
   start(): StartView {
     const f = status.folder;

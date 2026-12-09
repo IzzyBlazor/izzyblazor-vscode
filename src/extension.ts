@@ -391,6 +391,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.getStarted', async () => {
     await showGetStartedAgain();
     await vscode.commands.executeCommand('setContext', 'izzy.getStarted', 'on');
+    await vscode.commands.executeCommand('setContext', 'izzy.emptyView', 'steps');
     await vscode.commands.executeCommand(`${status.hasProject ? 'izzy.getStartedFolded' : 'izzy.getStartedView'}.focus`);
   });
   if (!context.globalState.get<boolean>('izzy.walkthroughShown')) {
