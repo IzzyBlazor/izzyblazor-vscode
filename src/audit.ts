@@ -428,7 +428,7 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
       }
       case 'asAction': {
         const everyone = node.who === 'everyone';
-        const label = everyone ? 'Check as Everyone' : `Check as ${(node.who as Who).name}`;
+        const label = everyone ? 'Check as Each Role' : `Check as ${(node.who as Who).name}`;
         const item = new vscode.TreeItem(label, C.None);
         item.iconPath = new vscode.ThemeIcon(everyone ? 'organization' : 'person');
         item.tooltip = everyone ? `Check ${node.page.path} once as each role, one after another.` : `Check ${node.page.path} as ${(node.who as Who).name}, who may open it.`;
@@ -861,9 +861,9 @@ export class Audit implements vscode.Disposable {
       }
     }
     items.push({ label: '', kind: vscode.QuickPickItemKind.Separator },
-      { label: '$(organization) Everyone', description: 'Each page once as each role, one after another', who: 'everyone' },
+      { label: '$(organization) Each Role', description: 'Each page once as each role, one after another', who: 'everyone' },
       { label: '$(add) Add a Person to Check As…', who: 'add' });
-    const pick = await vscode.window.showQuickPick(items, { title: 'Check As', placeHolder: 'Who should the audit open pages as?' });
+    const pick = await vscode.window.showQuickPick(items, { title: 'Check Accessibility As', placeHolder: 'Who should the audit open pages as?' });
     if (!pick?.who) { return; }
     if (pick.who === 'add') { void vscode.commands.executeCommand('izzy.configure', { id: 'auth', way: 'people' }); return; }
     const paths = this.lastRun?.project.root.fsPath === project.root.fsPath ? this.lastRun.paths : [...new Set(this.pages.map((g) => g.path))];
@@ -885,7 +885,7 @@ export class Audit implements vscode.Disposable {
   }
 
   /**
-   * Check as Everyone: the pages once as each of izzy's role people, one run after another, then one message
+   * Check as Each Role: the pages once as each of izzy's role people, one run after another, then one message
    * for them all. From a skipped page, the view's Check As… and the Preview's person menu.
    */
   async checkEveryone(pathsArg?: string[] | string, projectArg?: ProjectInfo) {
@@ -935,7 +935,7 @@ export class Audit implements vscode.Disposable {
 
   /**
    * Runs izzy's audit. `opts.as`: the person to check as (null: you; left out: the app's Check as). `quiet`: no message
-   * at the end (Check as Everyone says one for all). Returns the pages checked, or undefined when nothing was.
+   * at the end (Check as Each Role says one for all). Returns the pages checked, or undefined when nothing was.
    */
   async start(project: ProjectInfo, paths: string[], site: boolean, signIn?: 'window' | 'sample', opts: { as?: Who | null; quiet?: boolean; of?: string } = {}): Promise<PageGroup[] | undefined> {
     if (this.running) {
@@ -1094,8 +1094,8 @@ export class Audit implements vscode.Disposable {
     if (as && blocked.length === groups.length && blocked.length) {
       const one = blocked.length === 1 ? blocked[0].path : undefined;
       const people = blocked[0].allowed?.people ?? [];
-      const c = await vscode.window.showWarningMessage(`${as.name} can’t open ${one ?? 'these pages'}, so nothing was checked.`, ...people.slice(0, 1).map((w) => `Check as ${w.name}`), 'Check as Everyone');
-      if (c === 'Check as Everyone') { await this.checkEveryone(groups.map((g) => g.path)); }
+      const c = await vscode.window.showWarningMessage(`${as.name} can’t open ${one ?? 'these pages'}, so nothing was checked.`, ...people.slice(0, 1).map((w) => `Check as ${w.name}`), 'Check as Each Role');
+      if (c === 'Check as Each Role') { await this.checkEveryone(groups.map((g) => g.path)); }
       else if (c && people[0]) { await this.checkPageAs(blocked[0].path, people[0].as, people[0].name); }
       return;
     }

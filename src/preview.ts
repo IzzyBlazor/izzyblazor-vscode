@@ -28,7 +28,7 @@ export interface PreviewHost {
   addSignIn(project: ProjectInfo): void;
   /** Add a Person to Preview As…: Settings › Sign-in › People to preview as. */
   addPersona(project: ProjectInfo): void;
-  /** Check This Page as Everyone: the accessibility audit of the page shown, once as each role. */
+  /** Check Accessibility as Each Role: the accessibility audit of the page shown, once as each role. */
   checkEveryone(project: ProjectInfo, page: string): void;
 }
 
@@ -938,7 +938,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
       }
       // Your own people are made on Settings › Sign-in (the board's A10).
       h += '<div class="msep" role="separator"></div><button type="button" role="menuitem" data-msg="addPersona"><span class="ck"></span><span class="lines"><span class="n">Add a Person to Preview As…</span></span></button>'
-        + '<button type="button" role="menuitem" data-msg="checkEveryone" title="Check this page’s accessibility once as each role."><span class="ck"></span><span class="lines"><span class="n">Check This Page as Everyone</span></span></button>';
+        + '<button type="button" role="menuitem" data-msg="checkEveryone" title="Check this page’s accessibility once as each role."><span class="ck"></span><span class="lines"><span class="n">Check Accessibility as Each Role</span></span></button>';
       pmenu.innerHTML = h;
     }
     // Drawn again under the person's focus: keep it on the same row.
