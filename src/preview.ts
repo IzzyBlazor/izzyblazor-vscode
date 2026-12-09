@@ -1,7 +1,7 @@
 // Live preview: the app running with hot reload (`dotnet watch`), and the page under the cursor shown in a
 // panel beside the editor, at phone, tablet or desktop width. Edits (typed, or made in Properties) reload
 // the page as dotnet watch applies them. Like Flutter's edit-and-see loop, for Blazor.
-import { ChildProcess, execFile, spawn } from 'node:child_process';
+import { ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -133,14 +133,52 @@ class AppRun implements vscode.Disposable {
     }, 400);
   }
 
-  stop() {
+  /** Ends dotnet watch and the app under it. `sync` when the window is closing: Windows doesn't end a child with its parent. */
+  stop(sync = false) {
     const child = this.child;
     if (!child?.pid) { return; }
-    if (process.platform === 'win32') { execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => undefined); }
-    else { try { process.kill(-child.pid, 'SIGINT'); } catch { child.kill('SIGINT'); } }
+    if (process.platform === 'win32') {
+      const args = ['/pid', String(child.pid), '/T', '/F'];
+      if (sync) { try { execFileSync('taskkill', args, { stdio: 'ignore', timeout: 5000 }); } catch { /* already gone */ } }
+      else { execFile('taskkill', args, () => undefined); }
+    } else { try { process.kill(-child.pid, 'SIGINT'); } catch { child.kill('SIGINT'); } }
   }
 
-  dispose() { this.ended = true; this.stop(); this.terminal?.dispose(); }
+  dispose(sync = false) { this.ended = true; this.stop(sync); this.terminal?.dispose(); }
+}
+
+/**
+ * Stops an app the Preview didn't start (found answering at its address, often a dotnet watch left by a window
+ * reloaded on Windows): the process listening on the address's port, when it's the app (its own name or dotnet),
+ * and the dotnet processes above it (dotnet watch). False when nothing was stopped.
+ */
+export async function stopListening(url: string, appName: string): Promise<boolean> {
+  const port = Number(new URL(url).port || (url.startsWith('https') ? 443 : 80));
+  if (process.platform === 'win32') {
+    const script = `$ErrorActionPreference='SilentlyContinue'
+$c = Get-NetTCPConnection -LocalPort ${port} -State Listen | Select-Object -First 1
+if (-not $c) { exit 3 }
+$p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)"
+$n = [IO.Path]::GetFileNameWithoutExtension($p.Name)
+if ($n -ne '${appName.replace(/'/g, "''")}' -and $n -ne 'dotnet') { exit 4 }
+$top = $p
+while ($true) { $up = Get-CimInstance Win32_Process -Filter "ProcessId=$($top.ParentProcessId)"; if ($up -and $up.Name -eq 'dotnet.exe') { $top = $up } else { break } }
+taskkill /pid $top.ProcessId /T /F | Out-Null
+exit 0`;
+    return new Promise((resolve) => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 15000 }, (e) => resolve(!e)));
+  }
+  return new Promise((resolve) => execFile('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], (e, out) => {
+    const pid = Number(String(out).trim().split('\n')[0]);
+    if (e || !pid) { resolve(false); return; }
+    execFile('ps', ['-o', 'ppid=,command=', '-p', String(pid)], (_e2, ps) => {
+      const ppid = Number(String(ps).trim().split(/\s+/)[0]);
+      try { process.kill(pid, 'SIGINT'); } catch { /* gone */ }
+      execFile('ps', ['-o', 'command=', '-p', String(ppid)], (_e3, cmd) => {
+        if (/dotnet.*watch/.test(String(cmd))) { try { process.kill(ppid, 'SIGINT'); } catch { /* gone */ } }
+        resolve(true);
+      });
+    });
+  }));
 }
 
 /** Where the Preview opens next to the page being edited (`izzyblazor.preview.position`). */
@@ -206,7 +244,7 @@ export class Preview implements vscode.Disposable {
       vscode.workspace.onDidSaveTextDocument((d) => { if (d.fileName.endsWith('.razor')) { stale(); } }));
   }
 
-  dispose() { this.run?.dispose(); this.panel?.dispose(); this.relay?.relay.close(); this.subs.forEach((d) => d.dispose()); }
+  dispose() { this.run?.dispose(true); this.panel?.dispose(); this.relay?.relay.close(); this.subs.forEach((d) => d.dispose()); }
 
   private async frameBase(target: string): Promise<string | undefined> {
     if (this.relay?.target !== target) {
@@ -554,11 +592,21 @@ export class Preview implements vscode.Disposable {
     void this.panel?.webview.postMessage({ type: 'theme', theme: theme ?? null });
   }
 
-  stop() {
+  /** Stop: the app this started, or one it found already running (often one a reloaded window left behind). */
+  async stop() {
+    const outside = !this.run?.running ? this.attached : undefined;
     this.run?.dispose();
     this.run = undefined;
     this.attached = undefined;
-    this.update();
+    void this.update();
+    if (outside) {
+      const name = path.basename(outside.project.csproj.fsPath, '.csproj');
+      const stopped = await stopListening(outside.url, name);
+      this.log(stopped ? `Preview: stopped ${outside.project.name}, which was running at ${outside.url}.` : `Preview: couldn’t stop ${outside.project.name} at ${outside.url}.`);
+      if (!stopped) {
+        void vscode.window.showWarningMessage(`${outside.project.name} was started outside the Preview, and the Preview couldn’t stop it. Stop it where it was started, such as its terminal or the debugger.`);
+      }
+    }
   }
 
   /** The page's address from its @page, with remembered values for any {parameters}; undefined when it has none. */

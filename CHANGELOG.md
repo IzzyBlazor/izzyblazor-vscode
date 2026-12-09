@@ -50,6 +50,7 @@ The first public version of IzzyBlazor for VS Code.
 - **Follow editor** keeps the preview on the page you're editing, and the address follows links you click. Going back to the file of the page you clicked through to (`/deals/5`) keeps that address.
 - **Open This Page's File** in the preview's toolbar opens the `.razor` file of the page it shows.
 - The preview's toolbar is one row. The address field holds Reload, the page's file (`Deals/Detail.razor`, click to open it) and the **Follow Editor** toggle. Then the size (Phone, Tablet, Desktop, with Rotate for the first two), Open in Browser, where the preview opens and the app's output, and at the end a **Live** pill with **Stop**, a red square. In a narrow panel the file and the tools move to a ⋯ menu.
+- **Stop** (in the Preview and the Project view's title bar) stops your app even when it was already running when the Preview found it, such as one left from before a window reload. Closing or reloading the window stops the app the Preview started.
 - The preview opens beside, above or below the page you're editing: the layout button in its toolbar, or the `izzyblazor.preview.position` setting. Move it somewhere else yourself and it opens there again.
 
 ### Safe changes
