@@ -414,7 +414,6 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         const item = new vscode.TreeItem(`Check as ${node.who?.name ?? 'Me'}`, C.None);
         item.id = 'audit#checkAs';
         item.iconPath = new vscode.ThemeIcon('person');
-        item.description = 'Change…';
         item.tooltip = node.who
           ? `The next check opens pages as ${node.who.name}, through izzy’s preview. Your own account isn’t used. Click to choose someone else.`
           : 'The next check opens pages as you: signed out, or with the sign-in izzy keeps for audits. Click to check them as someone else, such as a role.';
@@ -437,11 +436,9 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         const n = p.findings.length;
         const item = new vscode.TreeItem(p.as ? `${p.path} as ${p.as.name}` : p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 ? C.Expanded : C.Collapsed) : C.None);
         item.id = `audit#${pageKey(p)}`;
-        item.description = [
-          p.blocked && p.as ? 'not allowed: skipped' : p.blocked?.why === 'signIn' ? 'needs sign-in' : p.blocked ? 'the account can’t open it' : p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems found',
-          p.signedInAs !== undefined && !p.blocked ? 'signed in' : undefined,
-          p.title && p.title !== p.path && !p.blocked ? p.title : undefined,
-        ].filter(Boolean).join(' · ');
+        // One short result: the page's title, who it was checked as and when are in the tooltip.
+        item.description = p.blocked && p.as ? 'not allowed' : p.blocked?.why === 'signIn' ? 'needs sign-in' : p.blocked ? 'can’t open it'
+          : p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems';
         item.iconPath = p.blocked ? new vscode.ThemeIcon('lock', new vscode.ThemeColor('problemsWarningIcon.foreground'))
           : new vscode.ThemeIcon(p.failed.length ? 'warning' : n ? 'browser' : 'pass',
             p.failed.length ? new vscode.ThemeColor('problemsWarningIcon.foreground') : n ? undefined : new vscode.ThemeColor('testing.iconPassed'));
