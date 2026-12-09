@@ -349,13 +349,6 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
   readonly onDidChangeTreeData = this.emitter.event;
   constructor(private readonly audit: Audit) {}
   refresh() { this.emitter.fire(undefined); }
-  /**
-   * Expand All (VS Code has only Collapse All): the pages are drawn again open, under new ids, since VS Code
-   * keeps a row's own open or closed state for an id it has seen. Findings stay closed: their elements are many.
-   */
-  private round = 0;
-  private open = false;
-  expandAll() { this.round++; this.open = true; this.refresh(); }
 
   getChildren(node?: Node): Node[] {
     const a = this.audit;
@@ -442,8 +435,8 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
       case 'page': {
         const p = node.page;
         const n = p.findings.length;
-        const item = new vscode.TreeItem(p.as ? `${p.path} as ${p.as.name}` : p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 || this.open ? C.Expanded : C.Collapsed) : C.None);
-        item.id = `audit#${this.round}#${pageKey(p)}`;
+        const item = new vscode.TreeItem(p.as ? `${p.path} as ${p.as.name}` : p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 ? C.Expanded : C.Collapsed) : C.None);
+        item.id = `audit#${pageKey(p)}`;
         item.description = [
           p.blocked && p.as ? 'not allowed: skipped' : p.blocked?.why === 'signIn' ? 'needs sign-in' : p.blocked ? 'the account can’t open it' : p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems found',
           p.signedInAs !== undefined && !p.blocked ? 'signed in' : undefined,
@@ -597,7 +590,7 @@ export class Audit implements vscode.Disposable {
   private past: { label: string; latest: { pages: PageGroup[]; fixed: Fixed[] | number | undefined; report: vscode.Uri | undefined } } | undefined;
 
   constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: Izzy, private readonly account: Account) {
-    this.view = vscode.window.createTreeView('izzy.accessibility', { treeDataProvider: this.tree, showCollapseAll: true });
+    this.view = vscode.window.createTreeView('izzy.accessibility', { treeDataProvider: this.tree, showCollapseAll: false });
     this.disposables.push(this.view, this.diagnostics, contrastChecks.onDidChange(() => this.tree.refresh()));
     const watcher = vscode.workspace.createFileSystemWatcher('**/*.razor');
     let timer: NodeJS.Timeout | undefined;
@@ -1257,7 +1250,6 @@ export class Audit implements vscode.Disposable {
   }
 
   /** Expand All in the view's title bar: every page open to its findings. */
-  expandAll() { this.tree.expandAll(); }
 
   clear() {
     this.past = undefined;

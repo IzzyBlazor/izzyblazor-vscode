@@ -194,7 +194,6 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.audit.rerun', () => audit.rerun());
   cmd('izzy.audit.rerunPage', (node) => audit.rerunPage(node));
   cmd('izzy.audit.clear', () => audit.clear());
-  cmd('izzy.audit.expandAll', () => audit.expandAll());
   cmd('izzy.audit.openReport', () => audit.openReport());
   cmd('izzy.audit.openPageReport', (node) => audit.openPageReport(node));
   cmd('izzy.audit.pastAudits', () => audit.pastAudits());
