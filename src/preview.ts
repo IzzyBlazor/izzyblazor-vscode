@@ -28,6 +28,8 @@ export interface PreviewHost {
   addSignIn(project: ProjectInfo): void;
   /** Add a Person to Preview As…: Settings › Sign-in › People to preview as. */
   addPersona(project: ProjectInfo): void;
+  /** Check This Page as Everyone: the accessibility audit of the page shown, once as each role. */
+  checkEveryone(project: ProjectInfo, page: string): void;
 }
 
 /** The token a run the extension starts gets (the app reads IZZY_PREVIEW_TOKEN; an app started elsewhere writes its own file). */
@@ -662,6 +664,7 @@ export class Preview implements vscode.Disposable {
       if (m.type === 'notNow') { this.needs = undefined; void this.update(); }
       if (m.type === 'addSignIn' && this.project) { this.host?.addSignIn(this.project); }
       if (m.type === 'addPersona' && this.project) { this.host?.addPersona(this.project); }
+      if (m.type === 'checkEveryone' && this.project) { this.host?.checkEveryone(this.project, this.path.split('#')[0] || '/'); }
     });
     this.panel.webview.html = this.html(this.panel.webview);
     if (this.theme) { void this.panel.webview.postMessage({ type: 'theme', theme: this.theme }); }
@@ -934,7 +937,8 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
         }
       }
       // Your own people are made on Settings › Sign-in (the board's A10).
-      h += '<div class="msep" role="separator"></div><button type="button" role="menuitem" data-msg="addPersona"><span class="ck"></span><span class="lines"><span class="n">Add a Person to Preview As…</span></span></button>';
+      h += '<div class="msep" role="separator"></div><button type="button" role="menuitem" data-msg="addPersona"><span class="ck"></span><span class="lines"><span class="n">Add a Person to Preview As…</span></span></button>'
+        + '<button type="button" role="menuitem" data-msg="checkEveryone" title="Check this page’s accessibility once as each role."><span class="ck"></span><span class="lines"><span class="n">Check This Page as Everyone</span></span></button>';
       pmenu.innerHTML = h;
     }
     // Drawn again under the person's focus: keep it on the same row.

@@ -207,6 +207,10 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.audit.signIn', (page?: string, how?: 'window' | 'sample') => audit.signIn(typeof page === 'string' ? page : undefined, how === 'sample' ? 'sample' : 'window'));
   cmd('izzy.audit.signInSample', () => audit.signIn(undefined, 'sample'));
   cmd('izzy.audit.signOut', () => audit.signOut());
+  cmd('izzy.audit.checkAs', () => audit.checkAs());
+  cmd('izzy.audit.checkPageAs', (page: string, as: string, name: string) => audit.checkPageAs(page, as, name));
+  cmd('izzy.audit.checkEveryone', (page?: unknown) => audit.checkEveryone(typeof page === 'string' ? page
+    : (page as { type?: string; page?: { path: string } } | undefined)?.type === 'page' ? (page as { page: { path: string } }).page.path : undefined));
   cmd('izzy.audit.showFinding',(key: string, element?: string) => audit.showFinding(key, element));
 
   const componentData = componentLib = new ComponentData(izzy);
@@ -290,6 +294,7 @@ export async function activate(context: vscode.ExtensionContext) {
     install: async (project) => (await dryRunAndReview(['preview', 'add', '--project', project.csproj.fsPath], project, 'izzy’s preview piece', { build: false })) === 'applied',
     addSignIn: (project) => { void configurePage('auth', project); },
     addPersona: (project) => { void configurePage('auth', project, 'people'); },
+    checkEveryone: (project, page) => { void audit.checkEveryone([page], project); },
   };
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   // The Project view's ▶: the same, with the view's own icon (the editor's title bar keeps the preview icon).

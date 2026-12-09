@@ -10,7 +10,8 @@ import * as vscode from 'vscode';
 import { ContrastResult, contrastChecks, failingChecks, failText } from './contrast';
 import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
-import { CliError, Izzy, jsonIn } from './cli';
+import { CliError, Izzy, jsonIn, Persona, PreviewInfo } from './cli';
+import { pageAccess, accessText } from './pages';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { pickProject, ProjectInfo } from './project';
@@ -164,6 +165,25 @@ export interface PageGroup {
   blocked?: { why: 'signIn' | 'denied'; error?: string; landed?: string };
   /** Audited signed in: as whom (empty when izzy doesn't know, after signing in in a window). */
   signedInAs?: string;
+  /** Checked as someone through izzy's preview (`audit --as`): izzy's header value and the person's short name. */
+  as?: Who;
+  /** Skipped as `as`: who may open the page (in words), and izzy's people who may, to check it as instead. */
+  allowed?: { needs: string; people: Who[] };
+}
+/** Someone the audit checks pages as (`--as`): izzy's header value (`role:Viewer`) and the name shown ("Viewer"). */
+export interface Who { as: string; name: string }
+/** A page's row: the same address checked as two people is two rows. */
+export const pageKey = (g: { path: string; as?: Who }) => g.as ? `${g.path}|${g.as.as}` : g.path;
+/** A person's name as the Preview's menu shows it: a policy's own name, else izzy's. */
+export const whoOf = (p: Persona): Who => ({ as: p.as, name: p.source === 'policy' ? p.as.replace(/^policy:/, '') : p.name });
+/** The line under a person in Check As…, as the Preview's menu words it. */
+function personaLine(p: Persona): string {
+  if (p.as === 'me') { return 'As you, signed out or with the sign-in izzy keeps for audits'; }
+  if (p.as === 'signed-out') { return 'A visitor'; }
+  if (p.source === 'derived') { return p.user ? `Acts as ${p.user}` : 'A made-up person'; }
+  if (p.source === 'policy') { return [p.name !== whoOf(p).name ? p.name : '', p.roles.join(', ')].filter(Boolean).join(' · '); }
+  const claims = Object.entries(p.claims ?? {}).map(([k, v]) => `claim ${k}=${v}`);
+  return ([p.roles.join(', '), ...claims].filter(Boolean).join(' + ') + (p.user ? ` · ${p.user}` : '')) || 'A made-up person';
 }
 export interface Fixed { pagePath: string; label: string; }
 
@@ -206,14 +226,14 @@ export function auditHeader(pages: PageGroup[], past?: string): string | undefin
   return [past ?? '', total ? plural(total, 'problem') : 'No problems', past ? '' : when].filter(Boolean).join(' · ');
 }
 
-export function groupPages(result: AuditResult, routes: Route[], at: string): PageGroup[] {
+export function groupPages(result: AuditResult, routes: Route[], at: string, as?: Who): PageGroup[] {
   const newIds = idSet(result.baseline?.new);
   const groups = new Map<string, PageGroup>();
   for (const page of result.pages ?? []) {
     const p = pathOf(page.url);
     let g = groups.get(p);
     if (!g) {
-      g = { path: p, url: page.url, title: page.title, at, failed: [], variants: [], findings: [], manual: [], route: matchRoute(p, routes) };
+      g = { path: p, url: page.url, title: page.title, at, failed: [], variants: [], findings: [], manual: [], route: matchRoute(p, routes), as };
       groups.set(p, g);
     }
     g.title ??= page.title;
@@ -231,7 +251,7 @@ export function groupPages(result: AuditResult, routes: Route[], at: string): Pa
     for (const v of page.violations ?? []) {
       let f = g.findings.find((x) => x.violation.id === v.id);
       if (!f) {
-        f = { key: `${p}#${v.id}`, pagePath: p, violation: { ...v, nodes: [] }, elements: [], isNew: false };
+        f = { key: `${pageKey(g)}#${v.id}`, pagePath: p, violation: { ...v, nodes: [] }, elements: [], isNew: false };
         g.findings.push(f);
       }
       for (const n of v.nodes ?? []) {
@@ -291,6 +311,8 @@ type Node =
   | { type: 'failed'; text: string }
   | { type: 'blocked'; page: PageGroup }
   | { type: 'action'; action: SignInAction; page: PageGroup }
+  | { type: 'checkAs'; who: Who | undefined }
+  | { type: 'asAction'; who: Who | 'everyone'; page: PageGroup }
   | { type: 'manual'; page: PageGroup }
   | { type: 'manualRule'; check: ManualCheck }
   | { type: 'manualNode'; node: AuditNode }
@@ -338,6 +360,9 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
     if (!node) {
       const out: Node[] = [];
       if (a.running) { out.push({ type: 'running', label: a.running }); }
+      // Who the next check is as (the board's "Check as [Viewer ▾]"), once there's something checked or someone picked.
+      const who = a.checkingAs();
+      if (a.pages.length || who) { out.push({ type: 'checkAs', who }); }
       // The theme's own contrast, as the Appearance page last measured it: one row for each app whose theme fails a check.
       const themes = contrastChecks.failing();
       out.push(...themes.map((result) => ({ type: 'theme' as const, result, several: themes.length > 1 })));
@@ -347,6 +372,11 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
     }
     switch (node.type) {
       case 'page': {
+        if (node.page.blocked && node.page.as) {
+          // Skipped as someone: who may open it instead, and the page checked as each role.
+          const people = node.page.allowed?.people ?? [];
+          return [{ type: 'blocked', page: node.page }, ...people.map((who) => ({ type: 'asAction' as const, who, page: node.page })), { type: 'asAction', who: 'everyone', page: node.page }];
+        }
         if (node.page.blocked) {
           return [{ type: 'blocked', page: node.page }, ...a.signInActions(node.page).map((action) => ({ type: 'action' as const, action, page: node.page }))];
         }
@@ -385,13 +415,35 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         item.command = { command: 'izzy.editTheme', title: 'Open Appearance', arguments: [{ tab: 'theme', csproj: r.csproj }] };
         return item;
       }
+      case 'checkAs': {
+        const item = new vscode.TreeItem(`Check as ${node.who?.name ?? 'Me'}`, C.None);
+        item.id = 'audit#checkAs';
+        item.iconPath = new vscode.ThemeIcon('person');
+        item.description = 'Change…';
+        item.tooltip = node.who
+          ? `The next check opens pages as ${node.who.name}, through izzy’s preview. Your own account isn’t used. Click to choose someone else.`
+          : 'The next check opens pages as you: signed out, or with the sign-in izzy keeps for audits. Click to check them as someone else, such as a role.';
+        item.command = { command: 'izzy.audit.checkAs', title: 'Check As…' };
+        return item;
+      }
+      case 'asAction': {
+        const everyone = node.who === 'everyone';
+        const label = everyone ? 'Check as Everyone' : `Check as ${(node.who as Who).name}`;
+        const item = new vscode.TreeItem(label, C.None);
+        item.iconPath = new vscode.ThemeIcon(everyone ? 'organization' : 'person');
+        item.tooltip = everyone ? `Check ${node.page.path} once as each role, one after another.` : `Check ${node.page.path} as ${(node.who as Who).name}, who may open it.`;
+        item.command = everyone
+          ? { command: 'izzy.audit.checkEveryone', title: label, arguments: [node.page.path] }
+          : { command: 'izzy.audit.checkPageAs', title: label, arguments: [node.page.path, (node.who as Who).as, (node.who as Who).name] };
+        return item;
+      }
       case 'page': {
         const p = node.page;
         const n = p.findings.length;
-        const item = new vscode.TreeItem(p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 || this.open ? C.Expanded : C.Collapsed) : C.None);
-        item.id = `audit#${this.round}#${p.path}`;
+        const item = new vscode.TreeItem(p.as ? `${p.path} as ${p.as.name}` : p.path, p.blocked ? C.Expanded : n || p.failed.length || p.manual.length ? (this.audit.pages.length === 1 || this.open ? C.Expanded : C.Collapsed) : C.None);
+        item.id = `audit#${this.round}#${pageKey(p)}`;
         item.description = [
-          p.blocked?.why === 'signIn' ? 'needs sign-in' : p.blocked ? 'the account can’t open it' : p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems found',
+          p.blocked && p.as ? 'not allowed: skipped' : p.blocked?.why === 'signIn' ? 'needs sign-in' : p.blocked ? 'the account can’t open it' : p.failed.length ? 'didn’t load' : n ? plural(n, 'problem') : 'no problems found',
           p.signedInAs !== undefined && !p.blocked ? 'signed in' : undefined,
           p.title && p.title !== p.path && !p.blocked ? p.title : undefined,
         ].filter(Boolean).join(' · ');
@@ -402,7 +454,8 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
         tip.appendMarkdown(`**${p.path}**${p.title ? ` · ${p.title}` : ''}\n\n`);
         tip.appendMarkdown(p.route ? `File: \`${vscode.workspace.asRelativePath(p.route.uri)}\`\n\n` : 'No .razor file in this app has a route for this address.\n\n');
         tip.appendMarkdown(p.blocked ? `Tried ${new Date(p.at).toLocaleString()}, not checked` : `Checked ${new Date(p.at).toLocaleString()}`);
-        if (p.signedInAs !== undefined && !p.blocked) { tip.appendMarkdown(p.signedInAs ? `, signed in as ${p.signedInAs}` : ', signed in'); }
+        if (p.as) { tip.appendMarkdown(`, as ${p.as.name} through izzy’s preview`); }
+        else if (p.signedInAs !== undefined && !p.blocked) { tip.appendMarkdown(p.signedInAs ? `, signed in as ${p.signedInAs}` : ', signed in'); }
         item.tooltip = tip;
         item.contextValue = p.route ? 'auditPage:file' : 'auditPage';
         return item;
@@ -442,6 +495,15 @@ class AuditTree implements vscode.TreeDataProvider<Node> {
       }
       case 'blocked': {
         const b = node.page.blocked!;
+        if (node.page.as) {
+          const allowed = node.page.allowed;
+          const item = new vscode.TreeItem(`${node.page.as.name} can’t open this page, so it wasn’t checked`, C.None);
+          item.iconPath = new vscode.ThemeIcon('info');
+          item.description = allowed ? `${allowed.needs} may open it` : undefined;
+          item.tooltip = [allowed ? `${allowed.needs} may open ${node.page.path}.${allowed.people.length ? ' Check it as one of them, or as each role.' : ' Check it as each role.'}` : undefined,
+            b.landed ? `The check ended up at ${b.landed}.` : undefined].filter(Boolean).join('\n\n') || undefined;
+          return item;
+        }
         const item = new vscode.TreeItem(b.why === 'signIn' ? 'This page needs sign-in, so it wasn’t checked' : 'The account can’t open this page, so it wasn’t checked', C.None);
         item.iconPath = new vscode.ThemeIcon('info');
         item.tooltip = [b.error, b.landed ? `The check ended up at ${b.landed}.` : undefined].filter(Boolean).join('\n\n') || undefined;
@@ -519,7 +581,9 @@ export class Audit implements vscode.Disposable {
   /** The last results.json for each scope (a path, or 'site'), for --baseline. */
   private scopes: Record<string, string> = {};
   private routes = new Map<string, Route[]>();
-  private lastRun: { project: ProjectInfo; paths: string[]; site: boolean } | undefined;
+  private lastRun: { project: ProjectInfo; paths: string[]; site: boolean; as?: Who } | undefined;
+  /** izzy's `preview --json` for the app last read: who pages can be checked as. */
+  private preview: { root: string; info: PreviewInfo } | undefined;
   /** The app has a sample user izzy can sign in as (its kit names one), and a sign-in is kept for its audits. */
   private signInState = { sample: false, kept: false };
   private readonly tree = new AuditTree(this);
@@ -583,7 +647,7 @@ export class Audit implements vscode.Disposable {
     const active = vscode.window.activeTextEditor?.document.uri;
     const recent = this.context.workspaceState.get<string[]>(`izzy.audit.recent:${project.root.fsPath}`, []);
 
-    type Pick = vscode.QuickPickItem & { run?: () => Promise<void> };
+    type Pick = vscode.QuickPickItem & { run?: () => Promise<unknown> };
     const rel = (u: vscode.Uri) => vscode.workspace.asRelativePath(u, false);
     const routeItem = (r: Route, description?: string): Pick => ({
       label: r.template, description: description ?? rel(r.uri),
@@ -725,34 +789,175 @@ export class Audit implements vscode.Disposable {
   }
 
   async rerun() {
-    if (this.lastRun) { await this.start(this.lastRun.project, this.lastRun.paths, this.lastRun.site); }
+    if (this.lastRun) { await this.start(this.lastRun.project, this.lastRun.paths, this.lastRun.site, undefined, { as: this.lastRun.as ?? null }); }
     else { await this.pick(); }
   }
 
   async rerunPage(node?: Node) {
     const project = this.project ?? (await pickProject({ requireIzzy: true }));
-    if (project && node?.type === 'page') { await this.start(project, [node.page.path], false); }
+    if (project && node?.type === 'page') { await this.start(project, [node.page.path], false, undefined, { as: node.page.as ?? null }); }
+  }
+
+  // ---- Checking as someone (izzy's preview people, `audit --as`)
+
+  /** Who the next check is as, for the app shown: undefined is you. */
+  checkingAs(project = this.project): Who | undefined {
+    return project ? this.context.workspaceState.get<Who>(`izzy.audit.as:${project.root.fsPath}`) : undefined;
+  }
+
+  private async setCheckingAs(project: ProjectInfo, who: Who | undefined) {
+    await this.context.workspaceState.update(`izzy.audit.as:${project.root.fsPath}`, who);
+    this.tree.refresh();
+  }
+
+  /** izzy's people for the app, read fresh (the accounts and .izzy/preview.json change outside the extension). */
+  private async readPeople(project: ProjectInfo): Promise<PreviewInfo | undefined> {
+    try {
+      const info = await vscode.window.withProgress({ location: { viewId: 'izzy.accessibility' } },
+        () => this.izzy.json<PreviewInfo>(['preview', '--project', project.csproj.fsPath], { cwd: project.root.fsPath }));
+      this.preview = { root: project.root.fsPath, info };
+      return info;
+    } catch (e) {
+      const c = await vscode.window.showErrorMessage('izzy couldn’t list who to check your app’s pages as. The IzzyBlazor log has the details.', 'Show Log');
+      if (c) { void vscode.commands.executeCommand('izzy.showOutput'); }
+      return undefined;
+    }
+  }
+
+  /**
+   * Whether pages can be checked as someone else: the app has sign-in and izzy's preview piece. When not, says so,
+   * with the way to it (Settings › Sign-in, where the piece is added and reviewed).
+   */
+  private async canCheckAs(project: ProjectInfo, info: PreviewInfo): Promise<boolean> {
+    if (info.warningsDetail?.some((w) => w.id === 'preview-no-login')) {
+      const c = await vscode.window.showInformationMessage(`${project.name} has no sign-in, so every visitor sees the same pages. There’s no one else to check them as.`, 'Add Individual Accounts…');
+      if (c) { void vscode.commands.executeCommand('izzy.configure', { id: 'auth' }); }
+      return false;
+    }
+    if (!info.installed) {
+      const c = await vscode.window.showInformationMessage(`izzy’s preview piece isn’t in ${project.name}’s Program.cs yet, so the audit can only check pages as you. Add it on the Settings page’s Sign-in tab.`, 'Add to Program.cs…');
+      if (c) { void vscode.commands.executeCommand('izzy.configure', { id: 'auth', way: 'people' }); }
+      return false;
+    }
+    return true;
+  }
+
+  /** Check As…: the view's Check as row and its title menu. Picking someone checks the last pages again as them. */
+  async checkAs() {
+    const project = this.project ?? (await pickProject({ requireIzzy: true }));
+    if (!project) { return; }
+    const info = await this.readPeople(project);
+    if (!info) { return; }
+    const current = this.checkingAs(project)?.as ?? 'me';
+    type Pick = vscode.QuickPickItem & { who?: Who | 'everyone' | 'add' };
+    const items: Pick[] = [];
+    for (const [source, title] of [['builtin', 'Built-in'], ['derived', 'Roles'], ['policy', 'Policies · someone who has it'], ['custom', 'Your own']] as const) {
+      const list = info.personas.filter((p) => p.source === source);
+      if (!list.length) { continue; }
+      items.push({ label: title, kind: vscode.QuickPickItemKind.Separator });
+      for (const p of list) {
+        const who = whoOf(p);
+        items.push({ label: `${p.as === current ? '$(check)' : '$(blank)'} ${who.name}`, description: personaLine(p), who });
+      }
+    }
+    items.push({ label: '', kind: vscode.QuickPickItemKind.Separator },
+      { label: '$(organization) Everyone', description: 'Each page once as each role, one after another', who: 'everyone' },
+      { label: '$(add) Add a Person to Check As…', who: 'add' });
+    const pick = await vscode.window.showQuickPick(items, { title: 'Check As', placeHolder: 'Who should the audit open pages as?' });
+    if (!pick?.who) { return; }
+    if (pick.who === 'add') { void vscode.commands.executeCommand('izzy.configure', { id: 'auth', way: 'people' }); return; }
+    const paths = this.lastRun?.project.root.fsPath === project.root.fsPath ? this.lastRun.paths : [...new Set(this.pages.map((g) => g.path))];
+    if (pick.who === 'everyone') {
+      if (!paths.length) { return this.pick(project); }
+      await this.checkEveryone(paths, project);
+      return;
+    }
+    const who = pick.who.as === 'me' ? undefined : pick.who;
+    if (who && !(await this.canCheckAs(project, info))) { return; }
+    await this.setCheckingAs(project, who);
+    if (paths.length && !this.lastRun?.site) { await this.start(project, paths, false, undefined, { as: who ?? null }); }
+  }
+
+  /** A skipped page's Check as <someone> who may open it. */
+  async checkPageAs(pagePath: string, as: string, name: string) {
+    const project = this.project ?? (await pickProject({ requireIzzy: true }));
+    if (project) { await this.start(project, [pagePath], false, undefined, { as: { as, name } }); }
+  }
+
+  /**
+   * Check as Everyone: the pages once as each of izzy's role people, one run after another, then one message
+   * for them all. From a skipped page, the view's Check As… and the Preview's person menu.
+   */
+  async checkEveryone(pathsArg?: string[] | string, projectArg?: ProjectInfo) {
+    const project = projectArg ?? this.project ?? (await pickProject({ requireIzzy: true }));
+    if (!project) { return; }
+    const paths = typeof pathsArg === 'string' ? [pathsArg] : pathsArg?.length ? pathsArg : this.lastRun?.paths ?? [];
+    if (!paths.length) { return this.pick(project); }
+    const info = await this.readPeople(project);
+    if (!info || !(await this.canCheckAs(project, info))) { return; }
+    const people = info.personas.filter((p) => p.source === 'derived').map(whoOf);
+    if (!people.length) {
+      void vscode.window.showInformationMessage(`${project.name} has no roles yet, so there’s no one to check ${paths.join(', ')} as. Give a policy or an account a role first.`);
+      return;
+    }
+    const done: { who: Who; groups: PageGroup[] }[] = [];
+    for (const who of people) {
+      const groups = await this.start(project, paths, false, undefined, { as: who, quiet: true, of: `${done.length + 1} of ${people.length}` });
+      if (!groups) { break; }
+      done.push({ who, groups });
+    }
+    if (!done.length) { return; }
+    const what = paths.length === 1 ? paths[0] : plural(paths.length, 'page');
+    const parts = done.map(({ who, groups }) => {
+      const problems = groups.reduce((s, g) => s + g.findings.length, 0);
+      return `${who.name}: ${groups.every((g) => g.blocked) ? 'not allowed' : problems ? plural(problems, 'problem') : 'no problems'}`;
+    });
+    const stopped = done.length < people.length ? ` The checks stopped after ${plural(done.length, 'role')}.` : '';
+    const c = await vscode.window.showInformationMessage(`izzy checked ${what} as ${plural(done.length, 'role')}. ${parts.join('; ')}.${stopped}`,
+      ...(done.some(({ groups }) => groups.some((g) => g.findings.length)) ? ['Show Problems'] : []));
+    if (c === 'Show Problems') { void vscode.commands.executeCommand('workbench.actions.view.problems'); }
+  }
+
+  /** Who may open a page skipped as someone, read from its file, and izzy's people who may: to check it as them instead. */
+  private async allowedFor(g: PageGroup, project: ProjectInfo): Promise<PageGroup['allowed']> {
+    if (!g.route) { return undefined; }
+    const access = pageAccess(g.route.uri.fsPath, await readText(g.route.uri), project.root.fsPath);
+    if (access.kind === 'everyone') { return undefined; }
+    const people = this.preview?.root === project.root.fsPath ? this.preview.info.personas : [];
+    const derived = people.filter((p) => p.source === 'derived');
+    const may = access.kind === 'policy' ? people.filter((p) => p.source === 'policy' && p.as.toLowerCase() === `policy:${access.policy}`.toLowerCase())
+      : access.kind === 'roles' ? derived.filter((p) => p.roles.some((r) => access.roles.includes(r)))
+        : derived.slice(0, 1);
+    return { needs: accessText(access), people: may.map(whoOf).filter((w) => w.as !== g.as?.as).slice(0, 3) };
   }
 
   // ---- Running
 
-  async start(project: ProjectInfo, paths: string[], site: boolean, signIn?: 'window' | 'sample') {
+  /**
+   * Runs izzy's audit. `opts.as`: the person to check as (null: you; left out: the app's Check as). `quiet`: no message
+   * at the end (Check as Everyone says one for all). Returns the pages checked, or undefined when nothing was.
+   */
+  async start(project: ProjectInfo, paths: string[], site: boolean, signIn?: 'window' | 'sample', opts: { as?: Who | null; quiet?: boolean; of?: string } = {}): Promise<PageGroup[] | undefined> {
     if (this.running) {
       void vscode.window.showInformationMessage('An audit is already running.');
-      return;
+      return undefined;
     }
+    // Signing in is as you; else the person asked for, or the one picked in the view.
+    const as = signIn ? undefined : opts.as === undefined ? this.checkingAs(project) : opts.as ?? undefined;
+    if (as && this.preview?.root !== project.root.fsPath) { await this.readPeople(project); }
     // A free account's one-page audit has verdicts, tasks.md and the comparison; the whole app needs Pro.
     const extras = site ? hasPro(this.account.state.plan) : isSignedIn(this.account.state.plan);
-    const scope = site ? 'site' : paths.join(' ');
+    const scope = (site ? 'site' : paths.join(' ')) + (as ? `|${as.as}` : '');
     const what = site ? 'the whole app' : paths.join(', ');
+    const asWhom = as ? ` as ${as.name}${opts.of ? ` (${opts.of})` : ''}` : '';
     // --json alone writes no files: --out names the folder for report.md, results.json and tasks.md.
     const out = path.join(project.root.fsPath, '.izzy', 'audit', new Date().toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z'));
     const signInArgs = signIn === 'sample' ? ['--login', 'sample'] : signIn ? ['--login'] : [];
-    const args = ['audit', ...paths, '--run', ...(site ? ['--site'] : []), ...signInArgs, '--project', project.csproj.fsPath, '--json', '--out', out];
+    const args = ['audit', ...paths, '--run', ...(site ? ['--site'] : []), ...signInArgs, ...(as ? ['--as', as.as] : []), '--project', project.csproj.fsPath, '--json', '--out', out];
     // report.html has a picture of each element.
     const baseline = this.scopes[scope] ? ['--baseline', this.scopes[scope]] : [];
     const proArgs = extras ? ['--format', 'md,json,tasks,html', ...baseline] : [];
-    this.lastRun = { project, paths, site };
+    this.lastRun = { project, paths, site, as };
     if (this.past) { this.backToLatest(); }
     if (!site) {
       const key = `izzy.audit.recent:${project.root.fsPath}`;
@@ -760,7 +965,7 @@ export class Audit implements vscode.Disposable {
       void this.context.workspaceState.update(key, [...paths, ...recent.filter((p) => !paths.includes(p))].slice(0, 10));
     }
     const started = Date.now();
-    this.running = signIn === 'window' ? `Signing in to audit ${what}…` : signIn ? `Auditing ${what} as the sample user…` : `Auditing ${what}…`;
+    this.running = signIn === 'window' ? `Signing in to audit ${what}…` : signIn ? `Auditing ${what} as the sample user…` : `Auditing ${what}${asWhom}…`;
     this.tree.refresh();
     void vscode.commands.executeCommand('izzy.accessibility.focus');
 
@@ -768,7 +973,7 @@ export class Audit implements vscode.Disposable {
       const captured = await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification, cancellable: true,
-          title: signIn === 'window' ? `Auditing ${what}: sign in to your app in the window izzy opens` : signIn ? `Auditing ${what} as the sample user` : `Auditing ${what}`,
+          title: signIn === 'window' ? `Auditing ${what}: sign in to your app in the window izzy opens` : signIn ? `Auditing ${what} as the sample user` : `Auditing ${what}${asWhom}`,
         },
         async (progress, token) => {
           // izzy's instructions for the sign-in window come on stderr, so they show here while it's open.
@@ -779,7 +984,7 @@ export class Audit implements vscode.Disposable {
       // izzy has finished: stop the spinner now, before any message that waits to be closed.
       this.running = undefined;
       this.tree.refresh();
-      if (captured.cancelled) { void vscode.window.showInformationMessage('Audit stopped.'); return; }
+      if (captured.cancelled) { void vscode.window.showInformationMessage('Audit stopped.'); return undefined; }
 
       let result: AuditResult | undefined;
       // The run's progress and any notices can surround the JSON on stdout.
@@ -792,7 +997,14 @@ export class Audit implements vscode.Disposable {
           if (c === 'Show Log') { void vscode.commands.executeCommand('izzy.showOutput'); }
           return;
         }
-        if (await this.buildFailed(captured.stderr, project)) { return; }
+        if (await this.buildFailed(captured.stderr, project)) { return undefined; }
+        if (as && captured.code === 1) {
+          // The app didn't say it was previewed (izzy's piece missing or misplaced), or it refused the person.
+          const c = await vscode.window.showErrorMessage(`izzy couldn’t check ${what} as ${as.name}, so nothing was checked. ${message}`, 'Check as Me', 'Show Log');
+          if (c === 'Check as Me') { await this.setCheckingAs(project, undefined); return this.start(project, paths, site, undefined, { as: null }); }
+          if (c === 'Show Log') { void vscode.commands.executeCommand('izzy.showOutput'); }
+          return undefined;
+        }
         if (signIn && captured.code === 1) {
           // The sample user: no such kit, a setting missing, or the form refused. The window: closed, or 15 minutes went by.
           const c = signIn === 'sample'
@@ -800,18 +1012,19 @@ export class Audit implements vscode.Disposable {
             : await vscode.window.showWarningMessage('Sign-in didn’t finish, so nothing was checked. The window was closed, or 15 minutes went by.', 'Try Again', 'Show Log');
           if (c === 'Sign In…' || c === 'Try Again') { await this.start(project, paths, site, 'window'); }
           if (c === 'Show Log') { void vscode.commands.executeCommand('izzy.showOutput'); }
-          return;
+          return undefined;
         }
-        if (await handleCliError(this.account, new CliError(captured.code, message, captured.stderr))) { await this.start(project, paths, site, signIn); }
-        return;
+        if (await handleCliError(this.account, new CliError(captured.code, message, captured.stderr))) { return this.start(project, paths, site, signIn, opts); }
+        return undefined;
       }
 
       const at = result.at ?? new Date().toISOString();
       const routes = await this.routesOf(project);
-      const groups = groupPages(result, routes, at);
-      // A new run replaces the pages it covered and keeps the others (page by page adds up).
-      const fresh = new Set(groups.map((g) => g.path));
-      this.pages = [...groups, ...(this.project?.root.fsPath === project.root.fsPath ? this.pages.filter((p) => !fresh.has(p.path)) : [])];
+      const groups = groupPages(result, routes, at, as);
+      for (const g of groups) { if (g.blocked && g.as) { g.allowed = await this.allowedFor(g, project); } }
+      // A new run replaces the pages it covered, as the same person, and keeps the others (page by page adds up).
+      const fresh = new Set(groups.map(pageKey));
+      this.pages = [...groups, ...(this.project?.root.fsPath === project.root.fsPath ? this.pages.filter((p) => !fresh.has(pageKey(p))) : [])];
       this.project = project;
       this.fixed = fixedList(result);
       this.report = await this.reportFolder(project, result, started);
@@ -820,7 +1033,8 @@ export class Audit implements vscode.Disposable {
       this.publish();
       this.save();
       // Don't wait on the message: it only settles when it's closed, which may be never.
-      void this.announce(groups, result);
+      if (!opts.quiet) { void this.announce(groups, result); }
+      return groups;
     } finally {
       this.running = undefined;
       this.tree.refresh();
@@ -876,6 +1090,15 @@ export class Audit implements vscode.Disposable {
 
   private async announce(groups: PageGroup[], result: AuditResult) {
     const blocked = groups.filter((g) => g.blocked);
+    const as = groups[0]?.as;
+    if (as && blocked.length === groups.length && blocked.length) {
+      const one = blocked.length === 1 ? blocked[0].path : undefined;
+      const people = blocked[0].allowed?.people ?? [];
+      const c = await vscode.window.showWarningMessage(`${as.name} can’t open ${one ?? 'these pages'}, so nothing was checked.`, ...people.slice(0, 1).map((w) => `Check as ${w.name}`), 'Check as Everyone');
+      if (c === 'Check as Everyone') { await this.checkEveryone(groups.map((g) => g.path)); }
+      else if (c && people[0]) { await this.checkPageAs(blocked[0].path, people[0].as, people[0].name); }
+      return;
+    }
     if (blocked.length === groups.length && blocked.length) {
       // Nothing was checked: say why, and offer what fixes it.
       const one = blocked.length === 1 ? blocked[0].path : undefined;
@@ -896,14 +1119,14 @@ export class Audit implements vscode.Disposable {
     const fixedCount = Array.isArray(this.fixed) ? this.fixed.length : this.fixed;
     const checked = groups.filter((g) => !g.blocked);
     const where = checked.length === 1 ? checked[0].path : plural(checked.length, 'page');
-    const signedIn = result.signIn ? (result.signIn.as ? `, signed in as ${result.signIn.as}` : ', signed in') : '';
+    const signedIn = as ? ` as ${as.name}` : result.signIn ? (result.signIn.as ? `, signed in as ${result.signIn.as}` : ', signed in') : '';
     let text = `The audit found ${problems ? plural(problems, 'problem') : 'no problems'} on ${where}${signedIn}.`;
     if (result.baseline && (newCount || fixedCount)) {
       const fixed = fixedCount ?? 0;
       text += ` Since the last audit, ${newCount} ${newCount === 1 ? 'is' : 'are'} new and ${fixed} ${fixed === 1 ? 'was' : 'were'} fixed.`;
     }
     if (failed) { text += ` ${plural(failed, 'page')} didn’t load.`; }
-    if (blocked.length) { text += ` ${plural(blocked.length, 'page')} ${blocked.length === 1 ? 'wasn’t' : 'weren’t'} checked because of sign-in. The Accessibility view says what to do.`; }
+    if (blocked.length) { text += as ? ` ${as.name} can’t open ${plural(blocked.length, 'page')}, so ${blocked.length === 1 ? 'it was' : 'they were'} skipped. The Accessibility view says who can.` : ` ${plural(blocked.length, 'page')} ${blocked.length === 1 ? 'wasn’t' : 'weren’t'} checked because of sign-in. The Accessibility view says what to do.`; }
     const actions = problems ? ['Show Problems'] : [];
     if (this.report) { actions.push('Open Report'); }
     const c = await vscode.window.showInformationMessage(text, ...actions);
@@ -934,7 +1157,7 @@ export class Audit implements vscode.Disposable {
         const v = f.violation;
         const where = whereText([...new Set(f.elements.flatMap((e) => e.where))], g);
         const d = new vscode.Diagnostic(range,
-          `${v.help} (${plural(f.elements.length, 'element')}${where ? `, at ${where}` : ''}). The accessibility audit of ${g.path} found it.`,
+          `${v.help} (${plural(f.elements.length, 'element')}${where ? `, at ${where}` : ''}). The accessibility audit of ${g.path}${g.as ? ` as ${g.as.name}` : ''} found it.`,
           v.impact === 'minor' ? vscode.DiagnosticSeverity.Information : vscode.DiagnosticSeverity.Warning);
         d.source = 'IzzyBlazor audit';
         d.code = v.helpUrl ? { value: v.id, target: vscode.Uri.parse(v.helpUrl) } : v.id;

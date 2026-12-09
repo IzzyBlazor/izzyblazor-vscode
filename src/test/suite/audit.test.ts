@@ -4,6 +4,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { answer, extension, file, izzyRuns, reset, shownMessage, shownText } from './helpers';
+import type { PreviewInfo } from '../../cli';
 
 const HOME = 'Components/Pages/Home.razor';
 const NEEDS_SIGN_IN = /^\/ needs sign-in, so nothing was checked\.$/;
@@ -31,5 +32,24 @@ suite('Accessibility audit and sign-in', () => {
     await vscode.commands.executeCommand('izzy.audit.signOut');
     await shownMessage(/^izzy no longer signs in to /, 60_000);
     assert.ok(!fs.existsSync(file('.izzy/login.json')), 'Sign Out should delete the kept sign-in.');
+  });
+
+  test('Check as: a page checked as a role through izzy’s preview, its row saying who', async function () {
+    this.timeout(600_000);
+    const { izzy, audit } = await extension();
+    const csproj = fs.readdirSync(file('.')).find((f) => f.endsWith('.csproj'))!;
+    const info = await izzy.json<PreviewInfo>(['preview', '--project', file(csproj)], { cwd: file('.') });
+    const viewer = info.personas.find((p) => p.as === 'role:Viewer');
+    if (!info.installed || !viewer) { this.skip(); return; } // the app needs izzy's preview piece and a Viewer role
+
+    await vscode.commands.executeCommand('izzy.audit.checkPageAs', '/', 'role:Viewer', 'Viewer');
+    await shownMessage(/^The audit found (no|\d+) problems? on \/ as Viewer\./, 300_000);
+    const run = izzyRuns.filter((a) => a[0] === 'audit').pop()!;
+    assert.ok(run.join(' ').includes('--as role:Viewer') && !run.includes('--login'), `izzy should check the page as Viewer: ${JSON.stringify(run)}\nShown:\n${shownText()}`);
+
+    const rows = await Promise.all(((await audit.getChildren()) ?? []).map((n) => audit.getTreeItem(n)));
+    const labels = rows.map((r) => typeof r.label === 'string' ? r.label : r.label?.label ?? '');
+    assert.ok(labels.includes('Check as Me'), `The view should say who the next check is as: ${labels.join(', ')}`);
+    assert.ok(labels.includes('/ as Viewer'), `The page’s row should say who it was checked as: ${labels.join(', ')}`);
   });
 });
