@@ -862,7 +862,59 @@
   const FIXED = { users: '/admin/users', roles: '/admin/roles', 'audit-log': '/admin/audit', 'access-denied': '/Account/AccessDenied' };
   const ADMIN_NOTE = 'This person gets the Admin role at sign-in, once their email is confirmed.';
   const EMAIL_NOTE = 'The page shows this address for questions.';
-  const tplRoute = (t) => FIXED[t.id] || plainAddress(String(TV(t.id).Route ?? '').trim() || String(t.settings.Route?.default ?? t.id));
+  /** A template's address: typed, else izzy's default. Notes has none (a section of other pages); Reports' follows its
+   *  model, so it's the one izzy's preview settled on, and '' until then. */
+  const tplRoute = (t) => {
+    if (FIXED[t.id]) { return FIXED[t.id]; }
+    const typed = String(TV(t.id).Route ?? '').trim();
+    if (typed) { return plainAddress(typed); }
+    if (t.id === 'notes') { return ''; }
+    if (t.id === 'reports') { const r = repSettled('Route'); return r ? plainAddress(r) : ''; }
+    return plainAddress(String(t.settings.Route?.default || t.id));
+  };
+  /** What izzy settled on for one of Reports' settings, from its preview of the values shown. */
+  const repSettled = (n) => { const s = summary['tpl:reports']; return s && typeof s === 'object' && !s.error && s.key === JSON.stringify(tplValues('tpl:reports')) ? String(s.settings?.[n] ?? '') : ''; };
+  const repSample = () => isOn(TV('reports').Sample);
+  const NO_DATE = 'This model has no date to count by. Pick another model, or start with sample data.';
+  /** The model's stored columns: one izzy works out (Deal.IsOpen) has no kind. */
+  const repColumns = () => (modelBy(TV('reports').Model)?.columns || []).filter((c) => c.kind);
+  const isDate = (c) => /^date/.test(c.kind);
+  const isNumber = (c) => /^(integer|decimal|number|money)$/.test(c.kind);
+  /** Reports' own fields: the model, then what izzy reads from it, each starting on izzy's choice. */
+  function repForm(t) {
+    const v = TV(t.id), cols = repColumns(), sample = repSample();
+    const ms = models();
+    const pick = (n, label, opts, note = '') => {
+      const got = repSettled(n);
+      const first = v[n] || !got ? 'Let izzy choose' : `izzy’s choice: ${got === 'none' ? 'None' : got}`;
+      return `<div class="f" data-field="${n}">${lab(label)}${select(n, label, [['', first], ...opts], v[n] ?? '', 'data-rep')}${under(n, note)}</div>`;
+    };
+    const names = (xs) => xs.map((c) => [c.name, c.label || c.name]);
+    let h = `<div class="f" data-field="Sample">${check('Sample', 'Start with sample data', sample, 'data-rep')}<p class="help">izzy writes an Order class and two years of sample orders, kept in memory.</p></div>`;
+    if (!sample) {
+      h = `<div class="f" data-field="Model">${lab('Model')}${ms.length ? select('Model', 'Model', [...(v.Model ? [] : [['', 'Pick a model']]), ...ms.map((m) => [m.name, m.name])], v.Model ?? '', 'data-rep') : '<p class="help">Your app has no model classes yet. Start with sample data instead.</p>'}${under('Model')}</div>${h}`;
+      if (v.Model) {
+        h += pick('Date', 'Count by', names(cols.filter(isDate)), 'This date decides which month, quarter or year a record counts in.');
+        h += pick('Amount', 'Add up', [...names(cols.filter(isNumber)), ['none', 'None: count the records']]);
+        h += pick('By', 'Break down by', [...names(cols.filter((c) => !isDate(c) && !isNumber(c) && c.kind !== 'longtext')), ['none', 'None']]);
+      }
+    }
+    const typed = String(v.Route ?? '');
+    h += `<div class="f" data-field="Route">${lab('Route')}<vscode-textfield data-tset="Route" value="${esc(typed)}" placeholder="${esc(repSettled('Route'))}" aria-label="Route" class="mono" ${problems().Route ? 'invalid' : ''}></vscode-textfield>${under('Route', tplRoute(t) ? `The page will be at ${tplRoute(t)}.` : '')}</div>`;
+    if (view.app?.signIn) {
+      h += `<div class="f" data-field="Access">${lab('Who may open it')}${select('Access', 'Who may open it', [...(sample ? [] : [['', 'Same as the model’s pages, or anyone signed in']]), ['Everyone', 'Everyone'], ['Authenticated', 'Anyone signed in'], ...(view.app.policies || []).map((p) => [p, p])], v.Access || (sample ? 'Authenticated' : ''), 'data-rep')}</div>`;
+    }
+    const ctxs = modelBy(v.Model)?.contexts || [];
+    if (!sample && ctxs.length > 1) { h += pick('Context', 'Context', ctxs.map((c) => [c, c])); }
+    if (view.app?.nav) { h += `<div class="f" data-field="Nav">${check('Nav', 'Add a link in the navigation', isOn(v.Nav ?? true), 'data-rep')}</div>`; }
+    return h;
+  }
+  /** izzy's notes on an item, each group labeled for what it is. A note about a flag is for the command line, so it's
+   *  left out whole; from what an item needs, only the sentence with the flag (noFlags). */
+  const noFlags = (c) => String(c).split(/(?<=[.!?]) /).filter((x) => !/--\w/.test(x)).join(' ');
+  const noteGroups = (groups) => { const g = groups.filter(([, xs]) => xs.length); return g.length ? `<dl class="bnotes">${g.map(([t, xs]) => `<dt>${esc(t)}</dt><dd>${xs.map((x) => `<p>${md(x)}</p>`).join('')}</dd>`).join('')}</dl>` : ''; };
+  /** The migration izzy says a template's tables need (its name), from its notes; none with sample data. */
+  const migrationOf = (t, sample) => (sample ? '' : (t.considerations || []).map((c) => /dotnet ef migrations add (\w+)/.exec(c)?.[1]).find(Boolean) || '');
   /** Users' mode as izzy's enum has it: what's picked, else the one the app has, else izzy's default. */
   const usersMode = (t) => String(TV(t.id).Mode ?? (hasTpl(t)?.mode ? cap(String(hasTpl(t).mode).toLowerCase()) : t.settings.Mode?.default ?? 'Grid'));
 
@@ -871,7 +923,10 @@
     'individual-accounts': (t, a) => ({ text: `${t.name} needs individual accounts. ${a.signIn ? 'This app signs in another way, so it has no accounts of its own.' : 'This app has no sign-in yet.'}`, short: 'This page needs individual accounts.', tab: 'auth', button: 'Set Up Sign-in…' }),
     'sign-in': (t) => ({ text: `${t.name} needs sign-in${t.id === 'audit-log' ? ', so each entry says who' : ''}.`, short: 'This page needs sign-in.', tab: 'auth', button: 'Set Up Sign-in…' }),
     'ef-database': (t) => ({ text: `${t.name} needs an Entity Framework database for its table.`, short: 'This page needs a database.', tab: 'database', button: 'Set Up a Database…' }),
+    'email': (t) => ({ text: `${t.name} needs email, and your app isn’t set up to send it yet.`, short: 'This page needs email.', tab: 'email', button: 'Set Up Email…' }),
   };
+  /** The templates this page has words of its own for; for any other, izzy's notes are listed (`noteGroups`). */
+  const OWN_WORDS = ['users', 'roles', 'audit-log', 'access-denied', 'legal', 'maintenance'];
   /** What it needs that the app hasn't (izzy's `missing`), the first with its button. */
   function needs(t) {
     const all = (t.missing || []).map((x) => NEEDS[x]?.(t, view.app || {})).filter(Boolean);
@@ -902,6 +957,8 @@
   /** A template the app has, for the list's check. */
   const tplIn = (i) => { const t = tplOf(i); const h = t && view.app ? hasTpl(t) : null; return !!(h?.has || h?.count); };
 
+  const tplAt = (t) => (tplRoute(t) ? ` The page is at <span class="mono">${esc(tplRoute(t))}</span>.` : '');
+
   /** A template's page: the gate, the admin order, its name with Docs and whether the app has it, izzy's picture and
    *  screens, then its settings (the Page templates boards: the item gets the whole page). */
   function tplPage(t) {
@@ -920,7 +977,8 @@
     const status = has?.has ? `${icon('pass', 'okc')} In the app${has.mode ? ` · ${esc(cap(String(has.mode).toLowerCase()))}` : ''}` : has?.starter ? 'From the starter' : has?.count ? `${icon('pass', 'okc')} ${has.count} in the app` : '';
     const open = has?.file && (has.has || has.starter) ? `<vscode-button secondary data-open="${esc(has.file)}">Open</vscode-button>` : '';
     h += `<div class="thd"><h2 class="title">${esc(t.name)}</h2>${tierChip(t.tier)}${t.docs ? `<button class="link" data-docs="${esc(t.docs)}">Docs ↗</button>` : ''}<span class="sp"></span>${status ? `<span class="tst">${status}</span>` : ''}${open}</div>
-      <p class="sub dim">${esc(t.summary)} The page is at <span class="mono">${esc(tplRoute(t))}</span>.</p>${needLine(t) ? `<p class="help">${esc(needLine(t))}</p>` : ''}`;
+      <p class="sub dim">${esc(t.summary)}<span id="tplAt">${tplAt(t)}</span></p>${needLine(t) ? `<p class="help">${esc(needLine(t))}</p>` : ''}`;
+    if (!OWN_WORDS.includes(t.id)) { h += noteGroups([['Needs', (t.requires || []).map(noFlags).filter(Boolean)], ['Good to know', (t.considerations || []).filter((c) => !/--\w/.test(c))]]); }
     h += shotHtml(t);
     const off = !!(gate || no || need);
     h += `<div class="form ${off ? 'dimmed' : ''}" data-form>${off && !gate ? '' : tplForm(t)}</div>`;
@@ -1007,6 +1065,7 @@
       h += card(`<b>This replaces the starter’s page.</b> Identity sends people without the role to <span class="mono">${esc(has.file)}</span>. izzy overwrites it; the review shows the old page and the new, and Undo puts it back.`, '', 'info', 'plain');
     }
     // izzy's own settings, as it lists them (Legal's title, address and email; Maintenance's address and status page).
+    if (t.id === 'reports') { return h + repForm(t); }
     const own = Object.entries(t.settings).filter(([n, s]) => !s['x-hidden'] && n !== 'Admins' && !(t.id === 'users' && n === 'Mode'));
     for (const [n, s] of own) {
       const val = v[n] ?? '';
@@ -1036,6 +1095,10 @@
     }
     const admins = (v.Admins || []).map((x) => String(x).trim()).filter(Boolean);
     if (t.settings.Admins && admins.length) { out.Admins = admins; }
+    // Reports: a model, or sample data, which leaves out what izzy reads from a model.
+    if (t.id === 'reports') {
+      if (repSample()) { for (const n of ['Date', 'Amount', 'By', 'Context']) { delete out[n]; } } else if (v.Model) { out.Model = v.Model; }
+    }
     if (t.id === 'access-denied' && hasTpl(t)?.starter) { out.Overwrite = true; }
     return out;
   }
@@ -1049,7 +1112,7 @@
     if (t.settings.Route) {
       const typed = String(v.Route ?? '').trim();
       if (/\s/.test(typed)) { p.Route = { text: 'An address has no spaces.' }; }
-      const at = takenBy(tplRoute(t));
+      const at = tplRoute(t) && takenBy(tplRoute(t));
       if (!p.Route && at) { p.Route = { text: `${tplRoute(t)} is already the address of ${at.file}. Pick another.` }; }
     }
     const badAt = (v.Admins || []).findIndex((x) => String(x).trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(x).trim()));
@@ -1063,6 +1126,10 @@
     if (!t) { return ''; }
     if (notFor(t)) { return `${t.name} can’t be added to this app.`; }
     if (needs(t)) { return needs(t).short; }
+    if (t.id === 'reports' && !repSample()) {
+      if (!TV(t.id).Model) { return models().length ? 'Pick a model, or start with sample data, to see what will be created.' : 'Start with sample data to see what will be created.'; }
+      if (repColumns().length && !repColumns().some(isDate)) { return NO_DATE; }
+    }
     const has = hasTpl(t);
     if (t.id === 'users' && has?.mode && usersMode(t).toLowerCase() !== String(has.mode).toLowerCase()) { return `Users can’t be added as ${usersMode(t)} here.`; }
     return '';
@@ -1091,6 +1158,15 @@
         if (!t) { return; }
         TV(t.id)[f.dataset.tset] = checkbox ? f.checked : String(e.composedPath()[0].value ?? f.value ?? '');
         tplRefresh();
+      });
+    }
+    for (const f of document.querySelectorAll('[data-rep]')) {
+      f.addEventListener('change', () => {
+        const n = f.dataset.f, v = TV('reports');
+        v[n] = f.tagName === 'VSCODE-CHECKBOX' ? f.checked : f.value;
+        // Another model has other fields.
+        if (n === 'Model') { for (const x of ['Date', 'Amount', 'By', 'Context']) { delete v[x]; } }
+        if (n === 'Model' || n === 'Sample') { again(`[data-f="${n}"]`); } else { tplRefresh(); }
       });
     }
     for (const f of document.querySelectorAll('[data-tadmin]')) {
@@ -1136,9 +1212,9 @@
   }
 
   /** After typing: the lines under its fields, the address in the summary and the bar; the fields stay as they are. */
-  function tplRefresh() {
+  function tplRefresh(settled = false) {
     const p = problems(), t = openTpl();
-    const notes = { Route: t ? `The page will be at ${tplRoute(t)}.` : '', StatusPage: 'The address is kept in appsettings.json, and the page links to it.', Admins: ADMIN_NOTE, Email: EMAIL_NOTE };
+    const notes = { Route: t && tplRoute(t) ? `The page will be at ${tplRoute(t)}.` : '', StatusPage: 'The address is kept in appsettings.json, and the page links to it.', Admins: ADMIN_NOTE, Email: EMAIL_NOTE };
     for (const u of document.querySelectorAll('[data-form] [id^="under-"]')) {
       const n = u.id.slice(6), bad = p[n], note = notes[n] || '';
       u.className = `fl ${bad ? 'bad' : 'help'}`;
@@ -1147,9 +1223,22 @@
     }
     for (const f of document.querySelectorAll('vscode-textfield[data-tset]')) { if (p[f.dataset.tset]) { f.setAttribute('invalid', ''); } else { f.removeAttribute('invalid'); } }
     for (const f of document.querySelectorAll('vscode-textfield[data-tadmin]')) { if (p.Admins && Number(f.dataset.tadmin) === p.Admins.at) { f.setAttribute('invalid', ''); } else { f.removeAttribute('invalid'); } }
-    const route = document.querySelector('.sub .mono');
-    if (route && t) { route.textContent = tplRoute(t); }
-    send();
+    const at = $('tplAt');
+    if (at && t) { at.innerHTML = tplAt(t); }
+    if (!settled) { send(); }
+  }
+
+  /** izzy's preview is back: Reports shows what izzy settled on (its address, and each field's own choice). */
+  function repSettledIn() {
+    const t = openTpl();
+    if (t?.id !== 'reports') { return; }
+    tplRefresh(true);
+    const tf = document.querySelector('vscode-textfield[data-tset="Route"]');
+    if (tf && repSettled('Route')) { tf.setAttribute('placeholder', repSettled('Route')); }
+    for (const n of ['Date', 'Amount', 'By', 'Context']) {
+      const o = document.querySelector(`vscode-single-select[data-f="${n}"] vscode-option`), got = repSettled(n);
+      if (o && got && !TV('reports')[n]) { o.textContent = `izzy’s choice: ${got === 'none' ? 'None' : got}`; }
+    }
   }
 
   /** The result's next steps for a template. */
@@ -1157,16 +1246,17 @@
     const t = tplOf(p.item) || {};
     const route = p.route;
     let next = '', extra = '';
-    if (t.id === 'audit-log') {
-      const cmd = 'dotnet ef migrations add AuditLog';
-      extra = card(`<b>The audit log needs a migration.</b> Its table isn’t in the database yet. Run <span class="mono">${esc(cmd)}</span>, then <span class="mono">izzy database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Command</vscode-button>`, 'database', 'warn');
+    const mig = t.id === 'audit-log' ? 'AuditLog' : migrationOf(t, isOn(p.izzy?.Sample));
+    if (mig) {
+      const cmd = `dotnet ef migrations add ${mig}`;
+      extra = card(`<b>${t.id === 'audit-log' ? 'The audit log' : esc(t.name)} needs a migration.</b> ${t.id === 'audit-log' ? 'Its table isn’t in the database yet.' : 'The database isn’t ready for it yet.'} Run <span class="mono">${esc(cmd)}</span>, then <span class="mono">izzy database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Migration Command</vscode-button>`, 'database', 'warn');
     }
     if (t.id === 'legal') { extra = card('The sample text is a starting point, not legal advice. Replace it with your own.', '', 'warning', 'plain'); }
     if (t.id === 'maintenance') { extra = card('The page is switched off, so your app runs as usual. During planned work, set <span class="mono">Maintenance:Enabled</span> to true in appsettings.json and every visitor sees this page.', '', 'info', 'plain'); }
-    next = `${btn('previewIt', `${icon('preview')} Preview ${esc(route)}`)}${btn('siteMap', 'Show in Site Map', true)}`;
+    if (route) { next = `${btn('previewIt', `${icon('preview')} Preview ${esc(route)}`)}${btn('siteMap', 'Show in Site Map', true)}`; }
     if (t.id === 'audit-log' && !view.app?.email && tplBy('users') && !notFor(tplBy('users'))) { next += `<vscode-button secondary data-configure="email">Next: Set Up Email…</vscode-button>`; }
     if (t.id === 'legal') { next += `<vscode-button secondary data-tagain="1">Add Another Legal Page…</vscode-button>`; }
-    return { head: `Added ${esc(t.name || 'the page')} at ${esc(route)}.`, next, extra };
+    return { head: `Added ${esc(t.name || 'the page')}${route ? ` at ${esc(route)}` : ''}.`, next, extra };
   }
 
   // ------------------------------------------------------------ Blocks: each an item of its own, under Blocks
@@ -1298,8 +1388,8 @@
     const named0 = shownSettings(b).map(([n]) => n);
     // Each labeled for what it is, so a requirement doesn't read like a to-do (Israel: one box of look-alike lines was hard to read).
     const kept = (b.considerations || []).filter((c) => !/--\w/.test(c) && !named0.some((n) => c.includes(`\`${n}\``)));
-    const groups = [['Needs', b.requires || []], ['Yours to finish', kept.filter(isFinish)], ['Good to know', kept.filter((c) => !isFinish(c))]].filter(([, xs]) => xs.length);
-    if (groups.length) { h += `<dl class="bnotes">${groups.map(([t, xs]) => `<dt>${esc(t)}</dt><dd>${xs.map((x) => `<p>${md(x)}</p>`).join('')}</dd>`).join('')}</dl>`; }
+    const groups = [['Needs', b.requires || []], ['Yours to finish', kept.filter(isFinish)], ['Good to know', kept.filter((c) => !isFinish(c))]];
+    h += noteGroups(groups);
     h += shotHtml(b);
     // The picture is one set of choices; picking others doesn't change it, so say where to see them (Israel, Dec 6).
     const looks = Object.values(b.settings || {}).some((x) => !x['x-hidden'] && (Array.isArray(x.enum) || x.type === 'boolean'));
@@ -1764,7 +1854,7 @@
         render(); send(); break;
       }
       case 'command': commands[K(m.item)] = m.text; if (K(m.item) === K(item) && $('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } break;
-      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); if (isCrud(item)) { crudRouteLine(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
+      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); repSettledIn(); if (isCrud(item)) { crudRouteLine(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
       case 'preparing': phase[K(m.item)] = 'preparing'; render(); break;
       case 'review': phase[K(m.item)] = { kind: 'review', ...m }; render(); break;
       case 'reviewEnd': if (phase[K(m.item)] === 'discarded') { edits[K(m.item)] = {}; } delete phase[K(m.item)]; render(); send(); break;
@@ -1925,7 +2015,7 @@
     if (isCrud(item) && !models().length) { html = 'The app has no models to list yet.'; }
     else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); kind = 'gate'; }
     else if (isTpl(item) && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add this page.'; kind = 'gate'; }
-    else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); kind = 'blocked'; }
+    else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); kind = tplBlocked().includes('to see what will be created') ? 'info' : 'blocked'; }
     else if (isBlk(item) && blkGate(openBlk())) { const g = blkGate(openBlk()); html = g === 'account' ? 'Sign in to add this block.' : g === 'pro' ? `${esc(openBlk().name)} needs Pro.` : `Your ${esc(String(blkProPick(openBlk())[1].title || 'setting').toLowerCase())} choice needs Pro.`; kind = 'gate'; }
     else if (isBlk(item) && blkBlocked()) { html = esc(blkBlocked()); kind = 'blocked'; }
     else if (bad.length) { html = bad.length === 1 && LABELS[bad[0]] ? `Fix the ${isCrud(item) && bad[0] === 'Route' ? 'address' : LABELS[bad[0]]} to see what will be created.` : `Fix the ${bad.length} settings marked to see what will be created.`; kind = 'error'; }
@@ -1978,7 +2068,7 @@
   /** What the review is of, in a sentence: "A page at /invoices that anyone signed in may open, with a link in the navigation." */
   function intent(i) {
     if (isCrud(i)) { return crudIntent(); }
-    if (isTpl(i)) { const t = tplOf(i); return t ? `${t.name} at ${tplRoute(t)}. ${t.summary}` : ''; }
+    if (isTpl(i)) { const t = tplOf(i); return t ? `${t.name}${tplRoute(t) ? ` at ${tplRoute(t)}` : ''}. ${t.summary}` : ''; }
     if (isBlk(i)) { const b = blkOf(i); if (!b) { return ''; } const line = placeMode(b) === 'line' ? String(BV(b)[LINE] ?? '').trim() : ''; return `${b.name} ${line ? `above line ${line} of` : 'in'} ${base(intoOf(b))}. ${b.summary}`; }
     const v = izzyValues(i);
     if (i === 'page') {

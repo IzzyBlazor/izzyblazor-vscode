@@ -245,6 +245,8 @@ body.vscode-high-contrast .addcols .mrow.on .chip, body.vscode-high-contrast-lig
 /* One width for the page (Israel: the 720 text column beside the wider picture was out of line): the order, the cards,
    the heading row and the picture share both edges; sentences wrap at a readable length, fields keep their own. */
 .tpl p { max-width: 90ch; }
+/* The summary under the name is one line where the page has room for it (Israel). */
+.tpl > .sub.dim { max-width: none; }
 .tpl .tshot { cursor: zoom-in; }
 .tpl .tshot:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .tpl .tshot img { display: block; max-width: 100%; height: auto; }
@@ -281,12 +283,12 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .fl.warnl span { color: var(--vscode-foreground); }
 .blk .place > .seg { margin-left: 12px; }
 /* A block's notes from izzy: a label for each kind (Needs, Yours to finish, Good to know), lines at a paragraph's width. */
-.blk .bnotes { display: grid; grid-template-columns: max-content minmax(0, 72ch); gap: 8px 20px; margin: 0; }
-.blk .bnotes dt { font-weight: 600; color: var(--vscode-descriptionForeground); }
-.blk .bnotes dd { margin: 0; display: flex; flex-direction: column; gap: 6px; }
-.blk .bnotes dd p { margin: 0; }
-.narrow .blk .bnotes { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.narrow .blk .bnotes dd + dt { margin-top: 8px; }
+.tpl .bnotes { display: grid; grid-template-columns: max-content minmax(0, 72ch); gap: 8px 20px; margin: 0; }
+.tpl .bnotes dt { font-weight: 600; color: var(--vscode-descriptionForeground); }
+.tpl .bnotes dd { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.tpl .bnotes dd p { margin: 0; }
+.narrow .tpl .bnotes { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.narrow .tpl .bnotes dd + dt { margin-top: 8px; }
 /* A field given the focus scrolls clear of the bar stuck to the bottom of the page. */
 .pane { scroll-padding-bottom: 120px; }
 

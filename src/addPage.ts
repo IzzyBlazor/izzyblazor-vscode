@@ -56,7 +56,7 @@ export const ADD_ITEMS: AddItem[] = [
 ];
 
 /** A codicon for each template izzy has today; another one gets a page's. */
-const TPL_ICONS: Record<string, string> = { users: 'organization', roles: 'shield', 'access-denied': 'lock', 'audit-log': 'history', maintenance: 'tools', legal: 'law' };
+const TPL_ICONS: Record<string, string> = { users: 'organization', roles: 'shield', 'access-denied': 'lock', 'audit-log': 'history', maintenance: 'tools', legal: 'law', notifications: 'bell', notes: 'note', 'contact-form': 'mail', reports: 'graph', 'help-center': 'question' };
 
 /** The blocks by name (Israel, Dec 5: there will be hundreds, and a name you know is quickest to find). */
 export const blockOrder = (blocks: PageTemplate[]) => [...blocks].sort((a, b) => a.name.localeCompare(b.name));
@@ -90,7 +90,7 @@ export interface PageTemplate {
   requires: string[]; considerations: string[];
   settings: Record<string, SettingSchema>;
   /** A page template in an app (hand-off 52, 53): whether izzy would add it (`reason` when not), what the app lacks for
-   *  it (`individual-accounts`, `sign-in`, `ef-database`), each copy the app has (the login starter's own Access denied
+   *  it (`individual-accounts`, `sign-in`, `ef-database`, `email`), each copy the app has (the login starter's own Access denied
    *  as `starter`), and who may open it (the policy and the roles that have it). Left out outside an app. */
   fits?: boolean; reason?: string | null; missing?: string[];
   has?: { files: string[]; route?: string; mode?: string; starter?: boolean }[] | null;
@@ -391,7 +391,7 @@ async function onMessage(m: AddMessage) {
           const cs = await c.host.dryRun(c.project, args, mine.token);
           if (mine.token.isCancellationRequested) { return; }
           post({ type: 'summary', item: m.item, key, created: cs.creates.map((x) => x.path), changed: [...new Set(cs.inserts.map((x) => x.path))],
-            packages: cs.packages.map((p) => p.id), conflicts: cs.conflicts, warnings: cs.warnings });
+            packages: cs.packages.map((p) => p.id), conflicts: cs.conflicts, warnings: cs.warnings, settings: cs.settings });
         } catch (e) {
           if (mine.token.isCancellationRequested) { return; }
           const tier = e instanceof CliError && (e.needsPro || e.needsAccount);
@@ -467,7 +467,7 @@ async function onMessage(m: AddMessage) {
       const mine = c.cmp = new vscode.CancellationTokenSource();
       const key = `${m.id}|${m.file}|${m.line}`;
       // No place yet: the command alone, as far as it goes.
-      if (!m.file || !m.line) { post({ type: 'cmpPreview', preview: { key, line: m.line, command: shown(c, ['add', 'component', m.id, '--tag']) } satisfies ComponentPreview }); return; }
+      if (!m.file || !m.line) { post({ type: 'cmpPreview', preview: { key, line: m.line, command: shown(c, ['add', 'component', m.id]) } satisfies ComponentPreview }); return; }
       const command = shown(c, ['add', 'component', m.id, ...componentAt(m.file, m.line)]);
       try {
         const at = await c.host.place(c.project, m.id, m.file, m.line, mine.token);

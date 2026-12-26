@@ -145,6 +145,16 @@ suite('Add page', () => {
     assert.match(await command('access-denied', { Overwrite: true }), /izzy add page access-denied --overwrite$/);
     assert.match(await command('maintenance', { StatusPage: 'https://status.example.com' }), /izzy add page maintenance --status-page https:\/\/status\.example\.com$/);
 
+    // Reports: the model is a word of the command, and izzy's preview says what it settled on. Sample data needs none.
+    assert.match(await command('reports', { Model: 'Deal', By: 'Owner', Nav: 'false' }), /izzy add page reports Deal --by Owner --nav false$/);
+    assert.match(await command('reports', { Sample: 'true' }), /izzy add page reports --sample true$/);
+    await wait(1000);
+    posted.length = 0;
+    await fromAddPage({ type: 'values', item: 'tpl:reports', values: { Model: 'Deal' }, preview: true });
+    const rep = await until(() => lastOf<{ created?: string[]; settings?: Record<string, unknown>; error?: string }>('summary'));
+    assert.ok(rep.created?.some((f) => /Reports\.razor$/.test(f)), JSON.stringify(rep));
+    assert.deepStrictEqual([rep.settings?.Route, rep.settings?.Date, rep.settings?.By], ['reports/deals', 'ExpectedClose', 'Stage']);
+
     // Legal: what izzy would make, then the review, Apply with --expect, Undo. The page sends its own values as it
     // draws, which would cancel a preview still waiting: let it.
     await wait(1000);
@@ -191,19 +201,19 @@ suite('Add page', () => {
       await fromAddPage({ type: 'values', item: `blk:${id}`, values, preview: false });
       return lastOf<{ text: string }>('command')?.text ?? '';
     };
-    assert.match(await command('hero', { SecondaryText: '', HeadingLevel: '2' }), /izzy add block hero --secondary-text (''|"") --heading-level 2$/);
+    assert.match(await command('hero', { SecondaryText: '', HeadingLevel: '1' }), /izzy add block hero --secondary-text (''|"") --heading-level 1$/);
     assert.match(await command('pricing', { Into: 'Components/Pages/Home.razor', __line: '3' }), /izzy add block pricing --at Components\/Pages\/Home\.razor:3$/);
     assert.match(await command('footer', { ShowBrand: false, Into: 'Components/Layout/MainLayout.razor' }), /izzy add block footer --show-brand false --into Components\/Layout\/MainLayout\.razor$/);
 
     // Hero on Home.razor: izzy's preview warns about a second level-1 heading, which the page puts by Heading level.
     await wait(1000);
     posted.length = 0;
-    await fromAddPage({ type: 'values', item: 'blk:hero', values: {}, preview: true });
+    await fromAddPage({ type: 'values', item: 'blk:hero', values: { HeadingLevel: '1' }, preview: true });
     const hero = await until(() => lastOf<{ changed?: string[]; warnings?: string[]; error?: string }>('summary'));
     assert.ok(hero.changed?.some((f) => /Home\.razor$/.test(f)) && hero.warnings?.some((w) => /HeadingLevel|--heading-level/.test(w)), JSON.stringify(hero));
 
     // Hero into Reports.razor: the review, Apply with --expect, Undo, which also removes the folder it made.
-    const values = { Into: 'Components/Pages/Reports.razor', HeadingLevel: '2' };
+    const values = { Into: 'Components/Pages/Reports.razor' };
     izzyRuns.length = 0;
     const r = await review('blk:hero', values, true);
     assert.ok(r.files.some((f) => /Reports\.razor$/.test(f.path) && f.kind === 'changed'), JSON.stringify(r.files));
@@ -267,7 +277,7 @@ suite('Add page', () => {
     };
     const p = await preview(markup);
     assert.match(p.text ?? '', /^<Button\b/);
-    assert.match(p.command, new RegExp(`add component button --tag --at ${REPORTS}:${markup}$`));
+    assert.match(p.command, new RegExp(`add component button --at ${REPORTS}:${markup}$`));
     // izzy refuses a line in @code, with its sentence (hand-off 56).
     const refused = await preview(code);
     assert.ok(!refused.text && /@code/.test(refused.error ?? ''), JSON.stringify(refused));

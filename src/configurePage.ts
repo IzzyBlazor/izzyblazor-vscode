@@ -302,6 +302,13 @@ async function load() {
   const images = app ? await appImages(c.project, app) : {};
   const dbMissing = await missingOf(c, database);
   if (current !== c) { return; }
+  // A check that connected before the file went away isn't true any more.
+  if (dbMissing?.file && c.view.checks.database?.check?.ok) {
+    const rest = { ...c.view.checks };
+    delete rest.database;
+    checks.set(c.project.root.fsPath, rest);
+    c.view.checks = rest;
+  }
   watchDatabase(c, dbMissing);
   c.view = { ...c.view, pro: c.host.pro(), email, database, auth, app, images, dbMissing, areas: settingsAreas({ email, database, auth, app }), policies: auth ? policiesViewOf(c.project, auth, auth.providers.length ? await c.host.policyDesc(c.project).catch(() => undefined) : undefined) : null, signIn: auth ? signInView(auth) : null };
   post({ type: 'state', view: c.view, tab: c.tab });

@@ -117,7 +117,7 @@ export async function changesetEdit(doc: vscode.TextDocument, cs: ChangeSet, pro
 }
 
 /**
- * The + button on a component: its tag at the cursor (`--tag`). No form and no review: the change is one tag in
+ * The + button on a component: its tag at the cursor. No form and no review: the change is one tag in
  * the open page, and undo takes it back.
  */
 export async function insertComponent(izzy: Izzy, item: Pick<ListItem, 'id' | 'name'>, onError: (e: unknown) => Promise<unknown>): Promise<boolean> {
@@ -220,7 +220,7 @@ export class ComponentData {
 }
 
 /**
- * The Icons tab's Insert at Cursor: izzy puts `<Icon />` at the last .razor editor's cursor (`add component icon --tag`),
+ * The Icons tab's Insert at Cursor: izzy puts `<Icon />` at the last .razor editor's cursor (`add component icon`),
  * then sets its Name on that text (`set --name`), both with --stdin against the open page. Ctrl+Z takes it back.
  * `add component` takes no options, hence the two steps.
  */

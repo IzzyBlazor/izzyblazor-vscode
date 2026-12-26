@@ -858,10 +858,11 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
   // Page Templates: izzy's descriptions, by id, for their flags.
   const tplDescs = new Map<string, ItemDescription>();
   const templateArgs = (p: ProjectInfo, v: Record<string, unknown>) => {
-    const { Template, Overwrite, ...rest } = v;
+    // Reports' model is a word of the command (`add page reports Order`), not an option.
+    const { Template, Overwrite, Model, ...rest } = v;
     const id = String(Template ?? '');
     const d = tplDescs.get(id);
-    return ['add', 'page', id, ...(d ? settingFlags(d, rest) : []), ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
+    return ['add', 'page', id, ...(Model ? [String(Model)] : []), ...(d ? settingFlags(d, rest) : []), ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
   };
   // Blocks: izzy's descriptions, by id; the place is `--into <file>`, or `--at <file>:<line>` with a line (blockPlace).
   const blkDescs = new Map<string, ItemDescription>();

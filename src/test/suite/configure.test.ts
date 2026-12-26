@@ -92,12 +92,13 @@ suite('Configure', () => {
       ['Database', 'SQLite · Data/app.db'],
       ['Sign-in', 'Individual accounts'],
       ['Policies', '4 policies'],
-      ['Email', 'Not set up'],
+      ['Email', state.view.email?.provider ? 'Written to the log' : 'Not set up'],
     ]);
-    // Email isn't set up (izzy doesn't see the CRM kit's own); Sign-in warns while Program.cs doesn't read the
+    // The CRM kit sends email, to the log until it has a server; Sign-in warns while Program.cs doesn't read the
     // forwarded headers (Israel's SuperCRM has read them since Dec 6).
     const by = (id: string) => state.view.areas!.find((a) => a.id === id)!;
-    assert.ok(by('email').notSetUp && !by('database').notSetUp);
+    assert.strictEqual(!!by('email').notSetUp, !state.view.email?.provider);
+    assert.ok(!by('database').notSetUp);
     assert.strictEqual(by('auth').warnings > 0, !/UseForwardedHeaders\(\)/.test(fs.readFileSync(file('Program.cs'), 'utf8')));
     closeConfigure();
   });
@@ -106,7 +107,7 @@ suite('Configure', () => {
     const row = (await settingsRow()).tree;
     const badge = rowBadges.get(row.resourceUri)!;
     assert.match(String(badge.badge), /^(\d|9\+)$/, 'A count of what needs a look.');
-    assert.match(String(badge.tooltip), /^Email not set up( · \d+ warnings?)?$/);
+    assert.match(String(badge.tooltip), /^(Email not set up( · \d+ warnings?)?|\d+ warnings?)$/);
     assert.ok(badge.color, 'In the warning color.');
     assert.strictEqual((row.iconPath as vscode.ThemeIcon).id, 'settings-gear');
     assert.match((row.tooltip as vscode.MarkdownString).value, /\*\*Sign-in\*\*: Individual accounts( · \d+ warnings?)?/);
@@ -124,7 +125,6 @@ suite('Configure', () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
     const state = await until(() => lastState());
     assert.strictEqual(state.tab, 'database');
-    assert.strictEqual(state.view.email?.provider ?? null, null, 'SuperCRM has no email.');
     assert.strictEqual(state.view.database?.provider, 'sqlite');
     assert.ok(state.view.auth?.individual, 'Individual accounts.');
     assert.strictEqual(state.view.policies?.policies.length, 4);

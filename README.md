@@ -16,7 +16,7 @@ Changes to your files are shown for review before they're written, and every cha
 ## Requirements
 
 - **.NET 10 SDK** or later.
-- **The `izzy` tool, 0.1.0-alpha.36 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
+- **The `izzy` tool, 0.1.0-alpha.41 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
 
   ```
   dotnet tool install -g IzzyBlazor.Cli --prerelease
@@ -189,7 +189,7 @@ Right-click a page and choose **Check Page Accessibility**, or use ▶ in the **
 | Properties, Wrap, Unwrap and Extract, Appearance | | ✓ | ✓ |
 | Audit verdicts, comparison and report files | | ✓ | ✓ |
 | CRUD Pages, several models at once, picking columns | | | ✓ |
-| Admin pages, Pro block layouts, the Admin kit | | | ✓ |
+| Admin pages, Notifications, Notes, Contact form, Reports and Help center pages, Pro block layouts, the Admin, Help desk and Requests kits | | | ✓ |
 | Models from database tables, Update IzzyBlazor | | | ✓ |
 | Accessibility check of the whole app | | | ✓ |
 
