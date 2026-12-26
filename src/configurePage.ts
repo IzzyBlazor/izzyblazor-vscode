@@ -111,6 +111,8 @@ export type PageMessage =
   | { type: 'image'; values: Record<string, unknown>; what: string }
   /** Shows a file or folder of the app in the IDE's file tree. */
   | { type: 'reveal'; path: string }
+  /** izzy's icons for the picker (App's Header icon), answered with `icons`. */
+  | { type: 'icons' }
   /** Copies a command the page shows as text (izzy database update, a migration command). */
   | { type: 'copyText'; text: string }
   /** A warning's fix, by izzy's id for the warning (`warningsDetail`): izzy's command, reviewed in the page. */
@@ -125,6 +127,8 @@ const FIX_LABELS: Record<string, string> = { 'forwarded-headers': 'the forwarded
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface ConfigureHost {
+  /** izzy's icons and how often the app uses each, for the icon picker. */
+  icons: (project: ProjectInfo) => Promise<unknown>;
   read: (project: ProjectInfo, id: ConfigId) => Promise<ConfigState>;
   /** izzy's arguments for a tab's form values (the same as the form panel's), and the secret izzy reads on stdin. */
   args: (project: ProjectInfo, id: ConfigId, state: ConfigState, values: Record<string, unknown>, way?: string) => { args: string[]; input?: string; hide: string[]; label?: string };
@@ -197,7 +201,7 @@ export async function showConfigure(project: ProjectInfo, host: ConfigureHost, t
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.configure', `Settings · ${project.name}`, vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
-      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure')] : [],
+      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'icons')] : [],
     });
     panel.iconPath = tabIcon();
     panel.onDidDispose(() => { current?.review?.decide(false); panel = undefined; current = undefined; watcher?.dispose(); watcher = undefined; dbWatch?.dispose(); dbWatch = undefined; });
@@ -493,6 +497,7 @@ async function onMessage(m: PageMessage) {
       return;
     }
     case 'reveal': await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.joinPath(c.project.root, ...m.path.split('/'))); return;
+    case 'icons': { const icons = await c.host.icons(c.project); if (current === c) { post(icons); } return; }
     case 'copyText': await copyText(m.text); return;
     case 'fix': {
       // izzy's command for the warning, from the tab's state (the Policies tab's warnings are Sign-in's).
@@ -588,13 +593,15 @@ function firstPaint(areas: SettingsArea[], tab: ConfigTab): string {
 
 function html(webview: vscode.Webview, areas: SettingsArea[] = [], tab: ConfigTab = 'app'): string {
   const nonce = Math.random().toString(36).slice(2);
-  const asset = (f: string) => (media ? webview.asWebviewUri(vscode.Uri.joinPath(media, 'configure', f)).toString() : f);
+  const asset = (f: string, dir = 'configure') => (media ? webview.asWebviewUri(vscode.Uri.joinPath(media, dir, f)).toString() : f);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 ${elementsHead(webview, nonce)}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('configure.css')}">
+<link rel="stylesheet" href="${asset('icons.css', 'icons')}">
 </head><body>
 ${firstPaint(areas, tab)}
+<script nonce="${nonce}" src="${asset('icons.js', 'icons')}"></script>
 <script nonce="${nonce}" src="${asset('configure.js')}"></script>
 </body></html>`;
 }

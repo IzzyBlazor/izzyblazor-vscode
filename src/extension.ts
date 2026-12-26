@@ -13,6 +13,7 @@ import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, descr
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMoved, onDidChangeInsertTarget, razorCursor, razorEditor, safeLine, trackRazorEditors } from './components';
+import { IconLists } from './iconList';
 import { setExtensionUri } from './icons';
 import { Inspector, secondarySidebarSupported, viewId } from './inspector';
 import { openFeedback } from './feedback';
@@ -44,6 +45,7 @@ let catalog: CatalogProvider;
 let recent: RecentComponents;
 /** izzy's description of every component, for the Properties view and Catalog › Components. */
 let componentLib: ComponentData;
+let iconLib: IconLists | undefined;
 let extContext: vscode.ExtensionContext;
 let libraryCheck: LibraryCheck | undefined;
 let tokenHelp: TokenHelp | undefined;
@@ -214,7 +216,8 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.audit.showFinding',(key: string, element?: string) => audit.showFinding(key, element));
 
   const componentData = componentLib = new ComponentData(izzy);
-  const inspector = new Inspector(izzy, account, componentData, (p) => tokenHelp!.colorGroups(p));
+  const iconLists = iconLib = new IconLists(izzy);
+  const inspector = new Inspector(izzy, account, componentData, iconLists, (p) => tokenHelp!.colorGroups(p));
   // Native ways into a component's options: Set Option… in the light bulb menu, and a hover on the tag.
   const razor: vscode.DocumentSelector = [{ language: 'aspnetcorerazor' }, { language: 'razor' }, { pattern: '**/*.razor' }];
   context.subscriptions.push(
@@ -222,7 +225,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.languages.registerCodeActionsProvider(razor, new RefactorActions(), { providedCodeActionKinds: RefactorActions.kinds }),
     vscode.languages.registerHoverProvider(razor, new TagHover(componentData)),
   );
-  cmd('izzy.setOption', (uri?: vscode.Uri | string, offset?: number) => setOption(izzy, account, componentData, uri, offset, (p) => tokenHelp!.colorGroups(p)));
+  cmd('izzy.setOption', (uri?: vscode.Uri | string, offset?: number) => setOption(izzy, account, componentData, iconLists, uri, offset, (p) => tokenHelp!.colorGroups(p)));
   const refactors = new Refactors(izzy, account, () => catalog.all());
   cmd('izzy.wrap', (uri?: vscode.Uri | string, range?: vscode.Range) => refactors.wrap(uri, range));
   cmd('izzy.unwrap', (uri?: vscode.Uri | string, range?: vscode.Range) => refactors.unwrap(uri, range));
@@ -313,7 +316,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.pages.expandAll', () => pages.expandAll());
   cmd('izzy.pages.find', () => pages.findPage());
   cmd('izzy.openPage', (node?: { route?: Route }) => node?.route && preview.openFile(node.route));
-  const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, tokenHelp);
+  const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, iconLists, tokenHelp);
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
   // `csproj` names the app by its project file (the Accessibility view's theme row, which keeps no ProjectInfo).
@@ -885,6 +888,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
   };
   let insertedDoc: vscode.TextDocument | undefined;
   const host: AddHost = {
+    icons: (p) => iconLib!.message(p),
     templates: async (p, again) => {
       // After a change izzy is asked again: whether a template fits and what the app has may have changed.
       if (again) { izzy.forget(); }
@@ -1221,6 +1225,7 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo, way?: strin
   tab ??= openingArea(areas, extContext.workspaceState.get<SettingsAreaId>('izzy.settings.area'));
   const area: ConfigTab = tab;
   const host: ConfigureHost = {
+    icons: (p) => iconLib!.message(p),
     read: readConfig,
     args: (p, id, state, v, way) => {
       // App: `app set` with what changed, the site icons as the whole new list.

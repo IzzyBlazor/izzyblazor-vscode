@@ -344,10 +344,14 @@
   const listOf = (m, n) => (per(n)[m] ?? usual(m, n));
   const displayOf = (m, c) => { const r = refOf(m, c); return r ? per('display')[r.target] ?? r.display ?? '' : ''; };
   /** A model's own choices differ from izzy's: its tab says "changed". */
-  const modelChanged = (m) => !!(per('order')[m] || (per('off')[m] || []).length || per('Search')[m] || per('Filters')[m] || WORDS.some((n) => wordChanged(m, n)));
+  const modelChanged = (m) => !!(per('order')[m] || (per('off')[m] || []).length || per('Search')[m] || per('Filters')[m] || iconOf(m) || WORDS.some((n) => wordChanged(m, n)));
 
   // With Several at once, each model's address and words are its own (izzy's --route Deal=… since alpha.34, hand-off 51).
   const WORDS = ['Route', 'Plural', 'Singular'];
+  /** The icon picked for a model's link ('' is izzy's own): one per model with Several at once, as izzy's Activity=Users. */
+  const iconOf = (m) => String((several() ? per('micons')[m] : C().Icon) ?? '');
+  /** izzy's own icon for a link (Rows3), from the setting's default, else its description's "Lucide.Rows3 by default". */
+  const defIcon = () => { const w = String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1] || ''); return w && !w.includes('.') ? `Lucide.${w}` : w; };
   /** The typed address or word for a model: Several at once keeps one per model, one model keeps them on C(). */
   const typedWord = (m, n) => (several() ? per('mwords')[m]?.[n] : C()[n]);
   /** As shown: typed, else izzy's default for that model. */
@@ -365,6 +369,7 @@
   function oneModel() {
     if (!C().Tab) { return; }
     C().Model = C().Tab;
+    if (per('micons')[C().Tab]) { C().Icon = per('micons')[C().Tab]; } else { delete C().Icon; }
     for (const n of WORDS) { const t = per('mwords')[C().Tab]?.[n]; if (t === undefined) { delete C()[n]; } else { C()[n] = t; } }
   }
 
@@ -399,7 +404,10 @@
       if (where && where !== usualFolder(izzyOf('crudGrid').Folder)) { v.Folder = where; }
       if (own && own !== String(cdef('Name') || cdef('Plural') || '')) { v.Name = own; }
     }
-    for (const n of ['Icon', 'Connection']) { const t = String(c[n] ?? '').trim(); if (t) { v[n] = t; } }
+    const t = String(c.Connection ?? '').trim();
+    if (t) { v.Connection = t; }
+    const icons = ms.filter(iconOf).map((m) => (v.Models ? `${m}=${IzzyIcons.bare(iconOf(m))}` : IzzyIcons.bare(iconOf(m))));
+    if (icons.length) { v.Icon = icons.join(','); }
     if (c.Layout && c.Layout !== defaultLayout()) { v.Layout = c.Layout; }
     for (const n of ['Store', 'Render', 'FilterStyle', 'Context']) { if (n in c && c[n] !== '' && c[n] !== cdef(n)) { v[n] = c[n]; } }
     if (c.Nav === false) { v.Nav = false; }
@@ -666,7 +674,7 @@
     const v = crudValues(), tm = tabModel(), out = [];
     // With several, the words are each model's, in section 1.
     if (!v.Models && (v.Plural || v.Singular)) { out.push(`${C().Singular ?? cdef('Singular')} / ${C().Plural ?? cdef('Plural')}`); }
-    if (v.Nav === false) { out.push('no link in the navigation'); } else if (v.Icon) { out.push(`icon ${v.Icon}`); }
+    if (v.Nav === false) { out.push('no link in the navigation'); } else if (v.Icon) { out.push(v.Models ? `${plural(v.Icon.split(',').length, 'icon', 'icons')} chosen` : `icon ${v.Icon}`); }
     const n = (k) => (tm ? listOf(tm, k).length : 0);
     if (v.Search) { out.push(n('Search') ? `search ${plural(n('Search'), 'field', 'fields')}` : 'no search'); }
     if (v.Filters) { out.push(n('Filters') ? plural(n('Filters'), 'filter', 'filters') : 'no filters'); }
@@ -717,7 +725,7 @@
       several() ? '' : grp('Words and navigation'),
       several() ? grp('Navigation') : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Singular${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</label><label class="sublab">Plural${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}</label></div>
         <p class="help" id="wordsNote">${esc(wordsNote(one, pl))}</p></div>`,
-      `<div class="f" data-field="Nav">${several() ? '' : lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}<span class="dim">Icon</span>${textField('Icon', C().Icon ?? '', 'Icon', String(cdef('Icon') || /([\w.]+) by default/.exec(izzyOf('crudGrid').Icon?.description || '')?.[1]?.replace(/^Lucide\./, '') || ''), 'class="icon"')}</div></div>`,
+      `<div class="f" data-field="Nav">${several() ? '' : lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}<span class="dim">Icon${several() && tm ? ` for ${esc(tm)}` : ''}</span>${tm ? IzzyIcons.field({ key: 'Icon', value: iconOf(tm), def: defIcon(), label: several() ? `Icon for ${tm}` : 'Icon' }) : ''}</div></div>`,
       grp('Search and filters', ` ${pro()}`),
       `<div class="f" data-field="Search">${lab('Search in', forTab)}<div class="chips">${search.length ? chipList('Search', search) : '<span class="dim">No search.</span>'}${adder('Search', search)}
         ${!can && search.length ? btn('noSearch', 'No Search', true) : ''}${!can && !search.length && tm && usual(tm, 'Search').length ? btn('izzySearch', 'Use izzy’s Search', true) : ''}</div></div>`,
@@ -781,6 +789,7 @@
     $('several')?.addEventListener('change', () => {
       C().Several = $('several').checked;
       if (C().Several && !(C().Models || []).length && C().Model) { C().Models = [C().Model]; C().Tab = C().Model; }
+      if (C().Several && C().Model && C().Icon) { per('micons')[C().Model] = C().Icon; delete C().Icon; }
       // The address and words typed go with the model: one model's onto its tab, the tab's back onto one model.
       if (C().Several && C().Model) { for (const n of WORDS) { if (n in C()) { (per('mwords')[C().Model] ||= {})[n] = C()[n]; delete C()[n]; } } }
       if (!C().Several) { oneModel(); }
@@ -2436,6 +2445,7 @@
     for (const b of document.querySelectorAll('[data-configure]')) { b.addEventListener('click', () => host.postMessage({ type: 'configure', tab: b.dataset.configure })); }
     for (const b of document.querySelectorAll('[data-docs]')) { b.addEventListener('click', () => host.postMessage({ type: 'docs', url: b.dataset.docs })); }
     wireList();
+    IzzyIcons.refresh();
     barLine();
     // The name first, ready to type.
     if (!phase[K(item)] || phase[K(item)].kind === 'undone') { const nf = document.querySelector('[data-f="Name"]'); if (nf && !name()) { setTimeout(() => nf.focus(), 0); } }
@@ -2444,5 +2454,10 @@
   // The 600 frames: the list becomes a picker and some settings fold into More settings.
   new ResizeObserver(() => { const n = window.innerWidth <= 600; if (n !== narrow) { narrow = n; if (view) { render(); } } }).observe(document.body);
 
+  // CRUD's Icon (Details): the picker shows the pick in its field; only what's sent and the lines that say it change.
+  IzzyIcons.start({
+    ask: () => host.postMessage({ type: 'icons' }),
+    pick: (n, v) => { if (several()) { per('micons')[tabModel()] = v; } else { C()[n] = v; } refresh(); },
+  });
   host.postMessage({ type: 'ready' });
 })();

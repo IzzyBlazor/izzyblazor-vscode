@@ -35,6 +35,7 @@ The first public version of IzzyBlazor for VS Code.
 - Breadcrumbs show the components this one sits in, on one line (the outermost fold into … when the view is narrow; click it to see them all). Click one to show that component's options.
 - A filter finds an option by name. A toggle shows only the options the tag sets, and a bar in the margin marks them.
 - Options that take a color (Accent, Color) list IzzyBlazor's colors, then your app's own, and open where yours is defined. Color's long list is grouped as on the Appearance page's Colors tab: Brand, Status, Page and surfaces, Text and lines, then Your app.
+- Options that take an icon show it, and open a picker: every icon with its picture, the ones your app uses first, found by name or keyword. **Set an Option…** lists them with their pictures too, and the same picker chooses a CRUD link's icon and the app's header icon.
 - To reset an option, choose **Default**, clear the field, or use **Reset**.
 - The pane at the bottom describes the option you point at, and otherwise the one with focus. It keeps one height, so the options don't move as you point.
 - **Set an Option…** (Ctrl+Alt+O, or Ctrl+. on a tag) changes an option without the view. Accent and Color list IzzyBlazor's colors and your app's own there too, in the same groups. Hovering a tag shows what the component is, with links to its options.

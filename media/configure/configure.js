@@ -261,6 +261,9 @@
     } else if (s.writeOnly || s['x-secret']) {
       const has = overlay.has ?? s['x-has-value'];
       control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${esc(overlay.placeholder ?? (has ? 'Set on this machine. Leave empty to keep it.' : 'Not set on this machine'))}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
+    } else if (s['x-kind'] === 'icon') {
+      // izzy's icons by picture. The app's own icon can be changed, not taken out (izzy refuses an empty one).
+      control = IzzyIcons.field({ key: name, value: v, empty: overlay.unset || 'None', label, clear: false });
     } else if (overlay.rows) {
       control = `<vscode-textarea data-f="${esc(name)}" rows="${overlay.rows}" resize="vertical" value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textarea>`;
     } else {
@@ -1404,7 +1407,7 @@
     License: { placeholder: 'MIT' },
     Repository: { placeholder: 'https://github.com/you/app' },
     Version: { placeholder: '1.0.0' },
-    BrandIcon: { label: 'Header icon', placeholder: 'Lucide.Handshake', help: 'The icon shows beside the name in the app’s header.' },
+    BrandIcon: { label: 'Header icon', unset: 'Choose an Icon…', help: 'The icon shows beside the name in the app’s header.' },
     SocialImage: { label: 'Link preview image' },
     SocialTitle: { label: 'Link preview title' },
     Icons: { label: 'Site icons' },
@@ -1702,8 +1705,10 @@
       b.addEventListener('click', () => { pull.store = b.dataset.store; render(); askPull(); document.querySelector(`[data-store="${pull.store}"]`)?.focus(); });
     }
     wirePull();
+    IzzyIcons.refresh();
     if (hasForm(tab) && Object.keys(E(tab)).length) { askCommand(); }
   }
 
+  IzzyIcons.start({ ask: () => host.postMessage({ type: 'icons' }), pick: (n, v) => { E(tab)[n] = v; refreshForm(); } });
   host.postMessage({ type: 'ready' });
 })();

@@ -91,6 +91,7 @@ function page(q) {
   const boot = `<style>html{${vars(light)}--vscode-font-family:"Segoe UI",sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:13px;}code{color:var(--vscode-textPreformat-foreground,#d7ba7d);background-color:var(--vscode-textPreformat-background,#ffffff1a);padding:1px 3px;border-radius:4px;}</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'item',item:'${item}'});post({type:'state',view:${JSON.stringify(view)}});${typing}setTimeout(()=>{${after}},${name ? 600 : 50});${clicks}});
+ if(m.type==='icons'){fetch('/icons.json').then(r=>r.json()).then(l=>post({type:'icons',sets:l.sets,icons:l.icons,used:{'Lucide.Pencil':3,'Lucide.House':1}})).catch(()=>post({type:'icons',icons:[],error:'izzy couldn’t list the icons. The IzzyBlazor log has the details.'}));return;}
  if(m.type==='component'){const all=${JSON.stringify(library || [])};setTimeout(()=>post({type:'component',component:all.find(x=>x.id===m.id)}),80);return;}
  if(m.type==='cmpPreview'){const all=${JSON.stringify((library || []).map((x) => [x.id, x.tag]))};const tag=(all.find(x=>x[0]===m.id)||[])[1];const key=m.id+'|'+m.file+'|'+m.line;const cmd='izzy add component '+m.id+(m.file&&m.line?' --at '+m.file+':'+m.line:'');setTimeout(()=>post({type:'cmpPreview',preview:!m.file||!m.line?{key,line:m.line,command:cmd}:m.line>30?{key,line:m.line,inCode:true,command:cmd}:{key,line:m.line,text:'<'+tag+'></'+tag+'>',command:cmd}}),250);return;}
  if(m.type==='cmpInsert'){setTimeout(()=>post({type:'cmpInserted',id:m.id,file:m.file,line:m.line,done:true,recent:[m.id]}),200);return;}
@@ -101,17 +102,19 @@ function page(q) {
  },getState:()=>(${JSON.stringify({ tag: q.get('tag') || '', cat: q.get('cat') || '' })}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
-<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/add/add.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/add/add.js"></script></body></html>`;
+<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/icons/icons.css"><link rel="stylesheet" href="/add/add.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/icons/icons.js"></script><script src="/add/add.js"></script></body></html>`;
 }
 
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  const m = /^\/(vendor|configure|add)\/(.+)$/.exec(u.pathname);
+  const m = /^\/(vendor|configure|add|icons)\/(.+)$/.exec(u.pathname);
   if (m) {
     const f = path.join(repo, 'media', m[1], path.basename(m[2]));
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';
     fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { 'content-type': type }); res.end(b); } });
     return;
   }
+  // icons.json (izzy list icons --json) fills the icon picker.
+  if (u.pathname === '/icons.json') { fs.readFile(path.join(process.argv[3], 'icons.json'), (e, b) => { res.writeHead(e ? 404 : 200, { 'content-type': 'application/json' }); res.end(b); }); return; }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page(u.searchParams));
 }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port + '/'));

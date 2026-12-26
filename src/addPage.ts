@@ -179,6 +179,8 @@ export type AddMessage =
   /** Configure on a tab (Set Up Email…, Set Up Sign-in…, the database). */
   | { type: 'configure'; tab: 'email' | 'auth' | 'database' }
   /** A command to run by hand, such as the audit log's migration. */
+  /** izzy's icons for the picker, answered with `icons`. */
+  | { type: 'icons' }
   | { type: 'copyText'; text: string }
   /** A template's documentation on izzyblazor.com. */
   | { type: 'docs'; url: string }
@@ -192,6 +194,8 @@ export type AddMessage =
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface AddHost {
+  /** izzy's icons and how often the app uses each, for the icon picker. */
+  icons: (project: ProjectInfo) => Promise<unknown>;
   /** izzy's settings for an item (`add <id> --help --json`), kept between opens. */
   describe: (project: ProjectInfo, id: AddItemId) => Promise<Record<string, SettingSchema>>;
   /** `add crud --help --json`: the models and the settings for none in particular. */
@@ -288,7 +292,7 @@ export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItem
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.add', 'Add', vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
-      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'add')] : [],
+      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'icons'), vscode.Uri.joinPath(media, 'add')] : [],
     });
     panel.iconPath = tabIcon();
     panel.onDidDispose(() => { current?.review?.decide(false); current?.preview?.cancel(); panel = undefined; current = undefined; });
@@ -459,6 +463,7 @@ async function onMessage(m: AddMessage) {
     case 'signUp': await c.host.signUp(); return;
     case 'getPro': await c.host.getPro(); return;
     case 'configure': await c.host.configure(c.project, m.tab); return;
+    case 'icons': { const icons = await c.host.icons(c.project); if (current === c) { post(icons); } return; }
     case 'copyText': await copyText(m.text); return;
     case 'docs': if (/^https:\/\//.test(m.url)) { await vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
     case 'component': { const x = c.library?.find((k) => k.id === m.id); if (x) { post({ type: 'component', component: x }); } return; }
@@ -546,9 +551,11 @@ function html(webview: vscode.Webview): string {
 ${elementsHead(webview, nonce, { img: 'https:' })}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('configure.css', 'configure')}">
+<link rel="stylesheet" href="${asset('icons.css', 'icons')}">
 <link rel="stylesheet" href="${asset('add.css')}">
 </head><body>
 <div id="app" aria-busy="true"><div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div></div>
+<script nonce="${nonce}" src="${asset('icons.js', 'icons')}"></script>
 <script nonce="${nonce}" src="${asset('add.js')}"></script>
 </body></html>`;
 }

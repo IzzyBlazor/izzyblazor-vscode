@@ -128,7 +128,7 @@ Changes reach the app when the file is saved. Turn on `izzyblazor.inspector.save
 
 **Colors** lists your app's own colors, for things IzzyBlazor's don't cover, such as a plan or a category. Each shows light and dark, the contrast of text on it, and how pages use it (`Accent.Promo`, `var(--ib-color-promo)`). **Add Color**, **Rename…** and **Delete…** are there, and IzzyBlazor's own colors are listed below yours.
 
-**Icons** has every icon in the set to search, copy by name, or insert at the cursor. The ones your app uses come first.
+**Icons** has every icon in the set to search, copy by name, or insert at the cursor. The ones your app uses come first. To choose a component's icon from the same pictures, click its icon option in the Properties view.
 
 *Needs a free account.*
 

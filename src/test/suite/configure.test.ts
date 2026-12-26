@@ -231,6 +231,14 @@ suite('Configure', () => {
     assert.match(await command({ Icons: [] }), /^(dotnet )?izzy app set --icon (""|'')$/);
     assert.match(await command({ Icons: ['wwwroot/favicon.png', 'logo.svg'] }), /^(dotnet )?izzy app set --icon wwwroot\/favicon\.png --icon logo\.svg$/);
 
+    // The header icon, from the picker: izzy's list, and the name izzy takes.
+    assert.strictEqual((app.settings.properties.BrandIcon as { 'x-kind'?: string })['x-kind'], 'icon');
+    assert.match(await command({ BrandIcon: 'Brands.GitHub' }), /^(dotnet )?izzy app set --brand-icon Brands\.GitHub$/);
+    posted.length = 0;
+    await fromPage({ type: 'icons' });
+    const icons = posted.find((m) => (m as { type: string }).type === 'icons') as { icons: { write: string }[]; used: Record<string, number> } | undefined;
+    assert.ok(icons?.icons.some((i) => i.write === 'Lucide.Handshake') && icons.used['Lucide.Handshake'], 'The app’s own header icon is in the list, as used.');
+
     // Reviewed in the page, written with --expect, undone.
     posted.length = 0;
     const done = fromPage({ type: 'review', tab: 'app', values: { Name: 'Northwind CRM', Description: 'Customers, deals and the team.' } });

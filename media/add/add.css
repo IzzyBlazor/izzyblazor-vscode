@@ -160,7 +160,7 @@ h3.next { font-size: 1em; margin: 18px 0 8px; padding: 0; border: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chips .chip { display: inline-flex; gap: 4px; align-items: center; padding: 1px 8px; }
 .chips .addsel { width: auto; min-width: 160px; }
-vscode-textfield.icon { width: 140px; flex: none; }
+.segrow .icofield { width: 180px; flex: none; }
 
 /* The bar across the bottom: what izzy will make, then Review Changes, the command and copy in one row */
 .pane .bar { position: sticky; bottom: 0; max-width: none; margin: 0; padding: 10px 24px 12px; gap: 8px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); }

@@ -71,6 +71,7 @@ function page(q) {
   const boot = `<style id="_defaultStyles">body { background-color: transparent; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); margin: 0; padding: 0; } html { background: var(--vscode-editor-background); }</style>
 <script>const post=(m)=>window.postMessage(m,'*');window.acquireVsCodeApi=()=>({postMessage:(m)=>{console.log('to host',JSON.stringify(m));
  if(m.type==='ready')setTimeout(()=>{post({type:'state',view:${JSON.stringify(view)},tab:'${tab}'});${after}${clicks}${q.get('scroll') ? `setTimeout(()=>{window.scrollTo(0,${Number(q.get('scroll'))});setTimeout(()=>{document.body.dataset.scrolled=window.scrollY+':'+Math.round(document.getElementById('areas').getBoundingClientRect().top);},100);},${400 + q.getAll('click').length * 300});` : ''}});
+ if(m.type==='icons'){fetch('/icons.json').then(r=>r.json()).then(l=>post({type:'icons',sets:l.sets,icons:l.icons,used:{'Lucide.Pencil':3,'Lucide.House':1}})).catch(()=>post({type:'icons',icons:[],error:'izzy couldn’t list the icons. The IzzyBlazor log has the details.'}));return;}
  // Accounts: &users=none (an empty database) or &users=error (izzy can't open it); else SuperCRM's three.
  if(m.type==='users')setTimeout(()=>post(${JSON.stringify(q.get('users') === 'error' || q.has('dbmissing') ? { type: 'users', error: "izzy couldn't open the accounts' database: Data/app.db isn't there. The app makes it the first time it runs (in Data/Setup.cs), or izzy database update makes it now, with its tables." } : { type: 'users', roles: [{ name: 'Admin' }, { name: 'Manager' }, { name: 'Viewer' }], users: q.get('users') === 'none' ? [] : [{ email: 'alex@northstar.example', confirmed: true, roles: ['Manager'] }, { email: 'jamie@northstar.example', confirmed: true, roles: ['Admin'] }, { email: 'taylor@northstar.example', confirmed: false, roles: ['Viewer'] }] })}),100);
  // People to preview as: SuperCRM's izzy people (&people=none: none of your own), the command from personaArgs.
@@ -89,12 +90,12 @@ function page(q) {
  if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'||m.tab==='app'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en" style="${rootStyle}"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
-<link rel="stylesheet" href="/configure/configure.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div class="settings" id="settings"><div role="tablist" class="stabs" id="areas" aria-label="Settings"></div><div id="app" role="tabpanel"></div></div><script src="/configure/configure.js"></script></body></html>`;
+<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/icons/icons.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div class="settings" id="settings"><div role="tablist" class="stabs" id="areas" aria-label="Settings"></div><div id="app" role="tabpanel"></div></div><script src="/icons/icons.js"></script><script src="/configure/configure.js"></script></body></html>`;
 }
 
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  const m = /^\/(vendor|configure)\/(.+)$/.exec(u.pathname);
+  const m = /^\/(vendor|configure|icons)\/(.+)$/.exec(u.pathname);
   if (m) {
     const f = path.join(repo, 'media', m[1], path.basename(m[2]));
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';
@@ -113,5 +114,7 @@ http.createServer((req, res) => {
     req.on('end', () => { res.end('izzy ' + require(path.join(repo, 'out', 'configure.js')).personaArgs('add', JSON.parse(body)).map((x) => (/[\s"]/.test(x) || x === '' ? JSON.stringify(x) : x)).join(' ')); });
     return;
   }
+  // icons.json (izzy list icons --json) fills the icon picker.
+  if (u.pathname === '/icons.json') { fs.readFile(path.join(dataDir, 'icons.json'), (e, b) => { res.writeHead(e ? 404 : 200, { 'content-type': 'application/json' }); res.end(b); }); return; }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page(u.searchParams));
 }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port + '/'));

@@ -87,7 +87,7 @@ export interface SettingSchema {
   'x-hidden'?: boolean;
   // Components only:
   /** What kind of field it takes. `other` can't be set from a form. */
-  'x-kind'?: 'bool' | 'enum' | 'string' | 'number' | 'other';
+  'x-kind'?: 'bool' | 'enum' | 'string' | 'number' | 'icon' | 'other';
   /** The C# type. */
   'x-type'?: string;
   /** How an enum value is written in markup. */

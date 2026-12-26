@@ -76,7 +76,7 @@ const after = `<script>setTimeout(()=>{${controls ? 'window.postMessage(' + cont
 html = html.replace('</body>', after + '</body>');
 http.createServer((req, res) => {
   if (req.url.startsWith('/vendor/')) {
-    const f = path.join(repo, 'media/vendor', path.basename(req.url));
+    const name = path.basename(req.url), f = path.join(repo, name.startsWith('icons.') ? 'media/icons' : 'media/vendor', name);
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';
     fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { 'content-type': type }); res.end(b); } });
     return;

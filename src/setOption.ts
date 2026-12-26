@@ -6,12 +6,13 @@
 import * as vscode from 'vscode';
 import { Account, handleCliError } from './account';
 import { CliError, ItemDescription, Izzy, kebab, SettingSchema, settingLabel } from './cli';
-import { applyToBuffer, ComponentData, where } from './components';
+import { applyToBuffer, ComponentData, iconsUsed, where } from './components';
+import { iconPicks, iconValue, IconLists } from './iconList';
 import { choiceEntries, ChoiceEntry, choicesFor } from './inspector';
 import { tagAt } from './markup';
 import { pickProject, ProjectInfo } from './project';
 
-const SETTABLE = ['bool', 'enum', 'string', 'number'];
+const SETTABLE = ['bool', 'enum', 'string', 'number', 'icon'];
 
 /** The component tag at an offset: its name and where its `<` is. Closing tags and HTML elements don't count. */
 function componentTag(doc: vscode.TextDocument, offset: number): { name: string; start: number } | undefined {
@@ -78,7 +79,7 @@ export function choicePicks(entries: ChoiceEntry[], isSet: boolean): ChoicePick[
 type ChoicePick = vscode.QuickPickItem & { v: string; current?: boolean };
 
 /** Set Option…: an option from a searchable list, then its value; applied to the open buffer through `izzy set`. */
-export async function setOption(izzy: Izzy, account: Account, componentData: ComponentData, uriArg?: vscode.Uri | string, offsetArg?: number,
+export async function setOption(izzy: Izzy, account: Account, componentData: ComponentData, iconLists: IconLists, uriArg?: vscode.Uri | string, offsetArg?: number,
   colorGroups?: (project: ProjectInfo) => Promise<Map<string, string>>) {
   const uri = typeof uriArg === 'string' ? vscode.Uri.parse(uriArg) : uriArg;
   const editor = uri ? vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri.toString()) ?? await vscode.window.showTextDocument(uri)
@@ -138,6 +139,15 @@ export async function setOption(izzy: Izzy, account: Account, componentData: Com
     const items = choicePicks(choiceEntries(choices.list, choices.type, current && !current.bound ? current.value ?? current.expression ?? '' : '', fallback(p), groups), !!current);
     const pick = await vscode.window.showQuickPick(items, { title: `${desc.name}: ${label}`, placeHolder: p.description, matchOnDescription: true });
     if (!pick || pick.current) { return; } // the value it has already
+    value = pick.v === '' ? RESET : pick.v;
+  } else if (p['x-kind'] === 'icon') {
+    // izzy's icons with their pictures. An option that needs one (IconData, not IconData?) has no Reset.
+    const [list, used] = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Reading the icons…' },
+      () => Promise.all([iconLists.get(project), iconsUsed(project)]).catch((e: unknown) => { void handleCliError(account, e); return []; }));
+    if (!list || !used) { return; }
+    const items = iconPicks(list, used, iconValue(current), current && p['x-type']?.endsWith('?') ? (fallback(p) || 'None') : undefined);
+    const pick = await vscode.window.showQuickPick(items, { title: `${desc.name}: ${label}`, placeHolder: `Search ${list.icons.length.toLocaleString('en-US')} icons by name or keyword`, matchOnDescription: true });
+    if (!pick || pick.current) { return; }
     value = pick.v === '' ? RESET : pick.v;
   } else if (p['x-kind'] === 'bool' || p['x-kind'] === 'enum') {
     const choices = p['x-kind'] === 'bool' ? [['true', 'On'], ['false', 'Off']] : (p.enum ?? []).map((v) => [v, v]);

@@ -7,7 +7,8 @@ import * as path from 'node:path';
 import { CliError, cliReady, ComponentCatalog, friendlyType, Inspection, isOlder, ItemDescription, Izzy, kebab, MIN_CLI, SettingSchema, settingLabel, TokenChoice } from './cli';
 import { applyToBuffer, ComponentData, where } from './components';
 import { ancestors, findTag } from './markup';
-import { BASE_CSS, elementsHead, elementsOptions } from './elements';
+import { BASE_CSS, elementsHead, elementsOptions, iconPicker } from './elements';
+import { IconLists, iconValue } from './iconList';
 import { pickProject, ProjectInfo } from './project';
 import { COLOR_GROUPS } from './colorsTab';
 
@@ -121,7 +122,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
    *  hasn't said it's listening, so an update posted now would be lost. ready: it takes in-place updates. */
   private page: 'none' | 'loading' | 'ready' = 'none';
 
-  constructor(private readonly izzy: Izzy, private readonly account: Account, private readonly data: ComponentData,
+  constructor(private readonly izzy: Izzy, private readonly account: Account, private readonly data: ComponentData, private readonly icons: IconLists,
     /** The library's CSS variables and their groups (list tokens), for the Color list's groups. */
     private readonly colorGroups?: (project: ProjectInfo) => Promise<Map<string, string>>) {
     this.subs.push(
@@ -310,6 +311,11 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
       if (was === 'loading') { this.render(); }
       return;
     }
+    if (m.type === 'icons') {
+      // The icon picker's list, for the app shown.
+      if (this.state.kind === 'component') { void this.view?.webview.postMessage(await this.icons.message(this.state.project)); }
+      return;
+    }
     if (m.type === 'signin') { void vscode.commands.executeCommand('izzy.signIn'); return; }
     if (m.type === 'feedback') { void vscode.commands.executeCommand('izzy.feedback', `Properties view (${this.state.kind === 'component' ? this.state.inspection.component : 'no component'})`); return; }
     if (m.type === 'pro') { void vscode.commands.executeCommand('izzy.showGate', 'pro', 'Changing options from the Properties view'); return; }
@@ -409,6 +415,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
     this.page = 'loading';
     this.view.webview.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 ${elementsHead(this.view.webview, nonce)}
+${iconPicker(this.view.webview, nonce)}
 <style>
   ${BASE_CSS}
   body { padding: 4px 8px 16px 12px; }
@@ -439,6 +446,7 @@ ${elementsHead(this.view.webview, nonce)}
   .row label, .row .name, .row .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .def { color: var(--vscode-descriptionForeground); }
   .row vscode-textfield, .row vscode-single-select { width: 100%; min-width: 0; }
+  .row .icofield { height: 24px; }
   /* A checkbox in an inline span gets a line box under it, which made its rows taller than the others. */
   .row .check { display: flex; align-items: center; }
   .row vscode-checkbox { margin: 0; }
@@ -503,6 +511,14 @@ ${elementsHead(this.view.webview, nonce)}
     if (el.value === '') vscode.postMessage({ type: 'set', at: at(), option: el.dataset.option, unset: true });
     else vscode.postMessage({ type: 'set', at: at(), option: el.dataset.option, value: el.value });
   }, true);
+  // Icon options: a pick is a change like any other; '' is the default again.
+  IzzyIcons.start({
+    ask: () => vscode.postMessage({ type: 'icons' }),
+    pick: (n, v) => {
+      const b = document.querySelector('[data-icofield="' + CSS.escape(n) + '"]'); if (b) mark(b, v !== '');
+      vscode.postMessage(v === '' ? { type: 'set', at: at(), option: n, unset: true } : { type: 'set', at: at(), option: n, value: v });
+    },
+  });
   const apply = () => {
     const filter = document.querySelector('.filter'), setOnly = document.querySelector('.setonly');
     // The controls may not have upgraded yet on first run: their value can still be undefined.
@@ -632,7 +648,10 @@ ${elementsHead(this.view.webview, nonce)}
     const filterEl = document.querySelector('.filter'), inuseEl = document.querySelector('.setonly');
     const filterText = filterEl ? filterEl.value : '', inuse = !!(inuseEl && inuseEl.classList.contains('on'));
     const crumbsOpen = !!document.querySelector('.crumbs.open');
+    // Another tag: its options aren't the ones the picker was opened for.
+    if (!sameComponent) IzzyIcons.close();
     root.innerHTML = data.html;
+    IzzyIcons.refresh();
     if (sameComponent && crumbsOpen) { const n = document.querySelector('.crumbs'); if (n) n.classList.add('open'); }
     fitCrumbs();
     if (sameComponent) {
@@ -649,7 +668,7 @@ ${elementsHead(this.view.webview, nonce)}
       apply(); hint();
     }
   });
-  apply(); hint(); fitCrumbs();
+  apply(); hint(); fitCrumbs(); IzzyIcons.refresh();
   vscode.postMessage({ type: 'ready' });
   // Run again once the controls are ready.
   customElements.whenDefined('vscode-textfield').then(() => apply());
@@ -661,7 +680,7 @@ ${elementsHead(this.view.webview, nonce)}
     const name = inspection.component;
     const byParam = new Map(inspection.attributes.filter((a) => a.parameter).map((a) => [a.parameter!, a]));
     const props = Object.entries(desc?.parameters.properties ?? {}).filter(([, p]) => !p['x-hidden']);
-    const settable = (p: SettingSchema) => ['bool', 'enum', 'string', 'number'].includes(p['x-kind'] ?? '') || !!choicesFor(inspection, p);
+    const settable = (p: SettingSchema) => ['bool', 'enum', 'string', 'number', 'icon'].includes(p['x-kind'] ?? '') || !!choicesFor(inspection, p);
     // An Accent or Color option set to one of its choices: izzy reads `Accent.Danger` as C#, but the list can show it.
     const listed = (n: string, p: SettingSchema): string | undefined => {
       const a = byParam.get(n), c = choicesFor(inspection, p);
@@ -669,6 +688,8 @@ ${elementsHead(this.view.webview, nonce)}
       const v = a.value ?? a.expression ?? writtenValue(a);
       return a.value !== null || c.list.some((x) => isChoice(x, v, c.type)) ? v : undefined;
     };
+    // An icon option that names one of izzy's icons (izzy reads Lucide.Pencil as C#). IconData? can go back to none.
+    const iconOf = (n: string, p: SettingSchema) => (p['x-kind'] === 'icon' ? iconValue(byParam.get(n)) : undefined);
     const search = (n: string, p?: SettingSchema) => esc(`${n} ${p ? settingLabel(n, p) : ''}`.toLowerCase());
 
     const valueCell = (n: string, p: SettingSchema) => {
@@ -676,8 +697,8 @@ ${elementsHead(this.view.webview, nonce)}
       // x-default "computed": the component works it out (from the layout, the parent...).
       let fallback = p['x-default'] === 'computed' ? 'Automatic' : p['x-default'] ?? (p.default !== undefined ? String(p.default) : '');
       if (attr?.bound) { return `<span class="val bound" title="Bound: ${esc(attr.written)}">${esc(writtenValue(attr))}</span>`; }
-      if (attr && attr.value === null && listed(n, p) === undefined) { return `<span class="val"><code class="expr" title="Set in C#: ${esc(writtenValue(attr))}">${esc(writtenValue(attr))}</code></span>`; }
-      const value = String(listed(n, p) ?? attr?.value ?? '');
+      if (attr && attr.value === null && listed(n, p) === undefined && !iconOf(n, p)) { return `<span class="val"><code class="expr" title="Set in C#: ${esc(writtenValue(attr))}">${esc(writtenValue(attr))}</code></span>`; }
+      const value = String(listed(n, p) ?? iconOf(n, p) ?? attr?.value ?? '');
       if (!pro) {
         // Read-only on a free account: values as text, defaults dimmed.
         const word = (v: string) => (p['x-kind'] === 'bool' ? (v.toLowerCase() === 'true' ? 'On' : 'Off') : v);
@@ -685,6 +706,9 @@ ${elementsHead(this.view.webview, nonce)}
       }
       const id = `o-${esc(n)}`;
       const label = esc(settingLabel(n, p));
+      if (p['x-kind'] === 'icon') {
+        return `<button type="button" class="icofield" id="${id}" data-option="${esc(n)}" data-icofield="${esc(n)}" data-value="${esc(value)}" data-def="" data-empty="${esc(fallback || 'None')}" data-label="${label}" ${p['x-type']?.endsWith('?') ? 'data-clear' : ''} aria-haspopup="dialog" aria-expanded="false"></button>`;
+      }
       const choices = choicesFor(inspection, p);
       if (choices) {
         return `<vscode-single-select id="${id}" data-option="${esc(n)}" aria-label="${label}">${choiceEntries(choices.list, choices.type, value, fallback, this.state.kind === 'component' ? this.state.groups : undefined)
@@ -717,7 +741,7 @@ ${elementsHead(this.view.webview, nonce)}
     const row = ([n, p]: [string, SettingSchema], hiddenByDefault: boolean) => {
       const attr = byParam.get(n);
       const label = esc(settingLabel(n, p));
-      const canReset = pro && attr && !attr.bound && (attr.value !== null || listed(n, p) !== undefined);
+      const canReset = pro && attr && !attr.bound && (attr.value !== null || listed(n, p) !== undefined || (!!iconOf(n, p) && !!p['x-type']?.endsWith('?')));
       const reset = canReset ? `<vscode-icon name="discard" action-icon data-unset="${esc(n)}" label="Reset ${label} to its default" title="Reset to default"></vscode-icon>` : '';
       // The app's own color: where its C# defines it.
       const c = choicesFor(inspection, p);

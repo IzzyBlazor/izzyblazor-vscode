@@ -27,3 +27,5 @@ From the old sandbox, without VS Code: `page.js` serves the Theme page's webview
 ## Preview
 
 `preview.js` serves the Preview's toolbar (Preview as) with a stub, at http://127.0.0.1:5131/: `node harness/preview.js "$(pwd)" preview.json [port]`, where `preview.json` is `izzy preview --json` for an app (a person of your own is added). Query: `?case=me|as|policy|refused|unknown|needs|nologin`, `&menu` (the person menu open), `&light`. Codicons don't show there.
+
+`properties.js` serves the Properties view with a stubbed `vscode`, at http://127.0.0.1:5129/: `node harness/properties.js "$(pwd)" <folder>`, where the folder has `inspect.json` (`izzy inspect <file>:<line>:<col> --json`), `components.json` (`izzy show component --all --json`) and `icons.json` (`izzy list icons --json`). `?light` for a light theme. The view is about 300 px wide in VS Code. `add.js` and `configure.js` read `icons.json` from their folder too, for the icon picker.

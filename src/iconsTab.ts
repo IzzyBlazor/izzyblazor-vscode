@@ -41,12 +41,12 @@ export const ICONS_HTML = String.raw`
   <div class="ihead"><b>Icons</b><span class="grow"></span><a href="https://lucide.dev/icons">lucide.dev/icons ↗</a></div>
   <div class="idim">The icons your pages and IzzyBlazor’s components draw come from one icon set.</div>
   <dl><dt>Icon set</dt><dd id="iconSet">Lucide, ISC License. IzzyBlazor has no other set yet.</dd>
-  <dt>Using one</dt><dd>Write its name in an icon option, such as <code>StartIcon="Lucide.Pencil"</code>, or <code>&lt;Icon Name="Lucide.House" /&gt;</code>.</dd></dl>
+  <dt>Using one</dt><dd>Write its name in an icon option, such as <code>StartIcon="Lucide.Pencil"</code>, or <code>&lt;Icon Name="Lucide.House" /&gt;</code>. In the Properties view, you can choose a component’s icons from pictures.</dd></dl>
   <div class="ifind">
     <b>Find an icon</b>
     <div id="iconsBody"><p class="inote">Reading the icons…</p></div>
   </div>
-  <p class="inote">When IzzyBlazor has more icon sets, you’ll choose one here. The Properties view will let you pick icons by picture too.</p>
+  <p class="inote">When IzzyBlazor has more icon sets, you’ll choose one here.</p>
 </section>`;
 
 /** The tab's script. Uses the page's `vscode`; asks for the icons the first time the tab shows (`iconsWanted`). */
@@ -54,25 +54,8 @@ export const ICONS_JS = String.raw`
   let iconData = null, iconAsked = false, iconQuery = '', iconFilter = 'all', iconPicked = '', iconShown = 144, iconTarget = null, iconMsg = '';
   const escI = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   function iconsWanted() { if (iconAsked) return; iconAsked = true; vscode.postMessage({ type: 'icons.load' }); }
-  const svgOf = (i) => '<svg viewBox="' + escI(i.viewBox || '0 0 24 24') + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (i.body || '') + '</svg>';
-  // Best first: the name, then a keyword; with nothing typed, the ones the app uses, then by name.
-  const iconScore = (i, q) => {
-    const n = i.name.toLowerCase();
-    if (!q) return 0;
-    if (n === q) return 0; if (n.startsWith(q)) return 1; if (n.includes(q)) return 2;
-    const k = i.keywords || [];
-    if (k.some((w) => w.toLowerCase() === q)) return 3; if (k.some((w) => w.toLowerCase().startsWith(q))) return 4; if (k.some((w) => w.toLowerCase().includes(q))) return 5;
-    return -1;
-  };
-  const iconList = () => {
-    const q = iconQuery.trim().toLowerCase().replace(/^(lucide|brands)\./, ''), used = iconData.used || {};
-    return iconData.icons
-      .filter((i) => iconFilter === 'all' || (iconFilter === 'used' ? used[i.write] : i.set === iconFilter))
-      .map((i) => ({ i, s: iconScore(i, q), u: used[i.write] || 0 }))
-      .filter((x) => x.s >= 0)
-      .sort((a, b) => a.s - b.s || (b.u > 0) - (a.u > 0) || b.u - a.u || a.i.name.localeCompare(b.i.name))
-      .map((x) => x.i);
-  };
+  // The search and the pictures are the icon picker's (media/icons/icons.js).
+  const svgOf = IzzyIcons.svg, iconList = () => IzzyIcons.find(iconData, iconQuery, iconFilter);
   const targetText = () => (iconTarget ? iconTarget.file + ' at line ' + iconTarget.line : '');
   const renderIcons = () => {
     const box = document.getElementById('iconsBody');
@@ -83,7 +66,7 @@ export const ICONS_JS = String.raw`
     const opts = '<vscode-option value="all"' + (iconFilter === 'all' ? ' selected' : '') + '>All icons</vscode-option><vscode-option value="used"' + (iconFilter === 'used' ? ' selected' : '') + '>Used in your app</vscode-option>'
       + sets.map((s) => '<vscode-option value="' + escI(s.id) + '"' + (iconFilter === s.id ? ' selected' : '') + '>' + escI(s.name) + '</vscode-option>').join('');
     const pick = iconData.icons.find((i) => i.write === iconPicked);
-    const grid = list.slice(0, iconShown).map((i) => '<button type="button" data-icon="' + escI(i.write) + '" aria-pressed="' + (i.write === iconPicked) + '" title="' + escI(i.write + (used[i.write] ? ' · your app uses it ' + used[i.write] + (used[i.write] === 1 ? ' time' : ' times') : '')) + '">' + svgOf(i) + '<span class="iname' + (used[i.write] ? ' used' : '') + '">' + escI(i.name) + '</span></button>').join('');
+    const grid = list.slice(0, iconShown).map((i) => '<button type="button" data-icon="' + escI(i.write) + '" aria-pressed="' + (i.write === iconPicked) + '" title="' + escI(IzzyIcons.tip(i, used)) + '">' + svgOf(i) + '<span class="iname' + (used[i.write] ? ' used' : '') + '">' + escI(i.name) + '</span></button>').join('');
     const more = list.length > iconShown ? '<vscode-button secondary class="imore" data-imore>Show ' + Math.min(list.length - iconShown, 144) + ' More Icons</vscode-button>' : '';
     const pickBar = pick
       ? '<div class="ipick">' + svgOf(pick) + '<b>' + escI(pick.write) + '</b><code class="idim">' + escI(pick.set === 'lucide' ? 'StartIcon="' + pick.write + '"' : '<Icon Name="' + pick.write + '" />') + '</code><span class="grow"></span>'

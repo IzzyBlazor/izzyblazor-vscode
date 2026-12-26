@@ -345,6 +345,12 @@ suite('Add page', () => {
     const words = await command({ Models: ['Note', 'Deal'], Mode: 'Grid', Route: ['Deal=sales/deals'], Plural: ['Deal=Opportunities', 'Note=Jottings'], Singular: ['Deal=Opportunity'] });
     for (const f of ['--route Deal=sales/deals', '--plural Deal=Opportunities --plural Note=Jottings', '--singular Deal=Opportunity']) { assert.ok(words.includes(f), words); }
 
+    // The link's icon: one name for one model, one entry with every model's own for several (izzy refuses a bare one there).
+    assert.match(await command({ Model: 'Note', Mode: 'Grid', Icon: 'Bell' }), /izzy add crud Note --icon Bell$/);
+    posted.length = 0;
+    await fromAddPage({ type: 'icons' });
+    assert.ok(lastOf<{ icons: { write: string }[] }>('icons')!.icons.some((i) => i.write === 'Lucide.Bell'), 'The picker gets izzy’s icons.');
+
     // An address another page has (hand-off 40): izzy's note on the model, and its preview refuses it until the address changes.
     assert.match(models.find((m) => m.name === 'Activity')?.note ?? '', /\/activities is already the route of .*Tasks\.razor: set Route/);
     // izzy's model list says which addresses are taken, per mode (hand-off 58): the page checks them before any preview.
@@ -366,6 +372,8 @@ suite('Add page', () => {
     // With several, the taken address is moved for Activity alone.
     const both = await preview({ Models: ['Note', 'Activity'], Mode: 'Grid', Route: ['Activity=activity-log'] });
     assert.ok(!both.error && both.created?.some((f) => /Note/.test(f)) && both.created?.some((f) => /Activit/.test(f)), JSON.stringify(both));
+    const icons = await preview({ Models: ['Note', 'Activity'], Mode: 'Grid', Route: ['Activity=activity-log'], Icon: 'Note=Bell,Activity=Brands.GitHub' });
+    assert.ok(!icons.error && icons.created?.length, JSON.stringify(icons));
     assert.deepStrictEqual(differences(), [], 'Previews write nothing.');
 
     // Apply: izzy writes with --expect; Undo puts the app back.

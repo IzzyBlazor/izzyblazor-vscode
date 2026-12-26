@@ -7,11 +7,18 @@ import * as vscode from 'vscode';
 let root: vscode.Uri | undefined;
 
 /** Call once on activation. */
-export function initElements(extensionUri: vscode.Uri) { root = vscode.Uri.joinPath(extensionUri, 'media', 'vendor'); }
+export function initElements(extensionUri: vscode.Uri) { root = vscode.Uri.joinPath(extensionUri, 'media', 'vendor'); iconsRoot = vscode.Uri.joinPath(extensionUri, 'media', 'icons'); }
+let iconsRoot: vscode.Uri | undefined;
+
+/** The icon picker's script and styles (media/icons), for a page built as text. */
+export function iconPicker(webview: vscode.Webview, nonce: string): string {
+  const src = (f: string) => (iconsRoot ? webview.asWebviewUri(vscode.Uri.joinPath(iconsRoot, f)).toString() : '');
+  return `<link rel="stylesheet" href="${src('icons.css')}"><script nonce="${nonce}" src="${src('icons.js')}"></script>`;
+}
 
 /** Webview options that let a page load the controls. */
 export function elementsOptions(): vscode.WebviewOptions {
-  return { enableScripts: true, localResourceRoots: root ? [root] : [] };
+  return { enableScripts: true, localResourceRoots: root && iconsRoot ? [root, iconsRoot] : [] };
 }
 
 /**

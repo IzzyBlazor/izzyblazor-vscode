@@ -19,8 +19,9 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Account, isSignedIn } from './account';
 import { Izzy, SettingSchema } from './cli';
-import { ComponentData, iconsUsed, insertIcon, onDidChangeInsertTarget, razorCursor } from './components';
-import { BASE_CSS, elementsHead, elementsOptions } from './elements';
+import { ComponentData, insertIcon, onDidChangeInsertTarget, razorCursor } from './components';
+import { BASE_CSS, elementsHead, iconPicker, elementsOptions } from './elements';
+import { IconLists } from './iconList';
 import { tabIcon } from './icons';
 import { LiveTheme, Preview } from './preview';
 import { pickProject, ProjectInfo } from './project';
@@ -230,12 +231,6 @@ async function findAppPage(project: ProjectInfo): Promise<vscode.Uri | undefined
 }
 
 /** What the Colors tab reads: the library's CSS variables and color names (`list tokens`, through TokenHelp). */
-/** `izzy list icons --json`: the sets, and every icon with its keywords and SVG. */
-interface IconList {
-  sets: { id: string; name: string; license: string; count: number; current: boolean | null; note: string | null }[];
-  icons: { name: string; write: string; set: string; keywords: string[]; viewBox: string; body: string }[];
-}
-
 export interface ColorSource {
   libraryTokens(project: ProjectInfo): Promise<Token[]>;
   libraryColors(project: ProjectInfo): Promise<Set<string>>;
@@ -281,12 +276,11 @@ export class ThemeEditor implements vscode.Disposable {
   private headDone: Promise<void> = Promise.resolve();
   private colorsTimer: NodeJS.Timeout | undefined;
   private colorWatcher: vscode.FileSystemWatcher | undefined;
-  /** izzy's icon list per app and library version, and whether this page has it. */
-  private readonly iconLists = new Map<string, Promise<IconList>>();
+  /** Whether this page has izzy's icons. */
   private iconsSent = false;
 
   constructor(private readonly context: vscode.ExtensionContext, private readonly izzy: Pick<Izzy, 'log' | 'json' | 'addComponent' | 'set'>, private readonly account: Account,
-    private readonly data: ComponentData, private readonly preview: Preview, private readonly colorSource?: ColorSource) {
+    private readonly data: ComponentData, private readonly preview: Preview, private readonly iconLists: IconLists, private readonly colorSource?: ColorSource) {
     this.subs.push(
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (this.uri && e.document.uri.toString() === this.uri.toString()) { this.scheduleRefresh(); }
@@ -618,21 +612,10 @@ export class ThemeEditor implements vscode.Disposable {
   private async sendIcons() {
     const project = this.project;
     if (!project) { return; }
-    const key = `${project.root.fsPath}|${project.izzyVersion ?? ''}`;
-    let list = this.iconLists.get(key);
-    if (!list) {
-      list = this.izzy.json<IconList>(['list', 'icons', '--json', '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
-      list.catch(() => this.iconLists.delete(key));
-      this.iconLists.set(key, list);
-    }
-    try {
-      const [l, used] = await Promise.all([list, iconsUsed(project)]);
-      this.iconsSent = true;
-      this.post({ type: 'icons', sets: l.sets, icons: l.icons, used, target: this.iconPlace(project) });
-    } catch (e) {
-      this.izzy.log.error(`Icons: izzy list icons failed: ${e instanceof Error ? e.message : String(e)}`);
-      this.post({ type: 'icons', icons: [], error: 'izzy couldn’t list the icons. The IzzyBlazor log has the details.' });
-    }
+    const m = await this.iconLists.message(project);
+    if (this.project !== project) { return; }
+    this.iconsSent = !m.error;
+    this.post({ ...m, target: this.iconPlace(project) });
   }
 
   /** The Colors tab's list: the app's own colors (read from its files) and the library's, by group. */
@@ -1053,6 +1036,7 @@ export class ThemeEditor implements vscode.Disposable {
   html(webview: vscode.Webview, nonce: string): string {
     return `<!DOCTYPE html><html><head><meta charset="utf-8">
 ${elementsHead(webview, nonce, { frame: 'http: https:', style: 'https://fonts.googleapis.com', font: 'https://fonts.gstatic.com' })}
+${iconPicker(webview, nonce)}
 <link rel="stylesheet" href="${googleHref(ALL_GOOGLE)}">
 <style>
   ${BASE_CSS}

@@ -4,6 +4,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { choiceEntries, ChoiceEntry } from '../../inspector';
+import { iconPicks, iconValue } from '../../iconList';
 import { colorNameError, colorOnLine, hexError, refusalUses } from '../../colors';
 import { CliError } from '../../cli';
 import { colorsInCss, membersInCs } from '../../appColors';
@@ -151,6 +152,50 @@ suite('Your app’s colors in Properties', () => {
     await vscode.commands.executeCommand('izzy.setOption', doc.uri, text.indexOf('<Button Accent="Accent.Danger"') + 1);
     assert.deepStrictEqual(options, ['$(discard) Reset to Primary (default)', '# IzzyBlazor', 'Primary', 'Neutral', 'Danger', '# Your app', 'Promo'], shownText());
     assert.match(doc.getText(), /<Button Accent="Accent\.Promo">Delete<\/Button>/);
+  });
+});
+
+// Icon options (izzy's x-kind: icon): izzy's icons with their pictures in Set an Option…, as the picker on the pages has them.
+suite('Icon options', () => {
+  suiteSetup(async function () { this.timeout(300_000); await extension(); });
+  setup(() => reset());
+  teardown(async () => { await vscode.commands.executeCommand('workbench.action.closeAllEditors'); await reset(); });
+
+  test('Set an Option… lists izzy’s icons, sets one and resets it', async function () {
+    this.timeout(120_000);
+    const text = '@page "/icons-test"\n<Button StartIcon="Lucide.Pencil">Edit</Button>\n<Button StartIcon="@_mine">Mine</Button>\n';
+    fs.writeFileSync(file('Components/Pages/IconsTest.razor'), text);
+    const doc = await vscode.workspace.openTextDocument(file('Components/Pages/IconsTest.razor'));
+    await vscode.window.showTextDocument(doc);
+
+    // What izzy reads: an icon's name is C# to it, and so is a field; only the first is one of its icons.
+    const { izzy } = await extension();
+    const at = async (line: number) => (await izzy.inspect('Components/Pages/IconsTest.razor', line, 3, text, APP)).attributes.find((a) => a.parameter === 'StartIcon');
+    assert.strictEqual(iconValue(await at(2)), 'Lucide.Pencil');
+    assert.strictEqual(iconValue(await at(3)), undefined, 'A field of the page’s own stays as code.');
+
+    let options: string[] = [];
+    answer([/: set an option$/, 'Start icon'], [/: Start icon$/, (s) => { options = s.buttons; return 'Trash'; }]);
+    await vscode.commands.executeCommand('izzy.setOption', doc.uri, text.indexOf('<Button') + 1);
+    assert.strictEqual(options[0], '$(discard) Reset to None (default)', shownText());
+    assert.strictEqual(options[1], '# Used in your app');
+    assert.ok(options.indexOf('Pencil') < options.indexOf('# Lucide'), 'The icon the page uses comes first.');
+    assert.ok(options.indexOf('# Lucide') > 0 && options.indexOf('# Brands') > options.indexOf('# Lucide') && options.length > 1800, `${options.length} entries`);
+    assert.match(doc.getText(), /<Button StartIcon="Lucide\.Trash">Edit<\/Button>/);
+
+    answer([/: set an option$/, 'Start icon'], [/: Start icon$/, '$(discard) Reset to None (default)']);
+    await vscode.commands.executeCommand('izzy.setOption', doc.uri, text.indexOf('<Button') + 1);
+    assert.match(doc.getText(), /<Button>Edit<\/Button>/);
+  });
+
+  test('each icon in the Quick Pick has its picture, for light and dark', async () => {
+    const list = { sets: [{ id: 'lucide', name: 'Lucide', license: 'ISC', count: 2, current: true }], icons: ['Bell', 'Star'].map((name) => ({ name, write: `Lucide.${name}`, set: 'lucide', keywords: ['k'], viewBox: '0 0 24 24', body: '<path d="M1 1"/>' })) };
+    const picks = iconPicks(list, { 'Lucide.Star': 2 }, 'Lucide.Bell', undefined);
+    assert.deepStrictEqual(picks.map((p) => p.label), ['Used in your app', 'Star', 'Lucide', 'Bell'], 'No Reset for an option that needs an icon.');
+    const bell = picks[3], icon = bell.iconPath as { light: vscode.Uri; dark: vscode.Uri };
+    assert.ok(bell.current && /^current · k$/.test(bell.description ?? ''));
+    assert.match(Buffer.from(icon.dark.toString(true).split('base64,')[1], 'base64').toString(), /^<svg [^>]*stroke="#c5c5c5"[^>]*><path d="M1 1"\/><\/svg>$/);
+    assert.notStrictEqual(icon.light.toString(), icon.dark.toString());
   });
 });
 
