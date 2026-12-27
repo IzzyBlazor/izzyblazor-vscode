@@ -1,0 +1,17 @@
+/* What a form field says about itself, on every page (fields.js). */
+.lab .req { margin-left: 8px; font-weight: 400; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.lab .req.missed { color: var(--vscode-errorForeground); }
+.autotag { flex: none; margin: 0 4px; padding: 0 8px; border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent)); border-radius: 8px; background: var(--vscode-editor-background);
+  color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 11px; line-height: 14px; white-space: nowrap; cursor: default; }
+.vscode-high-contrast .autotag, .vscode-high-contrast-light .autotag { border-color: var(--vscode-contrastBorder); }
+vscode-button.notyet { opacity: .5; cursor: default; }
+.tofix .codicon { font-size: 14px; vertical-align: -2px; margin-right: 6px; }
+.tofix { margin-left: 8px; color: var(--vscode-errorForeground); font-weight: 400; }
+.bar .what .link { font: inherit; }
+/* A wrong or missing value: the field's edge, not its background, as the board has it. */
+vscode-textfield[invalid], vscode-textarea[invalid], vscode-single-select[invalid] { --vscode-inputValidation-errorBackground: var(--vscode-settings-textInputBackground, var(--vscode-input-background));
+  --vscode-settings-textInputBorder: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); --vscode-settings-dropdownBorder: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); }
+.fl.bad .ei { color: var(--vscode-errorForeground); }
+.f .fl { margin: 0; }
+.fl.bad { display: flex; gap: 6px; align-items: flex-start; color: var(--vscode-errorForeground); }
+.fl.bad .ei { flex: none; margin-top: 1px; font-size: 16px; }

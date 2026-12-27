@@ -100,4 +100,25 @@ Then these pages whole, since they mix the most:
 
 ## Waits for izzy
 
-Nothing to draw around. izzy marks required settings only for sign-in, colors and policy names (`required` in its JSON). Name on a page or component, Email's Server and From, and a database's Server aren't marked, so the extension keeps its own list until izzy does (hand-off item 76).
+Nothing now. Since alpha.44 izzy marks what each command requires (hand-off item 76: `required`, `x-required-for`), and the pages read it. The sentence each field shows is still the page's own.
+
+## Decisions
+
+Israel, Dec 27, on the FormFields board (https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y, `project/FormFields.dc.html`): "proceed as recommended."
+
+1. **A value izzy will use is concept A:** the value in the field with an "Auto" tag at its end. Typing replaces it, and emptying the field brings it back.
+2. **The Brand color box holds the picked dot's color** as a real value.
+3. **A setting another choice rules out** is disabled with the reason when it can be turned on from the same page, and hidden, with one line saying so, when it belongs to another kind of thing.
+
+Where the build differs from the board:
+
+- **The button looks disabled but answers.** Pressing it says what's missing under each field and puts the cursor in the first one.
+- **The bar's icon is the info one until something has been said,** then the error one, so a page never opens in red. The board shows the error icon from the start.
+- **Mailpit's port has no Auto tag.** The page sends it to izzy, as it does the server, so both say where they came from.
+- **Commands are izzy's own** (`--provider`, `--name`), not the board's `--kind` and `--database`.
+
+- **A policy with nobody let in says "Choose who gets in."** in the bar, not "Fix": nothing typed is wrong.
+- **A database's port has no Auto value for a named SQL Server instance or LocalDB,** which don't use 1433.
+- **The Brand box has no Auto tag.** Left empty, it holds the preset's color again.
+
+Built in alpha.262 (the shared `media/fields/` and the Add page) and alpha.263 (Settings, Catalog › Apps, Set Up IzzyBlazor, Appearance's Brand box).

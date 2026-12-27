@@ -78,7 +78,7 @@ export async function showSetup(project: ProjectInfo, host: SetupHost) {
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.setup', `Set Up IzzyBlazor · ${project.name}`, vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
-      localResourceRoots: media ? ['vendor', 'configure', 'add', 'apps', 'setup'].map((d) => vscode.Uri.joinPath(media!, d)) : [],
+      localResourceRoots: media ? ['vendor', 'configure', 'fields', 'add', 'apps', 'setup'].map((d) => vscode.Uri.joinPath(media!, d)) : [],
     });
     panel.iconPath = tabIcon();
     panel.onDidDispose(() => { current?.review?.decide(false); current?.preview?.cancel(); panel = undefined; current = undefined; });
@@ -188,10 +188,12 @@ ${elementsHead(webview, nonce)}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('configure.css', 'configure')}">
 <link rel="stylesheet" href="${asset('add.css', 'add')}">
+<link rel="stylesheet" href="${asset('fields.css', 'fields')}">
 <link rel="stylesheet" href="${asset('apps.css', 'apps')}">
 <link rel="stylesheet" href="${asset('setup.css', 'setup')}">
 </head><body>
 <div id="app" aria-busy="true"><div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for its settings…</span></div></div>
+<script nonce="${nonce}" src="${asset('fields.js', 'fields')}"></script>
 <script nonce="${nonce}" src="${asset('setup.js', 'setup')}"></script>
 </body></html>`;
 }

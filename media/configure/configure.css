@@ -102,6 +102,11 @@ dl.facts dd vscode-icon { vertical-align: middle; }
   position: sticky; bottom: 0; z-index: 2; background: var(--vscode-editor-background); }
 .bar .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .bar .what { flex: 1 1 220px; }
+.bar .what .askic { vertical-align: -3px; margin-right: 6px; }
+.bar .what .askic.errc { color: var(--vscode-errorForeground); }
+.whohead { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border)); }
+.whohead .lab h3 { margin: 0; padding: 0; border: 0; }
+.kindnote { margin: 0 0 4px 12px; }
 /* A command as a code block: VS Code's code block colors, the copy button inside, lines broken between words */
 .cmdline { display: flex; gap: 6px; align-items: flex-start; padding: 6px 6px 6px 10px; border-radius: 3px;
   background: var(--vscode-textCodeBlock-background, var(--vscode-editorWidget-background));

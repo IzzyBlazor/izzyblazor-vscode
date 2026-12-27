@@ -263,8 +263,8 @@ export class PagesProvider implements vscode.TreeDataProvider<PageRow>, vscode.D
     md.appendMarkdown('\n\nClick to open the file. Right-click to preview the page, check its accessibility, choose who may open it, and more.');
     t.tooltip = md;
     t.iconPath = new vscode.ThemeIcon(locked ? 'lock' : 'file', new vscode.ThemeColor('icon.foreground'));
-    // One at an address with a {parameter} has no New Page Under This One…: izzy's page would lack the parameter (hand-off 73).
-    t.contextValue = route.template.includes('{') ? 'page:parameter' : 'page';
+    // One whose address ends in a part that can be left out or takes the rest has no New Page Under This One…: nothing can follow it.
+    t.contextValue = /\{(\*[^{}]*|[^{}]*\?)\}\/*$/.test(route.template) ? 'page:last' : 'page';
     // Opened in the code's group, not over the Preview (izzy.openPage).
     t.command = { command: 'izzy.openPage', title: 'Open', arguments: [{ route }] };
     t.accessibilityInformation = { label: `${title}, ${route.template || '/'}, ${file}${locked ? ', needs sign-in' : ''}` };

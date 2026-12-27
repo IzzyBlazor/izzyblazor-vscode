@@ -545,6 +545,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - (c) The CRM kit's Program.cs gets the forwarded headers the sidebar starter has, or the reason it shouldn't is in the warning.
     - **Why:** Israel (Dec 26) opened Settings on a new app and saw warning icons before changing anything. A warning should mean something needs a look.
     - **Stopgap:** none.
+    - **Answered in alpha.44** (`warnings.level`): a new app has the whole icon set, `level` tells a suggestion from a warning, and the CRM kit reads the forwarded headers.
 
 ## A page's address (Dec 26)
 
@@ -554,9 +555,11 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - (c) `under: [{ path, from, to }]`: the pages whose addresses start with this one's (`/deals/{Id:int}` when `/deals` moves). They stay unless `--with-pages-under` is given, which moves them and their links too.
     - (d) `izzy routes <address> --json`: that page alone, with `links: [{ path, line, column, text, sure }]`, so the extension can say what still links to a page before it's deleted. `izzy routes` for a person could show the count.
     - **Stopgap:** none for the address: the menu doesn't offer it. Delete File… says that any links to the address will stop working, without saying where they are.
+    - **Answered in alpha.44** (`set.route`, `routes.links`): as asked, plus `links` and `moved`.
 73. **`add page` with a `{parameter}` in its address makes a page that can't open.** `izzy add page --name Zed --route 'deals/{Id:int}/zed'` writes `@page "/deals/{Id:int}/zed"` and no `Id` property. Blazor needs one: it throws "does not have a property matching the name 'Id'" when the page opens. (From Blazor's rules and izzy's `--diff`; not run.)
     - **Asked:** write a `[Parameter]` for each `{parameter}`, typed by its constraint (`:int` is `int`, none is `string?`, `?` makes it nullable, a catch-all is `string?`).
     - **Stopgap:** the Site Map's New Page Under This One… isn't offered on a page whose address has a parameter. A route typed by hand still gets there.
+    - **Answered in alpha.44** (`page.parameters`): `add page` writes the `[Parameter]`s. The stopgap is gone.
 
 ## A picture for each layout (Dec 26)
 
@@ -565,6 +568,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - (b) `picture` is the default layout's. Hero's is Split now, but `--layout` defaults to Centered.
     - (c) 1× files (1280 × 800) beside the 2× ones, as `picture` has.
     - **Stopgap:** the extension builds the addresses from `picture` and the layout's name (`layoutPictures` in `addPage.ts`), and falls back to `picture` when one doesn't load.
+    - **Answered in alpha.44** (`show.block.pictures`): `x-pictures` on the Layout setting. The stopgap is gone.
 
 ## Colors (Dec 27)
 
@@ -572,6 +576,7 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** on each of `tokens`, `darkFrom: "light"` when `dark` is what izzy would work out from `light` today, else `"given"`. Comparing the two is enough: nothing needs to be kept in theme.css. The same for the text on it, `onFrom: "color" | "given"`.
     - **Why:** the tab took a dark color that differs from the light one as given, so a lifted one showed as Custom, and a new light color kept the old dark one.
     - **Stopgap:** the extension previews `color add auto-check --light <color> --dry-run --json` once for each light color and compares (`AutoDarks` in `appColors.ts`).
+    - **Answered in alpha.44** (`color.from`): `darkFrom` and `onFrom` on each token. The stopgap is gone.
 
 ## Required settings (Dec 27)
 
@@ -581,3 +586,4 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - (c) `email add smtp` and `database add|set`: which settings have to be filled in for it to work, even though izzy writes the change without them. For email that's Host and From. For a database it depends on the kind, as `x-providers` does now: `x-required-for: ["sqlserver", "postgres"]` on Host and Name, `["sqlite"]` on File.
     - **Why:** the form-field pass (`docs/design/form-fields.md`) marks required fields on every page, and the other two IDEs will need the same list.
     - **Stopgap:** the extension keeps its own list.
+    - **Answered in alpha.44** (`schema.required`): `required`, `x-one-of` and `x-required-for`. The stopgap is gone.

@@ -8,7 +8,7 @@ import { tierLabel } from '../../catalog';
 import { behindText, policyArgs, pullArgs } from '../../configure';
 import { pageAccess } from '../../pages';
 import { findProjects } from '../../project';
-import { closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
+import { iconKind, closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
 import { CatalogViewProvider, rowBadges, status } from '../../sidebar';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -43,6 +43,13 @@ async function settingsRow(): Promise<Row> {
     const row = top.find((r) => label(r.tree) === 'Settings');
     return row && rowBadges.get(row.tree.resourceUri) ? row : undefined;
   });
+}
+/** An app that doesn't read a proxy's forwarded headers, which izzy warns about (a new CRM kit app reads them). */
+async function withoutForwardedHeaders() {
+  const p = file('Program.cs'), text = fs.readFileSync(p, 'utf8');
+  fs.writeFileSync(p, text.replace(/^\s*app\.UseForwardedHeaders\(\);\r?\n/m, ''));
+  assert.notStrictEqual(fs.readFileSync(p, 'utf8'), text);
+  (await extension()).izzy.forget();
 }
 /** The editor tabs of a webview kind (izzy.configure: Settings; izzy.theme: Appearance). */
 const webviewTabs = (kind = 'configure') => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith(`izzy.${kind}`));
@@ -94,16 +101,20 @@ suite('Configure', () => {
       ['Policies', '4 policies'],
       ['Email', state.view.email?.provider ? 'Written to the log' : 'Not set up'],
     ]);
-    // The CRM kit sends email, to the log until it has a server; Sign-in warns while Program.cs doesn't read the
-    // forwarded headers (Israel's SuperCRM has read them since Dec 6).
+    // The CRM kit sends email, to the log until it has a server, and a new app has nothing to look at.
     const by = (id: string) => state.view.areas!.find((a) => a.id === id)!;
     assert.strictEqual(!!by('email').notSetUp, !state.view.email?.provider);
     assert.ok(!by('database').notSetUp);
-    assert.strictEqual(by('auth').warnings > 0, !/UseForwardedHeaders\(\)/.test(fs.readFileSync(file('Program.cs'), 'utf8')));
+    assert.strictEqual(by('auth').warnings, 0);
+    // No description is izzy's suggestion, not a warning: only the person can write one.
+    assert.deepStrictEqual(state.view.app!.warningsDetail!.map((d) => [d.id, d.level]), [['description-missing', 'suggestion']]);
+    assert.strictEqual(by('app').warnings, 0);
     closeConfigure();
   });
 
-  test('the Settings row says what needs a look, and opens the page there', async () => {
+  test('the Settings row says what needs a look, and opens the page there', async function () {
+    this.timeout(60_000);
+    await withoutForwardedHeaders();
     const row = (await settingsRow()).tree;
     const badge = rowBadges.get(row.resourceUri)!;
     assert.match(String(badge.badge), /^(\d|9\+)$/, 'A count of what needs a look.');
@@ -219,8 +230,8 @@ suite('Configure', () => {
     await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
     const st = await until(() => lastState());
     const app = st.view.app!;
-    assert.deepStrictEqual(app.settings.properties.Icons.default, ['wwwroot/favicon.png']);
-    assert.match(st.view.images?.['wwwroot/favicon.png'] ?? '', /^data:image\/png;base64,/, 'The icon’s picture goes to the page.');
+    assert.deepStrictEqual(app.settings.properties.Icons.default, ['wwwroot/favicon.ico', 'wwwroot/icon.svg', 'wwwroot/apple-touch-icon.png', 'wwwroot/icon-192.png', 'wwwroot/icon-512.png']);
+    assert.match(st.view.images?.['wwwroot/icon-192.png'] ?? '', /^data:image\/png;base64,/, 'The icon’s picture goes to the page.');
     // The command for what changed: a boolean as a word, the icons all taken out as an empty --icon.
     const command = async (values: Record<string, unknown>) => {
       posted.length = 0;
@@ -229,7 +240,7 @@ suite('Configure', () => {
     };
     assert.match(await command({ Name: 'Super CRM', NameInTitle: false }), /^(dotnet )?izzy app set --name ["']Super CRM["'] --name-in-title false$/);
     assert.match(await command({ Icons: [] }), /^(dotnet )?izzy app set --icon (""|'')$/);
-    assert.match(await command({ Icons: ['wwwroot/favicon.png', 'logo.svg'] }), /^(dotnet )?izzy app set --icon wwwroot\/favicon\.png --icon logo\.svg$/);
+    assert.match(await command({ Icons: ['wwwroot/favicon.ico', 'logo.svg'] }), /^(dotnet )?izzy app set --icon wwwroot\/favicon\.ico --icon logo\.svg$/);
 
     // The header icon, from the picker: izzy's list, and the name izzy takes.
     assert.strictEqual((app.settings.properties.BrandIcon as { 'x-kind'?: string })['x-kind'], 'icon');
@@ -259,16 +270,19 @@ suite('Configure', () => {
   test('App in the page: pictures alone are written on Apply with no review, then undone', async () => {
     posted.length = 0;
     await vscode.commands.executeCommand('izzy.configure', { id: 'app' });
-    await until(() => lastState());
+    const st = await until(() => lastState());
     const logo = path.join(os.tmpdir(), 'izzy-test-logo.svg');
     fs.writeFileSync(logo, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>');
     posted.length = 0;
-    await fromPage({ type: 'image', values: { Icons: ['wwwroot/favicon.png', logo] }, what: 'Added izzy-test-logo.svg' });
+    // izzy takes one SVG, so the page puts it in place of the app's own (their kinds match), and izzy writes over icon.svg.
+    assert.deepStrictEqual([await iconKind(vscode.Uri.file(logo)), await iconKind(vscode.Uri.file(file('wwwroot/icon-192.png')))], ['svg', 'png 192x192']);
+    const icons = (st.view.app!.settings.properties.Icons.default as unknown as string[]).map((x) => (x.endsWith('.svg') ? logo : x));
+    await fromPage({ type: 'image', values: { Icons: icons }, what: 'Added izzy-test-logo.svg' });
     assert.ok(!posted.some((m) => (m as { type: string }).type === 'review'), 'No review for a picture.');
     const d = posted.find((m) => (m as { type: string }).type === 'imageDone') as { what?: string } | undefined;
     assert.strictEqual(d?.what, 'Added izzy-test-logo.svg');
     assert.ok(izzyRuns.some((a) => a[0] === 'app' && a[1] === 'set' && a.includes('--expect')), 'Written with --expect.');
-    assert.ok(fs.existsSync(file('wwwroot/icon.svg')), 'izzy copies the picture into wwwroot (as icon.svg).');
+    assert.strictEqual(fs.readFileSync(file('wwwroot/icon.svg'), 'utf8'), fs.readFileSync(logo, 'utf8'), 'izzy copies the picture into wwwroot (as icon.svg).');
     await fromPage({ type: 'undo' });
     assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
     fs.rmSync(logo, { force: true });
@@ -351,11 +365,12 @@ suite('Configure', () => {
   });
 
   test('Sign-in’s forwarded headers: the fix reviewed in the page, applied, then undone', async function () {
-    // Only an app that doesn't read them yet has the warning and its fix (Israel's SuperCRM has read them since Dec 6).
-    if (/UseForwardedHeaders\(\)/.test(fs.readFileSync(file('Program.cs'), 'utf8'))) { this.skip(); }
+    this.timeout(120_000);
+    await withoutForwardedHeaders();
+    const before = fs.readFileSync(file('Program.cs'), 'utf8');
     await vscode.commands.executeCommand('izzy.configure', { id: 'auth' });
     const st = await until(() => lastState());
-    assert.strictEqual((st.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders, false, 'SuperCRM has no UseForwardedHeaders.');
+    assert.strictEqual((st.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders, false, 'Program.cs has no UseForwardedHeaders.');
     const detail = st.view.auth!.warningsDetail?.find((d) => d.id === 'forwarded-headers');
     assert.deepStrictEqual(detail?.fix?.args, ['auth', 'set', '--forwarded-headers'], JSON.stringify(st.view.auth!.warningsDetail));
     assert.ok(detail?.docs?.startsWith('https://'), 'izzy gives a docs link.');
@@ -371,7 +386,7 @@ suite('Configure', () => {
     const after = await until(() => { const s = lastState(); return s && (s.view.auth as unknown as { forwardedHeaders?: boolean })?.forwardedHeaders === true ? s : undefined; });
     assert.ok(!after.view.auth!.warnings.some((w) => /UseForwardedHeaders/.test(w)));
     await fromPage({ type: 'undo' });
-    assert.deepStrictEqual(differences(), [], 'Undo should leave the app as it was.');
+    assert.strictEqual(fs.readFileSync(file('Program.cs'), 'utf8'), before, 'Undo should leave Program.cs as it was.');
     closeConfigure();
   });
 

@@ -8,7 +8,8 @@ import { startRelay } from '../../framing';
 import type { PageRow } from '../../pagesView';
 import { addPosted, closeAdd } from '../../addPage';
 import { nameProblem } from '../../pageFiles';
-import { answer, differences, extension, file, shown, shownText } from './helpers';
+import { addressArgs, addressProblem, askAddress, linksTo } from '../../pageAddress';
+import { answer, differences, extension, file, izzyRuns, read, shown, shownText } from './helpers';
 import { ancestors } from '../../markup';
 import { findProjects } from '../../project';
 import { auditHeader, findRoutes, PageGroup } from '../../audit';
@@ -114,7 +115,7 @@ suite('Breadcrumbs and the Preview', () => {
     const login = at(await rows(account.node), '/Login');
     assert.strictEqual(label(login!), 'Log in', 'the <PageTitle>’s text');
     assert.strictEqual(login?.contextValue, 'page');
-    assert.strictEqual((await rows(at(top, '/deals')!.node))[0].contextValue, 'page:parameter');
+    assert.strictEqual((await rows(at(top, '/deals')!.node))[0].contextValue, 'page', 'a page can go under one with a {parameter}');
     const deals = at(top, '/deals')!;
     assert.strictEqual(deals.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
     assert.strictEqual((deals.iconPath as vscode.ThemeIcon).id, 'lock', 'the app’s pages need sign-in');
@@ -212,6 +213,9 @@ suite('Breadcrumbs and the Preview', () => {
     const sent = addPosted.find((m) => (m as { type: string }).type === 'item') as { item: string; initial?: { Route?: string } };
     assert.deepStrictEqual([sent.item, sent.initial], ['page', { Route: 'deals/' }]);
     closeAdd();
+    // Under one with a {parameter}, izzy's page gets the parameter.
+    const under = await (await extension()).izzy.dryRun(['add', 'page', '--name', 'Notes', '--route', 'deals/{Id:int}/notes', '--project', file('SuperCRM.csproj')], file(''));
+    assert.match(under.creates[0].text!, /\[Parameter\] public int Id/);
 
     // Names: a C# one that isn't taken.
     assert.match((await nameProblem(deals.uri, 'deal list')) ?? '', /C# name/);
@@ -220,10 +224,71 @@ suite('Breadcrumbs and the Preview', () => {
     // The tests run without the C# extension, which does the renaming: said, and nothing written.
     await vscode.commands.executeCommand('izzy.pages.rename', { route: deals, to: 'DealList' });
     assert.ok(shown.some((s) => /needs the C# extension/.test(s.message)), shownText());
-    // Delete asks first, and dismissed it deletes nothing.
+    // Delete asks first, naming the links izzy finds, and dismissed it deletes nothing.
     await vscode.commands.executeCommand('izzy.pages.delete', { route: deals });
-    assert.ok(shown.some((s) => /^Delete Index\.razor\?$/.test(s.message)), shownText());
+    const ask = shown.find((s) => /^Delete Index\.razor\?$/.test(s.message));
+    assert.ok(ask, shownText());
+    assert.deepStrictEqual(ask.buttons, ['Delete File', 'Show Links']);
+    assert.match(String(ask.detail), /\d+ links to \/deals will stop working\. Look in .*MainLayout\.razor/);
+    const links = (await linksTo((await extension()).izzy, (await findProjects()).find((p) => p.name === 'SuperCRM')!, deals))!;
+    assert.ok(links.some((l) => l.path === 'Components/Layout/MainLayout.razor') && links.every((l) => l.path !== 'Components/Pages/Deals/Index.razor'), JSON.stringify(links));
     assert.deepStrictEqual(differences(), []);
+  });
+
+  test('Change Address… moves the page, its links and the pages under it, says what izzy isn’t sure of, and Undo puts it back', async function () {
+    this.timeout(90_000);
+    await closeAll();
+    // An address compared in code: izzy leaves it alone and says so.
+    const extra = 'Components/Pages/Watcher.razor';
+    fs.writeFileSync(file(extra), '@page "/watcher"\n@inject NavigationManager Nav\n@code {\n    bool On => new Uri(Nav.Uri).AbsolutePath.StartsWith("/deals");\n}\n');
+    const before = differences();
+    const { izzy } = await extension();
+    const project = (await findProjects()).find((p) => p.name === 'SuperCRM')!;
+    const deals = (await findRoutes(project)).find((r) => r.template === '/deals')!;
+
+    // Refusals in the page's words, without izzy's options.
+    for (const [to, said] of [['/contacts', /^\/contacts is already the route of .+\. Enter another address\.$/], ['my deals', /^Enter an address such as .+, not “my deals”\.$/], ['/deals/{Id:int}', /no parameter/]] as [string, RegExp][]) {
+      await assert.rejects(izzy.dryRun(addressArgs(project, deals, to), project.root.fsPath), (e: Error) => {
+        assert.match(addressProblem(e.message), said);
+        assert.ok(!/--/.test(addressProblem(e.message)), e.message);
+        return true;
+      });
+    }
+    // The question stays open on a refusal, which shows under the address, and closes with izzy's preview once it's fine.
+    const make = vscode.window.createInputBox;
+    let accept = () => { /* set below */ };
+    const box = { value: '', validationMessage: undefined as string | undefined, show() { /* not drawn */ }, dispose() { /* nothing to free */ },
+      onDidChangeValue: () => undefined, onDidHide: () => undefined, onDidAccept: (f: () => void) => { accept = f; } };
+    (vscode.window as { createInputBox: unknown }).createInputBox = () => box;
+    try {
+      const asked = askAddress(izzy, project, deals);
+      assert.strictEqual(box.value, '/deals');
+      box.value = 'contacts';
+      accept();
+      for (let i = 0; i < 100 && !box.validationMessage; i++) { await new Promise((r) => setTimeout(r, 100)); }
+      assert.match(String(box.validationMessage), /^\/contacts is already the route of/);
+      box.value = 'opportunities/';
+      accept();
+      const r = await asked;
+      assert.ok(r?.to === '/opportunities' && r.cs?.under?.length === 1, JSON.stringify(r));
+    } finally { (vscode.window as { createInputBox: unknown }).createInputBox = make; }
+    const alone = await izzy.dryRun(addressArgs(project, deals, '/opportunities'), project.root.fsPath);
+    assert.deepStrictEqual(alone.under, [{ path: 'Components/Pages/Deals/Detail.razor', from: '/deals/{Id:int}', to: '/opportunities/{Id:int}', moved: false }]);
+    assert.deepStrictEqual(alone.unsure!.map((u) => [u.path, u.line]), [[extra, 4]]);
+
+    answer([/read izzy’s notes/, 'Review Changes'], [/: .*\. Apply\?$/, 'Apply']);
+    izzyRuns.length = 0;
+    await vscode.commands.executeCommand('izzy.pages.changeAddress', { route: deals, to: '/opportunities', under: true });
+    assert.ok(shown.some((s) => /^1 place may still lead to \/deals, the old address\. Check whether it needs the new one\.$/.test(s.message)), shownText());
+    assert.ok(izzyRuns.some((a) => a.includes('--with-pages-under') && a.includes('--expect')), JSON.stringify(izzyRuns));
+    assert.match(read('Components/Pages/Deals/Index.razor')!, /^@page "\/opportunities"/m);
+    assert.match(read('Components/Pages/Deals/Detail.razor')!, /^@page "\/opportunities\/\{Id:int\}"/m);
+    assert.match(read('Components/Layout/MainLayout.razor')!, /"opportunities"/);
+    assert.match(read(extra)!, /StartsWith\("\/deals"\)/);
+
+    answer([/Undo/, 'Undo']);
+    await vscode.commands.executeCommand('izzy.undoLastChange');
+    assert.deepStrictEqual(differences(), before);
   });
 
   test('the Preview’s relay keeps the app’s own whole addresses in the relay (a ?dialog= link)', async () => {

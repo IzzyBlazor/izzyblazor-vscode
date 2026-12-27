@@ -29,9 +29,6 @@ p.sub { margin: 0 0 14px; }
 /* Fields */
 .form { margin-top: 4px; }
 .form .f { max-width: none; }
-.f .fl { margin: 0; }
-.fl.bad { display: flex; gap: 6px; align-items: flex-start; color: var(--vscode-errorForeground); }
-.fl.bad .ei { flex: none; margin-top: 1px; }
 .fl .link { margin-left: 4px; }
 .f vscode-textfield, .f vscode-single-select, .f vscode-textarea { width: 100%; }
 .f vscode-textfield[invalid] { --vscode-input-border: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); }

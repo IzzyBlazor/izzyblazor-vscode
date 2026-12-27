@@ -41,7 +41,7 @@ suite('Set Up IzzyBlazor', () => {
     fs.rmSync(OLD, { recursive: true, force: true });
     for (const [rel, text] of Object.entries(FILES)) { fs.mkdirSync(path.dirname(path.join(OLD, rel)), { recursive: true }); fs.writeFileSync(path.join(OLD, rel), text); }
   });
-  teardown(() => { closeSetup(); fs.rmSync(OLD, { recursive: true, force: true }); });
+  teardown(() => { closeSetup(); fs.rmSync(OLD, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
   test('what kind of app a folder has, and Get Started’s steps and the start view for it', async () => {
     // izzy's `app` (init --help --json, hand-off 59) in the page's words.

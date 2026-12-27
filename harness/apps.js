@@ -53,12 +53,12 @@ function page(q) {
  },getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
-<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/add/add.css"><link rel="stylesheet" href="/apps/apps.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/apps/apps.js"></script></body></html>`;
+<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/add/add.css"><link rel="stylesheet" href="/fields/fields.css"><link rel="stylesheet" href="/apps/apps.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/fields/fields.js"></script><script src="/apps/apps.js"></script></body></html>`;
 }
 
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  const m = /^\/(vendor|configure|add|apps)\/(.+)$/.exec(u.pathname);
+  const m = /^\/(vendor|configure|fields|add|apps)\/(.+)$/.exec(u.pathname);
   if (m) {
     const f = path.join(repo, 'media', m[1], path.basename(m[2]));
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';

@@ -124,7 +124,7 @@
     const shown = v || presetBrand();
     const dots = names.map((x) => `<button class="bdot" data-brand="${esc(x)}" aria-pressed="${!custom && shown === x}" title="${esc(cap(x))}" aria-label="${esc(x)}" style="background:${BRAND_HEX[x] || 'var(--vscode-foreground)'}"></button>`).join('');
     return `<div class="f${mod('Brand') ? ' mod' : ''}" data-field="Brand">${lab('Brand color', S().Brand.description)}<div class="brandrow"><div class="bdots" role="group" aria-label="Brand color">${dots}</div>
-      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(edits.Brand ?? '') : BRAND_HEX[shown] || '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', brandHelp())}</div>`;
+      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(edits.Brand ?? '') : BRAND_HEX[shown] || '')}" aria-label="A hex color"></vscode-textfield></div>${under('Brand', brandHelp())}</div>`;
   }
   function bootstrapHelp() {
     const where = /linked in (.+)$/.exec(F().styles || '')?.[1] || 'your layout';
@@ -184,7 +184,7 @@
 
   function barHtml() {
     return `<div class="bar" id="bar"><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
-      <div class="row">${btn('review', 'Review Changes', false, canReview() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(command?.text || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+      <div class="row">${btn('review', 'Review Changes')}<span class="cmd" id="cmd">${cmdHtml(command?.text || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
   /** "izzy changes Program.cs and _Layout.cshtml, creates App.razor, Routes.razor and 6 other files, and adds the IzzyBlazor package." */
   function changes(s) {
@@ -202,17 +202,19 @@
   function barLine() {
     const el = $('what');
     if (!el) { return; }
-    let t, kind = 'info';
-    if (Object.keys(problems()).length) { t = 'Fix the brand color to see what izzy will change.'; kind = 'error'; }
+    const fields = IzzyFields.bar();
+    let t = '', kind = 'info';
+    if (fields) { kind = 'error'; }
     else if (!summary || summary.key !== keyOf()) { t = 'izzy is working out the changes…'; kind = 'busy'; }
     else if (summary.error) { t = summary.error; kind = 'error'; }
     else { t = changes(summary); kind = summary.conflicts?.length || summary.warnings?.length ? 'warn' : 'info'; if (summary.warnings?.length) { t += ` ${summary.warnings.join(' ')}`; } }
-    el.textContent = t;
+    const html = fields ? fields.html : esc(t);
+    if (el.dataset.was !== html) { el.innerHTML = html; el.dataset.was = html; }
     const ic = $('whatIc');
     const [n, cls] = BAR_KINDS[kind];
     if (ic) { if (ic.getAttribute('name') !== n) { ic.setAttribute('name', n); } ic.setAttribute('class', cls); if (kind === 'busy') { ic.setAttribute('spin', ''); } else { ic.removeAttribute('spin'); } }
-    const r = $('review');
-    if (r) { if (canReview()) { r.removeAttribute('disabled'); } else { r.setAttribute('disabled', ''); } }
+    IzzyFields.button($('review'), canReview());
+    IzzyFields.update();
   }
 
   // ------------------------------------------------------------ the review, the result
@@ -267,20 +269,29 @@
       const bad = problems().Brand;
       u.className = `fl ${bad ? 'bad' : 'help'}`;
       u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad)}</span>` : esc(brandHelp());
+      document.querySelector('vscode-textfield[data-f="Brand"]')?.toggleAttribute('invalid', !!bad);
     }
     const ms = $('moreSum'); if (ms) { ms.textContent = moreSum(); }
     barLine();
   }
   function again(sel) { render(); send(); document.querySelector(sel)?.focus(); }
   function startReview() {
-    if (!canReview()) { return; }
+    if (!canReview()) { if (phase === 'settings') { IzzyFields.press(); } return; }
     phase = 'asking'; undone = false;
     render();
     host.postMessage({ type: 'review', values: values() });
   }
 
+  /** The Brand box left empty holds the preset's own color again. */
+  function brandLeft(e) {
+    const el = e.target.closest?.('vscode-textfield[data-f="Brand"]');
+    if (!el || String(el.value ?? '').trim()) { return; }
+    el.value = BRAND_HEX[presetBrand()] || '';
+    for (const d of document.querySelectorAll('[data-brand]')) { d.setAttribute('aria-pressed', String(d.dataset.brand === presetBrand())); }
+  }
   function after() {
     const main = $('main');
+    main?.addEventListener('focusout', brandLeft);
     main?.addEventListener('input', (e) => {
       const el = e.target.closest?.('vscode-textfield[data-f]');
       if (!el) { return; }
@@ -331,5 +342,11 @@
     }
   });
 
+  // Nothing is required here: izzy has a value for each setting. A wrong one is named in the bar like on every page.
+  IzzyFields.start({
+    key: () => 'setup', required: () => [],
+    wrong: () => (view && phase === 'settings' ? Object.keys(problems()).map((n) => ({ name: n, label: n === 'Brand' ? 'Brand color' : labelOf(n) })) : []),
+    changed: () => lines(),
+  });
   host.postMessage({ type: 'ready' });
 })();

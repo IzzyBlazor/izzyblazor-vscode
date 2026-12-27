@@ -39,6 +39,10 @@ Object.assign(setupEmail.settings.properties.FromName, { default: 'SuperCRM' });
 setupEmail.password = { set: true, key: 'Email:Password' };
 setupEmail.identity = { throughEmailSender: true };
 
+// Email not set up, for &fresh.
+const freshEmail = JSON.parse(JSON.stringify(email));
+freshEmail.provider = null; freshEmail.password = { set: false };
+
 const vars = (light) => light
   ? `--vscode-foreground:#3B3B3B;--vscode-descriptionForeground:#6E6E6E;--vscode-editor-background:#FFFFFF;--vscode-panel-border:#E5E5E5;--vscode-widget-border:#E5E5E5;--vscode-focusBorder:#005FB8;--vscode-button-background:#005FB8;--vscode-button-foreground:#fff;--vscode-button-secondaryBackground:#E5E5E5;--vscode-button-secondaryForeground:#3B3B3B;--vscode-input-background:#fff;--vscode-input-foreground:#3B3B3B;--vscode-input-border:#CECECE;--vscode-settings-textInputBorder:#CECECE;--vscode-list-hoverBackground:#F2F2F2;--vscode-list-activeSelectionBackground:#E8E8E8;--vscode-list-activeSelectionForeground:#000;--vscode-textLink-foreground:#005FB8;--vscode-errorForeground:#C72E0F;--vscode-editorWarning-foreground:#895503;--vscode-testing-iconPassed:#2E7D32;--vscode-badge-background:#CCCCCC;--vscode-badge-foreground:#3B3B3B;--vscode-settings-modifiedItemIndicator:#005FB8;--vscode-textBlockQuote-background:#F8F8F8;--vscode-gitDecoration-addedResourceForeground:#2E7D32;--vscode-gitDecoration-deletedResourceForeground:#C72E0F;--vscode-inputValidation-infoBackground:#E6F2FA;--vscode-inputValidation-infoBorder:#005FB8;--vscode-textCodeBlock-background:rgba(220,220,220,0.4);--vscode-editor-foreground:#3B3B3B;`
   : `--vscode-foreground:#CCCCCC;--vscode-descriptionForeground:#9D9D9D;--vscode-editor-background:#1F1F1F;--vscode-panel-border:#2B2B2B;--vscode-widget-border:#313131;--vscode-focusBorder:#0078D4;--vscode-button-background:#0078D4;--vscode-button-foreground:#fff;--vscode-button-secondaryBackground:#313131;--vscode-button-secondaryForeground:#CCCCCC;--vscode-input-background:#313131;--vscode-input-foreground:#CCCCCC;--vscode-input-border:#3C3C3C;--vscode-settings-textInputBorder:#3C3C3C;--vscode-list-hoverBackground:#2A2D2E;--vscode-list-activeSelectionBackground:#04395E;--vscode-list-activeSelectionForeground:#fff;--vscode-textLink-foreground:#4DAAFC;--vscode-errorForeground:#F85149;--vscode-editorWarning-foreground:#CCA700;--vscode-testing-iconPassed:#89D185;--vscode-badge-background:#616161;--vscode-badge-foreground:#F8F8F8;--vscode-settings-modifiedItemIndicator:#0078D4;--vscode-textBlockQuote-background:#2B2B2B;--vscode-gitDecoration-addedResourceForeground:#81B88B;--vscode-gitDecoration-deletedResourceForeground:#C74E39;--vscode-inputValidation-infoBackground:#063B49;--vscode-inputValidation-infoBorder:#007ACC;--vscode-textCodeBlock-background:rgba(10,10,10,0.4);--vscode-editor-foreground:#CCCCCC;`;
@@ -47,7 +51,8 @@ function page(q) {
   const light = q.has('light');
   const st = q.get('state') || '';
   const tab = q.get('tab') || 'database';
-  const mail = st && st !== 'review' ? setupEmail : email;
+  // &fresh: email not set up yet.
+  const mail = q.has('fresh') ? freshEmail : st && st !== 'review' ? setupEmail : email;
   const checks = st === 'checked' ? { email: { at: Date.now() - 60000, check: { ok: true } }, database: { at: Date.now() - 60000, check: { ok: true, migrations: { pending: [] } } } }
     : st === 'pending' ? { database: { at: Date.now() - 30000, check: { ok: true, database: 'supercrm', migrations: { applied: [], pending: ['00000000000000_InitialSchema'], notInApp: [] } } } }
     : st === 'failed' ? { email: { at: Date.now(), check: { ok: false, error: { kind: 'auth', message: '535 Authentication failed: the user name or password is wrong.' } } } } : {};
@@ -90,12 +95,12 @@ function page(q) {
  if(m.type==='command')post({type:'command',tab:m.tab,text:'izzy '+m.tab+' '+(m.tab==='auth'?'add '+m.way:m.tab==='database'||m.tab==='app'?'set':${JSON.stringify(!!(st && st !== 'review'))}?'set':'add smtp')+Object.entries(m.values).map(([k,v])=>' --'+k.toLowerCase()+' '+v).join('')});},getState:()=>({}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en" style="${rootStyle}"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
-<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/icons/icons.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div class="settings" id="settings"><div role="tablist" class="stabs" id="areas" aria-label="Settings"></div><div id="app" role="tabpanel"></div></div><script src="/icons/icons.js"></script><script src="/configure/configure.js"></script></body></html>`;
+<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/icons/icons.css"><link rel="stylesheet" href="/fields/fields.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div class="settings" id="settings"><div role="tablist" class="stabs" id="areas" aria-label="Settings"></div><div id="app" role="tabpanel"></div></div><script src="/icons/icons.js"></script><script src="/fields/fields.js"></script><script src="/configure/configure.js"></script></body></html>`;
 }
 
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  const m = /^\/(vendor|configure|icons)\/(.+)$/.exec(u.pathname);
+  const m = /^\/(vendor|configure|icons|fields)\/(.+)$/.exec(u.pathname);
   if (m) {
     const f = path.join(repo, 'media', m[1], path.basename(m[2]));
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';

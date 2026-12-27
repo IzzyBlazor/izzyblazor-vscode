@@ -197,11 +197,10 @@ suite('Add page', () => {
 
     // A picture for each layout, at izzy's size; none for a block with one look.
     const cta = view.blocks!.find((x) => x.id === 'cta')!;
-    assert.deepStrictEqual(Object.keys(cta.layouts ?? {}), cta.settings.Layout.enum, JSON.stringify(cta.layouts));
-    assert.match(cta.layouts!.Split.light, /\/img\/blocks\/cta\/split\.webp$/);
-    assert.match(cta.layouts!.Split.dark, /\/img\/blocks\/cta\/split-dark\.webp$/);
-    assert.strictEqual(cta.layouts!.Split.width, cta.picture!.width);
-    assert.strictEqual(view.blocks!.find((x) => x.id === 'team')!.layouts, undefined);
+    const looks = cta.settings.Layout['x-pictures']!;
+    assert.deepStrictEqual(Object.keys(looks), cta.settings.Layout.enum, JSON.stringify(looks));
+    assert.ok(looks.Split.light !== cta.picture!.light && looks.Split.light2x && looks.Split.dark2x && looks.Split.width === cta.picture!.width, JSON.stringify(looks.Split));
+    assert.ok(Object.values(view.blocks!.find((x) => x.id === 'team')!.settings).every((s) => !s['x-pictures']));
 
     // The commands as the page sends them: an emptied text is sent empty; a line is --at; a layout is --into.
     const command = async (id: string, values: Record<string, unknown>) => {

@@ -1,10 +1,11 @@
 // The Site Map's file actions, on a page's right-click menu: Rename File… and Delete File…. Neither touches the page's
-// address, which is its @page line (Israel, Dec 26: the two are separate; changing an address is hand-off item 72).
+// address, which is its @page line (Israel, Dec 26: the two are separate; Change Address… is in pageAddress.ts).
 // The rename itself is VS Code's: applying it asks the C# extension, which renames the page's .razor.cs and .razor.css
 // with it and updates its class, its tags and C# that names it (tried with C# 11.10.7).
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Route, routesIn } from './audit';
+import { LinkPlace } from './cli';
 import { plainAddress } from './pages';
 
 const CSHARP = 'ms-dotnettools.csharp';
@@ -30,7 +31,7 @@ export async function nameProblem(uri: vscode.Uri, typed: string): Promise<strin
 }
 
 /** "a", "a and b", "a, b and c". */
-const list = (all: string[]) => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0] ?? '');
+const list = (all: string[], and = 'and') => (all.length > 1 ? `${all.slice(0, -1).join(', ')} ${and} ${all[all.length - 1]}` : all[0] ?? '');
 
 /**
  * Renames the file through VS Code, so the C# extension updates the code with it. Undefined when VS Code couldn't, else
@@ -83,8 +84,11 @@ export async function renamePage(route: Route, build: () => unknown, to?: string
   }
 }
 
-/** Delete File…: the page's file and the ones that belong to it, to the Recycle Bin, after asking. */
-export async function deletePage(route: Route) {
+/**
+ * Delete File…: the page's file and the ones that belong to it, to the Recycle Bin, after asking. `links`: what in the
+ * app links to the page (undefined when izzy couldn't say); `show` lists them.
+ */
+export async function deletePage(route: Route, links: LinkPlace[] | undefined, show: () => Promise<void>) {
   const parts = await partsOf(route.uri);
   const files = [route.uri, ...parts];
   const file = path.basename(route.uri.path);
@@ -92,10 +96,20 @@ export async function deletePage(route: Route) {
   const at = routesIn(route.uri, text).map((r) => plainAddress(r.template));
   const bin = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
   const names = parts.map((p) => path.basename(p.path));
+  const sure = links?.filter((l) => l.sure !== false).length ?? 0, maybe = (links?.length ?? 0) - sure;
+  const inFiles = [...new Set((links ?? []).map((l) => path.basename(l.path)))];
+  const more = inFiles.length - 4;
+  const where = more > 0 ? `${inFiles.slice(0, 4).join(', ')} and ${more} more ${more === 1 ? 'file' : 'files'}` : list(inFiles);
+  const stops = sure ? `${sure} ${sure === 1 ? 'link' : 'links'} to ${list(at)} will stop working` : '';
+  const may = !maybe ? '' : sure ? `${maybe} more ${maybe === 1 ? 'place' : 'places'} may link to ${at.length > 1 ? 'them' : 'it'}` : `${maybe} ${maybe === 1 ? 'place' : 'places'} may link to ${list(at)}`;
+  const linked = !links ? `Any links to ${list(at)} in your app will stop working.`
+    : !links.length ? `izzy found no links to ${list(at, 'or')} in your app.`
+      : `${[stops, may].filter(Boolean).join(', and ')}. Look in ${where}.`;
   const go = await vscode.window.showWarningMessage(`Delete ${file}?`, {
     modal: true,
-    detail: `${names.length ? `${list(names)} will be deleted too. ` : ''}You can restore ${files.length > 1 ? 'the files' : 'the file'} from the ${bin}.\n\nAny links to ${list(at)} in your app will stop working.`,
-  }, 'Delete File');
+    detail: `${names.length ? `${list(names)} will be deleted too. ` : ''}You can restore ${files.length > 1 ? 'the files' : 'the file'} from the ${bin}.\n\n${linked}`,
+  }, 'Delete File', ...(links?.length ? ['Show Links'] : []));
+  if (go === 'Show Links') { return show(); }
   if (!go) { return; }
   for (const f of files) {
     try { await vscode.workspace.fs.delete(f, { useTrash: true }); } catch (e) {

@@ -122,10 +122,10 @@ export const COLORS_JS = String.raw`
   const member = (n) => n.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
   const fresh = () => ({ name: '', light: '#0e7490', dark: '' });
   const ownOf = (name) => colorData && colorData.own.find((x) => x.name === name);
-  // The dark color a person picked; '' when it's izzy's own (Auto), made from the light one. Until izzy has said which
-  // (c.auto), it counts as picked, so a change to the light color keeps it.
-  const darkOf = (c) => (c.auto ? '' : full(c.dark) || '');
-  const darkWord = (c) => (c.auto === undefined ? '…' : c.auto ? 'Auto' : 'Custom');
+  // The dark color a person picked; '' when it's izzy's own (Auto), made from the light one. When izzy can't say
+  // (darkFrom null), it counts as picked, so a change to the light color keeps it.
+  const darkOf = (c) => (c.darkFrom === 'light' ? '' : full(c.dark) || '');
+  const darkWord = (c) => (c.darkFrom === 'light' ? 'Auto' : 'Custom');
   // The dark half while the picker is open: the one picked, else izzy's own for the light color as it was saved.
   const popDark = (p, c) => p.dark || (c && full(p.light) === full(c.light) ? full(c.dark) : '');
   const pairHtml = (light, dark, tag, attrs) => '<' + tag + ' class="pair2"' + (attrs || '') + '><i style="background:' + escH(full(light) || '#000') + '"></i><i style="background:' + escH(full(dark || light) || '#000') + '"></i></' + tag + '>';
@@ -167,8 +167,8 @@ export const COLORS_JS = String.raw`
         ? '<vscode-textfield id="renameField" value="' + escH(c.name) + '" aria-label="New name for ' + escH(c.name) + '"></vscode-textfield>'
         : escH(c.name);
       const cpick = pop && pop.key === c.name ? pop : null;
-      const val = '<span class="cval">' + pairHtml(cpick ? cpick.light : c.light, cpick ? popDark(cpick, c) : c.dark, 'button', ' data-cpick="' + escH(c.name) + '" aria-haspopup="dialog" title="Change ' + escH(c.name) + '’s colors" aria-label="' + escH(c.name) + ': light ' + escH(full(c.light)) + ', dark ' + escH(full(c.dark) || '') + (c.auto ? ' (made from light)' : '') + '"')
-        + '<code>' + escH(full(c.light)) + '</code><span class="dk" title="Dark mode uses ' + escH(full(c.dark) || '') + (c.auto ? ', which izzy makes from the light color' : '') + '.">dark: ' + (cpick ? (cpick.dark ? 'Custom' : 'Auto') : darkWord(c)) + '</span></span>';
+      const val = '<span class="cval">' + pairHtml(cpick ? cpick.light : c.light, cpick ? popDark(cpick, c) : c.dark, 'button', ' data-cpick="' + escH(c.name) + '" aria-haspopup="dialog" title="Change ' + escH(c.name) + '’s colors" aria-label="' + escH(c.name) + ': light ' + escH(full(c.light)) + ', dark ' + escH(full(c.dark) || '') + (c.darkFrom === 'light' ? ' (made from light)' : '') + '"')
+        + '<code>' + escH(full(c.light)) + '</code><span class="dk" title="Dark mode uses ' + escH(full(c.dark) || '') + (c.darkFrom === 'light' ? ', which izzy makes from the light color' : '') + '.">dark: ' + (cpick ? (cpick.dark ? 'Custom' : 'Auto') : darkWord(c)) + '</span></span>';
       rows += '<tr data-row="' + escH(c.name) + '"' + (isBusy ? ' class="busy"' : '') + '><td class="nm">' + nameCell + '</td><td>' + val + '</td><td>' + (isBusy ? '<span class="cnote">Saving…</span>' : ratioHtml(c)) + '</td>'
         + '<td><button class="usechip" data-cmenu="' + escH(c.name) + '" data-copyonly="1" aria-haspopup="menu" aria-expanded="false" title="Copy how pages use it"><code>' + escH(useAs(c)) + '</code><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button></td>'
         + '<td class="more"><button class="mbtn" data-cmenu="' + escH(c.name) + '" aria-haspopup="menu" aria-expanded="false" aria-label="More for ' + escH(c.name) + '" title="More for ' + escH(c.name) + '"><span class="codicon codicon-ellipsis" aria-hidden="true"></span></button></td></tr>';

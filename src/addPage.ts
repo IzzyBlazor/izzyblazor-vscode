@@ -98,8 +98,6 @@ export interface PageTemplate {
   /** izzy's picture, light and dark at 1× and 2× with the size to show it at, and its screens (each with a thumbnail). */
   picture?: Picture | null;
   screens: (Picture & { thumb: string; thumbDark: string; caption: string })[];
-  /** A block's picture for each of its layouts (`layoutPictures`), drawn instead of `picture`. */
-  layouts?: Record<string, Picture>;
   requires: string[]; considerations: string[];
   settings: Record<string, SettingSchema>;
   /** A page template in an app (hand-off 52, 53): whether izzy would add it (`reason` when not), what the app lacks for
@@ -114,18 +112,6 @@ export interface PageTemplate {
   migration?: string | null;
   /** Reports, in an app: the models a report can be made for, with izzy's pick for each choice; `note` says why one can't. */
   models?: { name: string; note?: string | null; contexts?: string[]; route: string; date: ReportChoice; amount: ReportChoice; by: ReportChoice }[];
-}
-
-/** A block's picture for each layout, by the site's naming (`img/blocks/cta.webp` → `img/blocks/cta/split.webp`, one
- *  file at 2×): izzy gives one picture per block. Stopgap until hand-off 74 gives them on the setting. */
-export function layoutPictures(picture: Picture | null | undefined, layout: SettingSchema | undefined): Record<string, Picture> | undefined {
-  const base = /^(.*\/img\/blocks\/[\w-]+)\.webp$/.exec(picture?.light ?? '')?.[1];
-  const names = (layout?.enum ?? []).map(String);
-  if (!picture || !base || names.length < 2) { return undefined; }
-  return Object.fromEntries(names.map((n) => {
-    const file = `${base}/${n.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase()}`;
-    return [n, { light: `${file}.webp`, dark: `${file}-dark.webp`, width: picture.width, height: picture.height }];
-  }));
 }
 
 /** What the page needs to know about the app to check settings before izzy runs, and to offer its choices. */
@@ -323,7 +309,7 @@ export async function showAdd(project: ProjectInfo, host: AddHost, item: AddItem
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.add', 'Add', vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
-      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'icons'), vscode.Uri.joinPath(media, 'add')] : [],
+      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'fields'), vscode.Uri.joinPath(media, 'icons'), vscode.Uri.joinPath(media, 'add')] : [],
     });
     panel.iconPath = tabIcon();
     panel.onDidDispose(() => { current?.review?.decide(false); current?.preview?.cancel(); panel = undefined; current = undefined; });
@@ -587,9 +573,11 @@ ${elementsHead(webview, nonce, { img: 'https:' })}
 <link rel="stylesheet" href="${asset('configure.css', 'configure')}">
 <link rel="stylesheet" href="${asset('icons.css', 'icons')}">
 <link rel="stylesheet" href="${asset('add.css')}">
+<link rel="stylesheet" href="${asset('fields.css', 'fields')}">
 </head><body>
 <div id="app" aria-busy="true"><div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div></div>
 <script nonce="${nonce}" src="${asset('icons.js', 'icons')}"></script>
+<script nonce="${nonce}" src="${asset('fields.js', 'fields')}"></script>
 <script nonce="${nonce}" src="${asset('add.js')}"></script>
 </body></html>`;
 }

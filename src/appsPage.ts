@@ -139,7 +139,7 @@ export async function showApps(host: AppsHost, id?: string) {
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.apps', 'Catalog · Apps', vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
-      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'add'), vscode.Uri.joinPath(media, 'apps')] : [],
+      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'fields'), vscode.Uri.joinPath(media, 'add'), vscode.Uri.joinPath(media, 'apps')] : [],
     });
     panel.iconPath = tabIcon();
     panel.onDidDispose(() => { current?.preview?.cancel(); current?.making?.token.cancel(); panel = undefined; current = undefined; });
@@ -418,9 +418,11 @@ ${elementsHead(webview, nonce, { img: 'https:' })}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('configure.css', 'configure')}">
 <link rel="stylesheet" href="${asset('add.css', 'add')}">
+<link rel="stylesheet" href="${asset('fields.css', 'fields')}">
 <link rel="stylesheet" href="${asset('apps.css', 'apps')}">
 </head><body>
 <div id="app" aria-busy="true"><div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for its starters and app kits…</span></div></div>
+<script nonce="${nonce}" src="${asset('fields.js', 'fields')}"></script>
 <script nonce="${nonce}" src="${asset('apps.js', 'apps')}"></script>
 </body></html>`;
 }

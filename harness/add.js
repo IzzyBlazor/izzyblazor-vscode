@@ -19,7 +19,9 @@ const http = require('http');
 const [repo, dataDir] = process.argv.slice(2);
 const port = Number(process.argv[4] || 5127);
 const read = (f) => { const t = fs.readFileSync(path.join(dataDir, f), 'utf8'); return JSON.parse(t.slice(t.indexOf('{'))); };
-const settings = { page: read('page.json').parameters.properties, razor: read('razor.json').parameters.properties };
+// Each required setting marked, as markRequired does in the extension.
+const marked = (d) => { for (const n of d.parameters.required || []) { d.parameters.properties[n]['x-required'] = true; } return d.parameters.properties; };
+const settings = { page: marked(read('page.json')), razor: marked(read('razor.json')) };
 const crudAll = fs.existsSync(path.join(dataDir, 'crud.json')) ? read('crud.json') : null;
 const crudModel = fs.existsSync(path.join(dataDir, 'crud-model.json')) ? read('crud-model.json').parameters.properties : null;
 const templates = fs.existsSync(path.join(dataDir, 'templates.json')) ? JSON.parse(fs.readFileSync(path.join(dataDir, 'templates.json'), 'utf8')) : null;
@@ -102,12 +104,12 @@ function page(q) {
  },getState:()=>(${JSON.stringify({ tag: q.get('tag') || '', cat: q.get('cat') || '' })}),setState:()=>{}});</script>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${boot}
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
-<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/icons/icons.css"><link rel="stylesheet" href="/add/add.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/icons/icons.js"></script><script src="/add/add.js"></script></body></html>`;
+<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/icons/icons.css"><link rel="stylesheet" href="/add/add.css"><link rel="stylesheet" href="/fields/fields.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/icons/icons.js"></script><script src="/fields/fields.js"></script><script src="/add/add.js"></script></body></html>`;
 }
 
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  const m = /^\/(vendor|configure|add|icons)\/(.+)$/.exec(u.pathname);
+  const m = /^\/(vendor|configure|add|icons|fields)\/(.+)$/.exec(u.pathname);
   if (m) {
     const f = path.join(repo, 'media', m[1], path.basename(m[2]));
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';

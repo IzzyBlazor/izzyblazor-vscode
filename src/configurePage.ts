@@ -201,7 +201,7 @@ export async function showConfigure(project: ProjectInfo, host: ConfigureHost, t
   if (!panel) {
     panel = vscode.window.createWebviewPanel('izzy.configure', `Settings · ${project.name}`, vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
-      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'icons')] : [],
+      localResourceRoots: media ? [vscode.Uri.joinPath(media, 'vendor'), vscode.Uri.joinPath(media, 'configure'), vscode.Uri.joinPath(media, 'fields'), vscode.Uri.joinPath(media, 'icons')] : [],
     });
     panel.iconPath = tabIcon();
     panel.onDidDispose(() => { current?.review?.decide(false); panel = undefined; current = undefined; watcher?.dispose(); watcher = undefined; dbWatch?.dispose(); dbWatch = undefined; });
@@ -482,7 +482,7 @@ async function onMessage(m: PageMessage) {
       // Each relative to the app when it's inside it; a picture shown before it's in the app.
       const files = await Promise.all(picked.map(async (u) => {
         const rel = path.relative(root.fsPath, u.fsPath).split(path.sep).join('/');
-        return { value: rel.startsWith('..') ? u.fsPath : rel, image: types.length ? await imageData(u) : undefined };
+        return { value: rel.startsWith('..') ? u.fsPath : rel, image: types.length ? await imageData(u) : undefined, kind: await iconKind(u) };
       }));
       post({ type: 'browsed', tab: m.tab, field: m.field, value: files[0].value, image: files[0].image, files });
       return;
@@ -542,6 +542,16 @@ const LABELS: Record<ConfigId, string> = { email: 'the email settings', database
 
 const IMAGE_TYPES: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 /** A picture as a data: address (the page is shared with other IDEs, so no webview addresses), or none past 4 MB. */
+/** What izzy takes one of as a site icon: `svg`, `ico`, or a PNG by its size (`png 192x192`). */
+export async function iconKind(uri: vscode.Uri): Promise<string | undefined> {
+  const ext = path.extname(uri.fsPath).toLowerCase().slice(1);
+  if (ext !== 'png') { return ext === 'svg' || ext === 'ico' ? ext : undefined; }
+  try {
+    const b = Buffer.from(await vscode.workspace.fs.readFile(uri));
+    return b.length > 24 ? `png ${b.readUInt32BE(16)}x${b.readUInt32BE(20)}` : undefined;
+  } catch { return undefined; }
+}
+
 async function imageData(uri: vscode.Uri): Promise<string | undefined> {
   const type = IMAGE_TYPES[path.extname(uri.fsPath).toLowerCase()];
   if (!type) { return undefined; }
@@ -599,9 +609,11 @@ ${elementsHead(webview, nonce)}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('configure.css')}">
 <link rel="stylesheet" href="${asset('icons.css', 'icons')}">
+<link rel="stylesheet" href="${asset('fields.css', 'fields')}">
 </head><body>
 ${firstPaint(areas, tab)}
 <script nonce="${nonce}" src="${asset('icons.js', 'icons')}"></script>
+<script nonce="${nonce}" src="${asset('fields.js', 'fields')}"></script>
 <script nonce="${nonce}" src="${asset('configure.js')}"></script>
 </body></html>`;
 }

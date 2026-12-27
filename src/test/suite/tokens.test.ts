@@ -7,7 +7,7 @@ import { choiceEntries, ChoiceEntry } from '../../inspector';
 import { iconPicks, iconValue } from '../../iconList';
 import { colorNameError, colorOnLine, hexError, refusalUses } from '../../colors';
 import { CliError } from '../../cli';
-import { AutoDarks, darkIn, readAppColors } from '../../appColors';
+import { readAppColors } from '../../appColors';
 import { pickProject } from '../../project';
 import { lastChangeLabel, undoLastChange } from '../../review';
 import { answer, APP, CSPROJ, differences, extension, file, izzyRuns, read, reset, shown, shownMessage, shownText, wait } from './helpers';
@@ -315,17 +315,11 @@ suite('Rename and Remove Color', () => {
       [['promo', '#c2410c', '#fb923c', ['Accent.Promo Theme/AppTokens.cs:9', 'Color.Promo Theme/AppTokens.cs:17']]]);
     assert.strictEqual(own[0].uses, 1, 'the page uses it once');
 
-    // Which darks are izzy's own: unknown until asked, then Auto for one made without --dark (lifted to show in dark mode).
-    assert.strictEqual(darkIn('  --ib-color-a: light-dark(#7a1a1a, #A84640);\n', 'a'), '#a84640');
+    // Which darks are izzy's own: Auto for one made without --dark, though lifted to show in dark mode.
+    assert.strictEqual(own[0].darkFrom, 'given');
     await izzy.json(['color', 'add', 'brick', '--light', '#7a1a1a', '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
-    const autos = new AutoDarks(), all = await colors(), before = snapshot();
-    assert.ok(autos.mark(all).every((c) => c.auto === undefined));
-    assert.strictEqual(await autos.learn(izzy, all, project.csproj.fsPath, project.root.fsPath), true);
-    const brick = autos.mark(all).find((c) => c.name === 'brick')!;
-    assert.ok(brick.auto && brick.dark !== brick.light, `izzy made brick's dark color, and lifted it: ${JSON.stringify(brick)}`);
-    assert.strictEqual(autos.mark([{ ...brick, dark: '#123456' }])[0].auto, false, 'another dark color is Custom');
-    assert.strictEqual(await autos.learn(izzy, all, project.csproj.fsPath, project.root.fsPath), false, 'asked once');
-    assert.deepStrictEqual(snapshot(), before, 'asking writes nothing');
+    const brick = (await colors()).find((c) => c.name === 'brick')!;
+    assert.ok(brick.darkFrom === 'light' && brick.dark !== brick.light, `izzy made brick's dark color, and lifted it: ${JSON.stringify(brick)}`);
     await izzy.json(['color', 'remove', 'brick', '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
 
     // The Colors tab writes at once (direct): no diffs and no prompts, and Undo Last Change takes each back.

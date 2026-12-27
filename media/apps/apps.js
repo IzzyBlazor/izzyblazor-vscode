@@ -144,13 +144,16 @@
     const p = {};
     const n = nameOf();
     if (n && !CSHARP.test(n)) { p.Name = { text: `A C# name starts with a letter or underscore and uses only letters, digits, dots and underscores: try ${suggest(n)}.`, fix: suggest(n) }; }
-    if (!locationOf()) { p.Location = { text: 'Choose where the app goes.' }; }
-    else if (n && sameFolder() && command.files > 0) { p.Location = { text: `${command.target} already has ${plural(command.files, 'file', 'files')}. Choose another location or name.`, folder: command.target }; }
+    if (locationOf() && n && sameFolder() && command.files > 0) { p.Location = { text: `${command.target} already has ${plural(command.files, 'file', 'files')}. Choose another location or name.`, folder: command.target }; }
     const b = String(E().Brand ?? '').trim();
     const pat = S().Brand?.pattern;
     if (b && pat && !new RegExp(pat).test(b.toLowerCase())) { p.Brand = { text: 'Pick a color above, or type a hex color such as #0a7d5a.' }; }
     return p;
   }
+  /** What an app can't be made without (the page's own fields, not izzy's settings). */
+  const required = () => (making || !detailOf() || gate() === 'account' ? [] : [
+    { name: 'Name', label: 'Name', empty: !nameOf(), say: 'Give the app a name.' },
+    { name: 'Location', label: 'Location', empty: !locationOf(), say: 'Choose where the app goes.' }]);
   /** A Pro choice picked without Pro: [setting, value]. */
   const proPick = () => Object.entries(itemOf()?.proChoices || {}).find(([n, vs]) => shownNames().includes(n) && vs.includes(String(val(n))));
   function gate() {
@@ -161,7 +164,7 @@
     if (proPick() && !isPro()) { return 'value'; }
     return '';
   }
-  const ready = () => !!detailOf() && !!nameOf() && !Object.keys(problems()).length && gate() !== 'account';
+  const ready = () => !!detailOf() && !!nameOf() && !!locationOf() && !Object.keys(problems()).length && gate() !== 'account';
   const answered = () => { const s = summary[item]; return s && s.key === keyOf() && !s.error && !s.gated; };
   const canCreate = () => ready() && answered() && !gate() && !making;
 
@@ -169,7 +172,7 @@
 
   const lab = (t, title = '') => `<div class="lab"><span class="ln" ${title ? `title="${esc(title)}"` : ''}>${esc(t)}</span></div>`;
   const under = (n, help = '') => {
-    const bad = problems()[n];
+    const bad = problems()[n] || IzzyFields.said(n);
     if (bad) { return `<p class="fl bad" id="under-${n}">${icon('error', 'ei')}<span>${esc(bad.text)}${bad.fix ? ` <button class="link" data-fix="${esc(n)}" data-to="${esc(bad.fix)}">Use ${esc(bad.fix)}</button>` : ''}${bad.folder ? ` <button class="link" data-reveal="${esc(bad.folder)}">Show the Folder</button>` : ''}</span></p>`; }
     return helpP(n, help);
   };
@@ -271,13 +274,13 @@
     const hex = custom && /^#[0-9a-f]{6}$/i.test(v) ? v : '';
     const pick = `<label class="bdot bcustom${custom ? ' picked' : ''}" title="Pick a custom brand color"><input type="color" id="brandPick" value="${esc(hex || BRAND_HEX[shown] || '#2563eb')}" aria-label="Pick a custom brand color"><span class="bcdot"${hex ? ` style="background:${esc(hex)}"` : ''}></span></label>`;
     return `<div class="f" data-field="Brand">${lab('Brand color', S().Brand.description)}<div class="brandrow"><div class="bdots" role="group" aria-label="Brand color">${dots}${pick}</div>
-      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : BRAND_HEX[shown] || '')}" placeholder="#0a7d5a" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
+      <vscode-textfield data-f="Brand" class="hexin mono" value="${esc(custom ? String(E().Brand ?? '') : BRAND_HEX[shown] || '')}" aria-label="A hex color"></vscode-textfield></div>${under('Brand', help)}</div>`;
   }
 
   function whereHtml() {
     const help = whereHelp();
     return `${sec(1, 'Where it goes', 'Checked here, before izzy runs.')}
-      <div class="f${mod('Name') ? ' mod' : ''}" data-field="Name">${lab('Name', 'The project and its namespace take this name.')}<vscode-textfield data-f="Name" value="${esc(E().Name ?? '')}" placeholder="SuperCrm" aria-label="Name"></vscode-textfield>${under('Name', 'The project and its namespace take this name.')}</div>
+      <div class="f${mod('Name') ? ' mod' : ''}" data-field="Name">${lab('Name', 'The project and its namespace take this name.')}<vscode-textfield data-f="Name" value="${esc(E().Name ?? '')}" placeholder="e.g. SuperCrm" aria-label="Name"></vscode-textfield>${under('Name', 'The project and its namespace take this name.')}</div>
       <div class="f" data-field="Location">${lab('Location')}<div class="withbtn"><vscode-textfield data-f="Location" class="mono" value="${esc(locationOf())}" aria-label="Location"></vscode-textfield><vscode-button secondary id="browse">Browse…</vscode-button></div>${under('Location', help)}</div>`;
   }
   function howHtml() {
@@ -547,20 +550,20 @@
 
   function barHtml() {
     return `<div class="bar" id="bar"><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
-      <div class="row">${btn('create', 'Create App', false, canCreate() ? '' : 'disabled')}<span class="cmd" id="cmd">${cmdHtml(command?.text || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+      <div class="row">${btn('create', 'Create App')}<span class="cmd" id="cmd">${cmdHtml(command?.text || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
   const BAR_KINDS = { info: ['info', 'dim'], error: ['error', 'errc'], warn: ['warning', 'warnc'], busy: ['loading', 'dim'], gate: ['lock', 'dim'] };
   /** The last sentence izzy answered for, kept while it works out a changed setting so the bar doesn't change height. */
   let lastLine = null;
+  /** The bar names fields to fill in or fix, so pressing Create App goes to the first. */
+  let askable = false;
   function barLine() {
     const el = $('what');
     if (!el) { return; }
-    const bad = Object.keys(problems());
-    const s = summary[item], g = gate();
-    let t, kind = 'info';
+    const s = summary[item], g = gate(), fields = making ? null : IzzyFields.bar();
+    let t, html, kind = 'info';
     if (g === 'account') { t = 'Sign in to create the app.'; kind = 'gate'; }
-    else if (bad.length) { t = bad.length === 1 ? `Fix the ${{ Name: 'name', Location: 'location', Brand: 'brand color' }[bad[0]] || 'setting'} to create the app.` : `Fix ${bad.length} settings to create the app.`; kind = 'error'; }
-    else if (!nameOf()) { t = 'Give the app a name to see what izzy will create.'; }
+    else if (fields) { html = fields.html; kind = fields.error ? 'error' : 'info'; }
     else if (g === 'value') { const p = proPick(); t = `${choiceTitle(p[0], p[1])} needs Pro. Pick another ${labelOf(p[0]).toLowerCase()} or get Pro.`; kind = 'gate'; }
     else if (!s || s === 'asking' || s.key !== keyOf()) { t = lastLine?.item === item ? lastLine.t : 'izzy is working it out…'; kind = 'busy'; }
     else if (s.error) { t = s.error; kind = 'error'; }
@@ -571,13 +574,16 @@
       if (g === 'pro') { t = `Get Pro to create ${nameOf()}. izzy would create ${andList(has)}.`; kind = 'gate'; }
       if (s.warnings?.length) { t += ` ${s.warnings.join(' ')}`; kind = 'warn'; }
     }
-    if (kind === 'info' || kind === 'warn') { lastLine = { item, t }; }
-    el.textContent = t;
+    if (!html && (kind === 'info' || kind === 'warn')) { lastLine = { item, t }; }
+    // Only when it changed: a link in it keeps the focus, and it isn't read out again.
+    html ??= esc(t);
+    if (el.dataset.was !== html) { el.innerHTML = html; el.dataset.was = html; }
+    askable = !!fields && html === fields.html;
     const ic = $('whatIc');
     const [n, cls] = BAR_KINDS[kind];
     if (ic) { if (ic.getAttribute('name') !== n) { ic.setAttribute('name', n); } ic.setAttribute('class', cls); if (kind === 'busy') { ic.setAttribute('spin', ''); } else { ic.removeAttribute('spin'); } }
-    const c = $('create');
-    if (c) { if (canCreate()) { c.removeAttribute('disabled'); } else { c.setAttribute('disabled', ''); } }
+    IzzyFields.button($('create'), canCreate());
+    IzzyFields.update();
   }
 
   let sendTimer;
@@ -602,7 +608,7 @@
       const u = $('under-' + n);
       if (!u) { continue; }
       const help = n === 'Name' ? 'The project and its namespace take this name.' : n === 'Location' ? whereHelp() : brandHelp();
-      const bad = p[n];
+      const bad = p[n] || IzzyFields.said(n);
       const inner = bad ? '' : helpInner(n, help);
       u.className = `fl ${bad ? 'bad' : `help${inner.includes('<span aria-hidden') ? ' stack' : ''}`}`;
       u.hidden = !bad && !help;
@@ -664,7 +670,7 @@
     render(); send();
   }
   function create() {
-    if (!canCreate()) { return; }
+    if (!canCreate()) { if (askable && !making) { IzzyFields.press(); } return; }
     const m = { type: 'create', id: item, name: nameOf(), location: locationOf(), settings: settingsOut() };
     notice = null;
     making = { kind: 'creating', id: item, name: m.name, target: targetOf(), steps: {}, lines: [], settings: m.settings, schema: S(), files: summary[item]?.files || 0 };
@@ -686,7 +692,15 @@
     $('setupHere')?.addEventListener('click', () => host.postMessage({ type: 'setup' }));
   }
 
+  /** The Brand box left empty holds the preset's own color again. */
+  function brandLeft(e) {
+    const el = e.target.closest?.('vscode-textfield[data-f="Brand"]');
+    if (!el || String(el.value ?? '').trim()) { return; }
+    el.value = BRAND_HEX[presetBrand()] || '';
+    for (const d of document.querySelectorAll('[data-brand]')) { d.setAttribute('aria-pressed', String(d.dataset.brand === presetBrand())); }
+  }
   function after() {
+    $('main')?.addEventListener('focusout', brandLeft);
     wireItems();
     $('listFilter')?.addEventListener('input', (e) => { listFilter = String(e.composedPath()[0].value ?? ''); const el = $('items'); if (el) { el.innerHTML = listHtml(); wireItems(); } });
     for (const id of ['listTag', 'pickTag']) { $(id)?.addEventListener('change', () => { listTag = $(id).value; keep(); render(); }); }
@@ -732,7 +746,7 @@
     $('restoreAgain')?.addEventListener('click', () => { making = { ...making, kind: 'creating', failed: undefined, steps: { write: making.steps.write || { state: 'done', ms: 0 } }, cancelling: false }; render(); host.postMessage({ type: 'restoreAgain' }); });
     $('dbAgain')?.addEventListener('click', () => { making = { ...making, kind: 'creating', dbFailed: undefined, skipped: undefined, steps: { ...making.steps, database: undefined }, cancelling: false }; render(); host.postMessage({ type: 'databaseAgain' }); });
     $('dbSkip')?.addEventListener('click', () => { making.dbSkipped = true; render(); });
-    $('another')?.addEventListener('click', () => { edits[making.id] = { Location: locationOf() }; making = null; render(); send(); document.querySelector('[data-f="Name"]')?.focus(); });
+    $('another')?.addEventListener('click', () => { edits[making.id] = { Location: locationOf() }; IzzyFields.forget(making.id); making = null; render(); send(); document.querySelector('[data-f="Name"]')?.focus(); });
     $('tryAgain')?.addEventListener('click', () => { notice = null; render(); send(); });
     $('output')?.addEventListener('click', () => host.postMessage({ type: 'output' }));
     $('signIn')?.addEventListener('click', () => host.postMessage({ type: 'signIn' }));
@@ -790,5 +804,10 @@
 
   new ResizeObserver(() => { const n = window.innerWidth <= 600; if (n !== narrow) { narrow = n; if (view) { render(); } } }).observe(document.body);
 
+  IzzyFields.start({
+    key: () => item, required,
+    wrong: () => (making || !detailOf() || gate() === 'account' ? [] : Object.keys(problems()).map((n) => ({ name: n, label: n === 'Brand' ? 'Brand color' : n }))),
+    changed: () => lines(),
+  });
   host.postMessage({ type: 'ready' });
 })();

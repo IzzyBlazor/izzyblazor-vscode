@@ -16,6 +16,8 @@ export interface WarningDetail {
   /** Stable across releases (`forwarded-headers`, `page-titles`); null for a sentence izzy doesn't classify yet. */
   id: string | null;
   message: string;
+  /** `suggestion`: something only the person can add (a description), so nothing is wrong. */
+  level?: 'warning' | 'suggestion';
   /** An izzy command that fixes it, without --project, to preview with --dry-run --json. */
   fix?: { args: string[]; label: string };
   docs?: string;
@@ -145,6 +147,10 @@ export interface AppState {
 
 export type ConfigState = EmailState | DatabaseState | AuthState | AppState;
 
+/** izzy's warnings that need a look, without its suggestions. */
+export const warningsIn = (state: ConfigState): string[] =>
+  (state.warnings ?? []).filter((w) => state.warningsDetail?.find((d) => d.message === w)?.level !== 'suggestion');
+
 /** Whether a row's thing is set up: a provider (email, database) or a way to sign in. An app always is. */
 export function isSetUp(state: ConfigState): boolean {
   return 'providers' in state ? state.providers.length > 0 : 'icons' in state ? true : !!state.provider;
@@ -170,7 +176,7 @@ export function settingsAreas(s: Partial<Record<ConfigId, ConfigState | null | u
     }
     const state = s[id];
     if (!state) { return { id, label: CONFIG_NAMES[id], state: '', warnings: 0, notSetUp: false }; }
-    return { id, label: CONFIG_NAMES[id], state: summary(id, state).description, warnings: state.warnings?.length ?? 0, notSetUp: !isSetUp(state) };
+    return { id, label: CONFIG_NAMES[id], state: summary(id, state).description, warnings: warningsIn(state).length, notSetUp: !isSetUp(state) };
   });
 }
 
@@ -225,7 +231,7 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
         name ? `${name}${value(a.settings, 'ShortName') ? ` (${value(a.settings, 'ShortName')} on a home screen)` : ''}.` : 'The app has no name: page titles don’t end with one.',
         description ?? '',
         a.icons.length ? `The app has ${a.icons.length} ${a.icons.length === 1 ? 'site icon' : 'site icons'}: ${a.icons.map((i) => i.path).join(', ')}.` : 'The app has no site icon.',
-        ...a.warnings,
+        ...warningsIn(a),
       ].filter(Boolean),
     };
   }
@@ -243,7 +249,7 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
           : 'No server is set: in Development each email is written to the log, and elsewhere sending fails.',
         e.identity.throughEmailSender ? 'Account emails go through it too.' : '',
         host && value(e.settings, 'UserName') ? (e.password.set ? 'The password is kept in user secrets on this machine.' : 'No password is set on this machine.') : '',
-        ...e.warnings,
+        ...warningsIn(e),
       ].filter(Boolean),
     };
   }
@@ -260,7 +266,7 @@ export function summary(id: ConfigId, state: ConfigState): { label: string; desc
     tooltip: [
       `The app uses ${providerName(d.provider)}${d.context ? `, through ${d.context.name}` : ''}${d.connection ? ` (connection ${d.connection.name}, from ${d.connection.source})` : ''}.`,
       d.migrations ? `The app has ${d.migrations.ids.length} ${d.migrations.ids.length === 1 ? 'migration' : 'migrations'} in ${d.migrations.folder}.` : '',
-      ...d.warnings,
+      ...warningsIn(d),
     ].filter(Boolean),
   };
 }
@@ -305,7 +311,7 @@ const providerSchemas = (state: AuthState): ProviderSchema[] =>
 /** "Individual accounts · Google" or "Not set up", and what each way needs (its redirect URI, its secret). */
 function authSummary(a: AuthState): { label: string; description: string; tooltip: string[] } {
   if (!a.providers.length) {
-    return { label: 'Sign-in', description: 'Not set up', tooltip: ['Nobody signs in to the app.', 'Set it up with accounts kept in the app’s database (and Google, Microsoft or GitHub logins on top), Microsoft Entra ID, or another OpenID Connect provider.', ...a.warnings] };
+    return { label: 'Sign-in', description: 'Not set up', tooltip: ['Nobody signs in to the app.', 'Set it up with accounts kept in the app’s database (and Google, Microsoft or GitHub logins on top), Microsoft Entra ID, or another OpenID Connect provider.', ...warningsIn(a)] };
   }
   const i = a.individual;
   return {
@@ -314,7 +320,7 @@ function authSummary(a: AuthState): { label: string; description: string; toolti
     tooltip: [
       i ? `Accounts: ${[i.registration ? 'people register' : 'no Register page', i.passwords ? '' : 'no passwords', i.confirmEmail ? 'email confirmed before sign-in' : '', i.twoFactor ? 'two-factor linked' : '', i.passkeys ? 'passkeys' : ''].filter(Boolean).join(', ')}.` : '',
       ...a.providers.filter((p) => p.redirectUris.length).map((p) => `${p.title}: redirect URI ${p.redirectUris.join(' and ')}${p.secret && !p.secret.set ? '. No client secret on this machine' : ''}.`),
-      ...a.warnings,
+      ...warningsIn(a),
     ].filter(Boolean),
   };
 }
@@ -363,7 +369,7 @@ export function authForm(a: AuthState, id: string): ConfigForm {
     const v = now[k.toLowerCase()];
     if (v !== undefined && v !== null && v !== '' && !isSecretLike(s)) { p.default = v as string | boolean | number; }
     if (isSecretLike(s)) { p['x-has-value'] = !!have?.secret?.set; }
-    if (schema?.required?.includes(k) && !have) { p['x-required'] = true; }
+    if (schema?.required?.includes(k)) { p['x-required'] = true; }
     p['x-priority'] = 'important'; // a few settings each: all shown
     props[k] = p;
   }

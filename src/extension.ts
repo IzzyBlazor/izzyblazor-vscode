@@ -7,10 +7,11 @@ import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel
 import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, PolicyUse, appRoles, policyRule, providerName, UserChange, UserList } from './configure';
 import { deletePage, renamePage } from './pageFiles';
+import { addressArgs, askAddress, askUnder, linksTo, showPlaces, unsureNotes } from './pageAddress';
 import { accessText, pageAccess, pageTitle, plainAddress } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, layoutPictures, showAdd } from './addPage';
-import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, InitApp, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
+import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, InitApp, ItemDescription, itemWords, Izzy, LinkPlace, ListItem, markRequired, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
 import { ComponentData, componentPlace, insertAtPlace, insertComponent, noteMoved, onDidChangeInsertTarget, razorCursor, razorEditor, safeLine, trackRazorEditors } from './components';
@@ -339,7 +340,13 @@ export async function activate(context: vscode.ExtensionContext) {
     const project = await pickProject({ requireIzzy: true, uri: node.route!.uri });
     if (project) { await buildApp(project.root); }
   }, node.to));
-  cmd('izzy.pages.delete', (node: OnPage) => node?.route && deletePage(node.route));
+  cmd('izzy.pages.changeAddress', (node: ChangeAddress) => node?.route && changeAddress({ ...node, route: node.route }));
+  cmd('izzy.pages.delete', async (node: OnPage) => {
+    if (!node?.route) { return; }
+    const route = node.route, project = await pickProject({ requireIzzy: true, uri: route.uri });
+    const links = project && await busy(linksTo(izzy, project, route));
+    await deletePage(route, links, async () => { if (project && links) { await showPlaces(project, links, `Links to ${path.basename(route.uri.path)}`); } });
+  });
   const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, iconLists, tokenHelp);
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
@@ -933,7 +940,6 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     return {
       id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? x.tier ?? 'account'), docs: d.docs ?? null,
       picture: d.picture ?? null,
-      layouts: kind === 'block' ? layoutPictures(d.picture, d.parameters?.properties?.Layout) : undefined,
       screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, light2x: sc.light2x, dark2x: sc.dark2x, width: sc.width, height: sc.height, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
       requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
       fits: d.fits, reason: d.reason ?? null, missing: d.missing ?? [], has: d.has ?? null, access: d.access ?? null, route: d.route ?? null, migration: d.migration ?? null, models: d.models,
@@ -977,7 +983,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     describe: async (p, id) => {
       const desc = await izzy.describe({ id, kind: 'page' }, p.root.fsPath);
       descs.set(id, desc);
-      const props: Record<string, SettingSchema> = JSON.parse(JSON.stringify(desc.parameters.properties));
+      const props: Record<string, SettingSchema> = markRequired(JSON.parse(JSON.stringify(desc))).parameters.properties;
       // The app's model classes as parameter types, a group of their own.
       if (id === 'razor') { addAppTypes(props, (await findModelClasses(p).catch(() => [])).map((m) => m.name)); }
       return props;
@@ -1407,6 +1413,36 @@ async function addPolicy(project: ProjectInfo, values: Record<string, unknown>, 
   const result = await dryRunAndReview([...policyArgs(await policyDesc(project), values), '--project', project.csproj.fsPath], project, `the ${String(values.Name)} policy`, { page, build: !page });
   if (result === 'applied') { izzy.forget(); changed(); }
   return result === 'applied';
+}
+
+/** Change Address…'s argument: a Site Map row, and (the tests) the answers, which skip the questions. */
+type ChangeAddress = { route?: Route; to?: string; under?: boolean } | undefined;
+
+/**
+ * A page's address, with the links to it and, when asked, the pages under it: `izzy set <file> --route`, reviewed like any
+ * change. The places izzy isn't sure of are named before the review and listed after it.
+ */
+async function changeAddress(arg: { route: Route; to?: string; under?: boolean }) {
+  const { route } = arg;
+  const project = await pickProject({ requireIzzy: true, uri: route.uri });
+  if (!project) { return; }
+  const asked = arg.to ? { to: arg.to, cs: undefined } : await askAddress(izzy, project, route);
+  if (!asked) { return; }
+  const under = asked.cs?.under ?? [];
+  const move = arg.under ?? (under.length ? await askUnder(route, under) : false);
+  if (move === undefined) { return; }
+  let unsure: LinkPlace[] = [];
+  const at = plainAddress(route.template);
+  const result = await dryRunAndReview(addressArgs(project, route, asked.to, move), project, `the new address of ${path.basename(route.uri.path)}`,
+    { build: false, more: (cs) => { unsure = cs.unsure ?? []; return unsureNotes(cs); } });
+  if (result !== 'applied') { return; }
+  izzy.forget();
+  changed();
+  if (unsure.length) {
+    const n = unsure.length;
+    const go = await vscode.window.showWarningMessage(`${n === 1 ? '1 place' : `${n} places`} may still lead to ${at}, the old address. Check whether ${n === 1 ? 'it needs' : 'they need'} the new one.`, n === 1 ? 'Open It' : 'Show Them');
+    if (go === 'Open It') { await openUse(project.root.fsPath, unsure[0]); } else if (go) { await showPlaces(project, unsure, `Places That May Still Lead to ${at}`); }
+  }
 }
 
 /** Who May Open It…'s argument: a Site Map row, a page's file, and (the tests) the answer, which skips the pick. */

@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 18, izzy 0.1.0-alpha.43) ----
+// ---- The contract as built (contract 19, izzy 0.1.0-alpha.44) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
@@ -76,8 +76,12 @@ export interface SettingSchema {
   'x-dev-only'?: boolean;
   /** A path from the app's project folder (izzy refuses `..` and absolute ones); `false`: anywhere. */
   'x-relative'?: boolean;
-  /** The extension's own fields only: the form won't submit without a value. */
+  /** The command can't do without it: the schema's `required`, put on the setting itself (`markRequired`). */
   'x-required'?: boolean;
+  /** Needed while the setting with `x-option: provider` is one of these (email: smtp; database: its kinds). */
+  'x-required-for'?: string[];
+  /** A picture for each value of the `enum` (a block's Layout). */
+  'x-pictures'?: Record<string, Picture>;
   description?: string;
   pattern?: string;
   'x-option'?: string;
@@ -216,6 +220,18 @@ export interface ChangeSet {
   generated?: Record<string, string>;
   /** A secret izzy puts in the project's user secrets (a password, a client secret): its key, never its value. */
   secrets?: { key: string; action?: string } | null;
+  /** `set <file> --route`: places that may lead to the page, which izzy leaves alone, and the pages under its address. */
+  unsure?: LinkPlace[];
+  under?: { path: string; from: string; to: string; moved: boolean }[];
+}
+
+/** A place in the app that links to a page, or may (`reason` says why izzy isn't sure). `line` and `column` are 1-based. */
+export interface LinkPlace { path: string; line: number; column: number; text: string; reason: string | null; sure?: boolean }
+
+/** Each required setting marked as such, so a page that has only the settings knows. */
+export function markRequired(d: ItemDescription): ItemDescription {
+  for (const n of d.parameters?.required ?? []) { const s = d.parameters.properties[n]; if (s) { s['x-required'] = true; } }
+  return d;
 }
 
 /**
@@ -236,6 +252,8 @@ export function changeset(raw: Partial<ChangeSet> | null | undefined): ChangeSet
     hash: r.hash,
     generated: r.generated ?? {},
     secrets: r.secrets ?? null,
+    unsure: r.unsure,
+    under: r.under,
   };
 }
 
@@ -310,8 +328,8 @@ export class CliError extends Error {
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with: the latest release (contract 18). */
-export const MIN_CLI = '0.1.0-alpha.43';
+/** The oldest izzy this extension works with: the latest release (contract 19). */
+export const MIN_CLI = '0.1.0-alpha.44';
 
 // ---- Running it ----
 

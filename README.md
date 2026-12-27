@@ -16,7 +16,7 @@ Changes to your files are shown for review before they're written, and every cha
 ## Requirements
 
 - **.NET 10 SDK** or later.
-- **The `izzy` tool, 0.1.0-alpha.43 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
+- **The `izzy` tool, 0.1.0-alpha.44 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
 
   ```
   dotnet tool install -g IzzyBlazor.Cli --prerelease
@@ -52,7 +52,7 @@ The **Project** view has **Settings**, **Appearance**, **Tools** and **Add**, pl
 - **Appearance** opens the Theme, Colors and Icons tabs (see [Appearance](#appearance)).
 - **Tools** has **Update IzzyBlazor…** (Pro), **Update izzy**, **Update the App to izzy's Version** when the app is behind, **Check Setup** and **Write Agent Files**.
 
-The **Site Map** view lists your app's pages by title, arranged by address, with a lock on the ones that need sign-in. It selects the page you're on as you switch files or click through the preview. **Find a Page…** finds any page.
+The **Site Map** view lists your app's pages by title, arranged by address, with a lock on the ones that need sign-in. It selects the page you're on as you switch files or click through the preview. **Find a Page…** finds any page. Right-click a page to change its address and the links to it, among other things.
 
 Right-click a page to preview it, open it to the side, check its accessibility, choose who may open it, start a new page under it, copy its address, or rename or delete its file. Renaming keeps the page's address and needs the C# extension, which updates the code that uses the page's name.
 

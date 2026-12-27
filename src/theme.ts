@@ -6,7 +6,7 @@
 // is being picked, the change is shown on the page first: in the sample, the <head> `izzy theme vars` gives
 // (exactly what IzzyTheme will write); in the app, data-ib-* attributes the preview relay's page script puts
 // on <html>.
-import { AppColor, AutoDarks, readAppColors } from './appColors';
+import { AppColor, readAppColors } from './appColors';
 import { ContrastFail, contrastChecks } from './contrast';
 import { lastChangeLabel, undoLastChange } from './review';
 import { COLOR_GROUPS, COLORS_CSS, COLORS_HTML, COLORS_JS } from './colorsTab';
@@ -631,19 +631,14 @@ export class ThemeEditor implements vscode.Disposable {
       this.izzy.log.warn(`Appearance: izzy couldn’t read the app’s colors: ${e instanceof Error ? e.message : String(e)}`);
     }
     // A newer read is on its way, or another app is shown: its answer is the one to draw.
-    const old = () => round !== this.colorsRound || this.project !== project;
-    if (old()) { return; }
+    if (round !== this.colorsRound || this.project !== project) { return; }
     const groups = COLOR_GROUPS.map((name) => ({
       name,
       colors: tokens.filter((t) => t.public && t.type === 'color' && t.group === name).map((t) => ({ name: t.name, description: t.description })),
     })).filter((g) => g.colors.length);
-    const post = () => this.post({ type: 'colors', own: this.autoDarks.mark(own ?? []), failed: !own, groups, library: [...library] });
-    post();
-    // Which dark colors are izzy's own (Auto) follows: a run of izzy for each light color not asked about yet.
-    if (own?.length) { void this.autoDarks.learn(this.izzy, own, csproj, cwd).then((more) => { if (more && !old()) { post(); } }); }
+    this.post({ type: 'colors', own: own ?? [], failed: !own, groups, library: [...library] });
   }
   private colorsRound = 0;
-  private readonly autoDarks = new AutoDarks();
 
   /** theme.css and the app's C# change (izzy wrote a color, or the person did): read the colors again. */
   private watchColors(project: ProjectInfo) {
@@ -926,7 +921,7 @@ export class ThemeEditor implements vscode.Disposable {
         }).join('');
         const custom = `<label class="sw custom${hex ? ' picked' : ''}" title="Pick a custom ${name === 'Brand' ? 'brand color' : 'gray'}"><input type="color" class="picker" data-name="${name}" value="${esc(hex.length === 7 ? hex : name === 'Brand' ? '#2563eb' : '#f4f4f5')}" aria-label="Pick a custom ${name === 'Brand' ? 'brand color' : 'gray'}"${dis}><span class="dot"${hex ? ` style="background:${esc(hex)}"` : ''}></span></label>`;
         control = `<div class="colorrow"><div class="swatches" role="radiogroup" aria-label="${esc(label)}">${swatches}${custom}</div>
-<input class="in hexin" data-name="${name}" data-hex${hex ? '' : ` data-hexof="${attr}:${picked}"`} value="${esc(hex || SWATCH_GUESS[`${attr}:${picked}`] || '')}" placeholder="${name === 'Brand' ? '#0a7d5a' : '#f4efe6'}" spellcheck="false" aria-label="${esc(label)} as a hex color"${dis}></div>`;
+<input class="in hexin" data-name="${name}" data-hex${hex ? '' : ` data-hexof="${attr}:${picked}"`} value="${esc(hex || SWATCH_GUESS[`${attr}:${picked}`] || '')}" spellcheck="false" aria-label="${esc(label)} as a hex color"${dis}></div>`;
         const what = !set ? `Default · ${cap(defName)}.` : known ? `${cap(picked)}.` : 'Custom.';
         hint = `${what} ${HINTS[name] ?? ''}`.trim();
       } else if ((FONT_FIELDS as string[]).includes(name)) {

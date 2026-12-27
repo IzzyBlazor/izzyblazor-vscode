@@ -151,6 +151,9 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   for (const f of changed) { await keep(f); }
   // Deleted files too: Undo writes them back.
   for (const f of cs.deletes) { await keep(f); }
+  // And a file izzy writes whole over one that's there (an icon in place of the app's own).
+  const over = await writtenOver(cs, opts.root);
+  for (const f of over) { if (replace || !cs.conflicts.includes(f)) { await keep(f); } }
   await keep('.izzy/items.json');
   if (cs.packages.length) {
     for (const p of await vscode.workspace.findFiles(new vscode.RelativePattern(opts.root, '*.csproj'))) { await keep(path.relative(opts.root.fsPath, p.fsPath).split(path.sep).join('/')); }
@@ -170,13 +173,21 @@ async function reviewThenIzzyWrites(cs: ChangeSet, opts: ReviewOptions, replace:
   for (const rel of snapshot.keys()) {
     try { written.set(rel, await vscode.workspace.fs.readFile(vscode.Uri.joinPath(opts.root, rel))); } catch { written.set(rel, undefined); }
   }
-  const created = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
+  const made = cs.creates.filter((c) => !(cs.conflicts.includes(c.path) && !replace));
+  const created = made.filter((c) => !over.has(c.path));
+  const changedAll = [...changed, ...made.filter((c) => over.has(c.path)).map((c) => c.path)];
   if (!opts.direct && !opts.page) { await openMainFile(created, opts.root); }
-  const what = await offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changed, opts.direct || !!opts.page, cs.deletes);
+  const what = await offerUndo(opts.label, created, opts.root, folders, { before: snapshot, written }, changedAll, opts.direct || !!opts.page, cs.deletes);
   // A page says it itself, with Undo and Build the App beside it.
-  if (opts.page) { opts.page.applied?.(what, created.map((c) => c.path), [...changed]); return 'applied'; }
+  if (opts.page) { opts.page.applied?.(what, created.map((c) => c.path), changedAll); return 'applied'; }
   if ((cs.inserts.length || cs.deletes.length || cs.packages.length) && opts.build !== false && !opts.direct) { await afterApply(opts.root); }
   return 'applied';
+}
+
+/** The files izzy writes whole that are in the app already: changed files to the person, not new ones. */
+async function writtenOver(cs: ChangeSet, root: vscode.Uri): Promise<Set<string>> {
+  const there = await Promise.all(cs.creates.map((c) => vscode.workspace.fs.stat(vscode.Uri.joinPath(root, c.path)).then(() => true, () => false)));
+  return new Set(cs.creates.filter((_, i) => there[i]).map((c) => c.path));
 }
 
 /** The text a changed file will have: its saved text with izzy's inserts. */
@@ -222,8 +233,18 @@ async function askInPage(cs: ChangeSet, opts: ReviewOptions, changed: string[], 
     proposed.set(`/${file}`, after);
     files.push({ path: file, kind: 'changed', ...lineCounts(before, after) });
   }
+  const over = await writtenOver(cs, opts.root);
   for (const c of cs.creates) {
     if (cs.conflicts.includes(c.path)) { continue; }
+    if (over.has(c.path)) {
+      let counts = { added: 0, removed: 0 };
+      if (c.text !== undefined) {
+        counts = lineCounts(Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(opts.root, c.path))).toString('utf8'), c.text);
+        proposed.set(`/${c.path}`, c.text);
+      }
+      files.push({ path: c.path, kind: 'changed', ...counts });
+      continue;
+    }
     files.push({ path: c.path, kind: 'new', added: c.text !== undefined ? c.text.split(/\r?\n/).length : 0, removed: 0 });
   }
   for (const d of cs.deletes) {
@@ -236,7 +257,10 @@ async function askInPage(cs: ChangeSet, opts: ReviewOptions, changed: string[], 
     if (cs.deletes.includes(file)) {
       // Still there until izzy deletes it: the file as it is.
       void vscode.window.showTextDocument(uri, { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
-    } else if (changed.includes(file)) {
+    } else if (over.has(file) && cs.creates.find((x) => x.path === file)?.text === undefined) {
+      // A picture has no diff: the one it replaces.
+      void vscode.commands.executeCommand('vscode.open', uri, { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
+    } else if (changed.includes(file) || over.has(file)) {
       void vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.from({ scheme: PROPOSED, path: `/${file}` }),
         `${path.basename(file)}: proposed change`, { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
     } else {

@@ -37,7 +37,7 @@ function setup(q) {
   if(m.preview)setTimeout(()=>post({type:'summary',key,created:${JSON.stringify(files.filter((f) => f.kind === 'new').map((f) => f.path))},changed:['Program.cs'],packages:['IzzyBlazor'],warnings:[],conflicts:[]}),300);}
  },getState:()=>({}),setState:()=>{}});</script>
 <link rel="stylesheet" href="/vendor/codicon.css" id="vscode-codicon-stylesheet"><script type="module" src="/vendor/elements.js"></script>
-<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/add/add.css"><link rel="stylesheet" href="/apps/apps.css"><link rel="stylesheet" href="/setup/setup.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/setup/setup.js"></script></body></html>`;
+<link rel="stylesheet" href="/configure/configure.css"><link rel="stylesheet" href="/add/add.css"><link rel="stylesheet" href="/fields/fields.css"><link rel="stylesheet" href="/apps/apps.css"><link rel="stylesheet" href="/setup/setup.css"></head><body class="${light ? 'vscode-light' : 'vscode-dark'}"><div id="app"></div><script src="/fields/fields.js"></script><script src="/setup/setup.js"></script></body></html>`;
 }
 
 function start(q) {
@@ -66,7 +66,7 @@ function start(q) {
 
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  const m = /^\/(vendor|configure|add|apps|setup|start)\/(.+)$/.exec(u.pathname);
+  const m = /^\/(vendor|configure|fields|add|apps|setup|start)\/(.+)$/.exec(u.pathname);
   if (m) {
     const f = path.join(repo, 'media', m[1], path.basename(m[2]));
     const type = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'font/ttf';

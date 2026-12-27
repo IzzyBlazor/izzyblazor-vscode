@@ -91,7 +91,7 @@
       case 'applied': {
         delete reviewing[m.tab]; applied[m.tab] = m.what;
         // A pull leaves the database's settings as typed.
-        if (!pull.busy) { edits[ekey(m.tab)] = {}; preset = null; useString = false; newPolicy = null; if (m.tab === 'policies') { renaming = null; pRefused = null; for (const k of Object.keys(pEdits)) { delete pEdits[k]; } } }
+        if (!pull.busy) { edits[ekey(m.tab)] = {}; IzzyFields.forget(ekey(m.tab)); preset = null; useString = false; newPolicy = null; if (m.tab === 'policies') { renaming = null; pRefused = null; for (const k of Object.keys(pEdits)) { delete pEdits[k]; } } }
         pull.busy = false; render(); break;
       }
       case 'checking': checking[m.tab] = true; render(); break;
@@ -118,15 +118,15 @@
         break;
       }
       case 'personaCommand': ppl.command = m.text; { const c = $('pnCmd'); if (c && personValues().name && !nameTaken()) { c.innerHTML = cmdHtml(m.text); } } break;
-      case 'personaDone': ppl.busy = false; if (m.applied && m.op === 'add') { ppl.form = { name: '', roles: [], claims: [], user: '' }; ppl.command = ''; } if (tab === 'auth' && way === 'people') { render(); } break;
+      case 'personaDone': ppl.busy = false; if (m.applied && m.op === 'add') { IzzyFields.forget(ekey('auth')); ppl.form = { name: '', roles: [], claims: [], user: '' }; ppl.command = ''; } if (tab === 'auth' && way === 'people') { render(); } break;
       case 'way': tab = 'auth'; way = m.way; removing = null; wayRefused = null; keep(); render(); break;
       case 'userDone': userDone(m); break;
       case 'browsed': {
         const files = m.files || [{ value: m.value, image: m.image }];
-        for (const f of files) { if (f.image) { pics[f.value] = f.image; } }
-        // A list (the site icons): the file is added to it.
+        for (const f of files) { if (f.image) { pics[f.value] = f.image; } if (f.kind) { kinds[f.value] = f.kind; } }
+        // A list (the site icons): the file is added to it, in place of the one of its kind and size (izzy takes one of each).
         const s = view?.[m.tab]?.settings?.properties?.[m.field];
-        if (s?.type === 'array') { const list = shownList(m.tab, m.field, s); E(m.tab)[m.field] = [...list, ...files.map((f) => f.value).filter((v) => !list.includes(v))]; } else { E(m.tab)[m.field] = m.value; }
+        if (s?.type === 'array') { const list = [...shownList(m.tab, m.field, s)]; for (const { value: v } of files) { if (list.includes(v)) { continue; } const k = kindOf(v), i = k ? list.findIndex((x) => kindOf(x) === k) : -1; if (i < 0) { list.push(v); } else { list[i] = v; } } E(m.tab)[m.field] = list; } else { E(m.tab)[m.field] = m.value; }
         if (tab === m.tab) { render(); askCommand(); }
         break;
       }
@@ -205,7 +205,7 @@
    * izzy's warnings, each with its fix and docs link when izzy gives them (`state`: the tab's state, for
    * `warningsDetail`; an entry the page reworded is `{ text, d }`).
    */
-  const warnList = (ws, state) => (ws?.length ? `<ul class="warnings">${ws.map((x) => { const w = typeof x === 'string' ? x : x.text; const d = typeof x === 'string' ? detailOf(state, x) : x.d; return `<li>${icon('warning')}<span>${esc(w)}${d?.fix || d?.docs ? ` ${fixBtn(d)} ${docsBtn(d)}` : ''}</span></li>`; }).join('')}</ul>` : '');
+  const warnList = (ws, state) => (ws?.length ? `<ul class="warnings">${ws.map((x) => { const w = typeof x === 'string' ? x : x.text; const d = typeof x === 'string' ? detailOf(state, x) : x.d; return `<li>${icon(d?.level === 'suggestion' ? 'lightbulb' : 'warning')}<span>${esc(w)}${d?.fix || d?.docs ? ` ${fixBtn(d)} ${docsBtn(d)}` : ''}</span></li>`; }).join('')}</ul>` : '');
 
   // ------------------------------------------------------------ review, in place of the tab
 
@@ -251,7 +251,7 @@
     // Under the field: one short line, only when it's needed to fill it in right or is about safety. An (i) beside
     // the label only for rare, optional detail (a syntax, jargon), chosen field by field: never izzy's description by
     // default, or nearly every field would have one.
-    const help = overlay.help ?? '';
+    let help = overlay.help ?? '';
     const info = overlay.info ?? '';
     let control;
     if (s.enum) {
@@ -264,21 +264,22 @@
       control = `<vscode-checkbox data-f="${esc(name)}" label="${esc(label)}" ${String(v) === 'true' ? 'checked' : ''}></vscode-checkbox>`;
     } else if (s.writeOnly || s['x-secret']) {
       const has = overlay.has ?? s['x-has-value'];
-      control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${esc(overlay.placeholder ?? (has ? 'Set on this machine. Leave empty to keep it.' : 'Not set on this machine'))}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
+      if (has) { help = 'This machine has one in user secrets. Leave the field empty to keep it.'; }
+      control = `<vscode-textfield type="password" data-f="${esc(name)}" value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" autocomplete="off" aria-label="${esc(label)}"></vscode-textfield>`;
     } else if (s['x-kind'] === 'icon') {
       // izzy's icons by picture. The app's own icon can be changed, not taken out (izzy refuses an empty one).
       control = IzzyIcons.field({ key: name, value: v, empty: overlay.unset || 'None', label, clear: false });
     } else if (overlay.rows) {
       control = `<vscode-textarea data-f="${esc(name)}" rows="${overlay.rows}" resize="vertical" value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textarea>`;
     } else {
-      control = `<vscode-textfield data-f="${esc(name)}" ${s.type === 'integer' ? 'type="number"' : ''} value="${esc(v)}" placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textfield>`;
+      control = `<vscode-textfield data-f="${esc(name)}" ${s.type === 'integer' ? 'type="number"' : ''} ${overlay.auto === undefined ? `value="${esc(v)}"` : IzzyFields.attrs(name in E(t) || v !== overlay.auto ? v : '', overlay.auto)} placeholder="${esc(overlay.placeholder || '')}" aria-label="${esc(label)}"></vscode-textfield>`;
       if (overlay.browse) { control = `<div class="withbtn">${control}<vscode-button secondary data-browse="${esc(name)}">Browse…</vscode-button></div>`; }
     }
     const key = `${t}.${name}`, open = infoOpen.has(key);
     const tip = info ? `<vscode-icon name="info" action-icon data-info="${esc(key)}" title="${esc(info)}" label="About ${esc(label)}" aria-expanded="${open}"></vscode-icon>` : '';
     const lab = s.type === 'boolean' ? (tip ? `<div class="lab">${control}${tip}</div>` : control) : `<div class="lab"><vscode-label>${esc(label)}</vscode-label>${tip}</div>`;
     const more = info ? `<p class="help more" id="info-${esc(key)}" ${open ? '' : 'hidden'}>${esc(info)}</p>` : '';
-    return `<div class="f ${modified(t, name, s) ? 'mod' : ''}" data-field="${esc(name)}">${lab}${s.type === 'boolean' ? '' : control}${help ? `<p class="help">${esc(help)}</p>` : ''}${overlay.note || ''}${more}</div>`;
+    return `<div class="f ${modified(t, name, s) ? 'mod' : ''}" data-field="${esc(name)}">${lab}${s.type === 'boolean' ? '' : control}${help || overlay.live ? `<p class="help" ${help ? '' : 'hidden'}>${esc(help)}</p>` : ''}${overlay.note || ''}${more}</div>`;
   }
 
   /** What changed, for the bar: "2 changes: Port and Security." */
@@ -297,10 +298,98 @@
     return out;
   }
 
+  // ------------------------------------------------------------ what's required and what's wrong (fields.js)
+
+  /** A button that waits for the form: it looks disabled, and pressing it says what's missing. */
+  const notYet = (ready) => (ready ? '' : 'class="notyet" aria-disabled="true"');
+  const nobodyIn = (v) => !(v.Role || []).length && !(v.Claim || []).length && !v.Authenticated;
+  const whoAsk = () => { const p = policyProps(); const xs = ['choose a role', ...(p.Claim ? ['add a claim'] : []), ...(p.Authenticated ? ['tick Anyone signed in'] : [])]; return `Let someone in: ${xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`}.`; };
+  /** What the area shown can't go on without; `scope` is the bar it belongs to. izzy marks its settings; the sentences, and the fields that aren't izzy's, are the page's. */
+  function required() {
+    if (!view || reviewing[tab]) { return []; }
+    const f = (p, n, label, say, scope = 'form') => ({ name: n, label, say, scope, empty: String(shownValue(tab, n, p[n]) ?? '').trim() === '' });
+    const SAY = { email: { Host: 'Enter your email service’s server.', From: 'Enter the address your email comes from.' },
+      database: { File: 'Enter the database file’s path.', Host: 'Enter the server’s name or address.', Name: 'Enter the database’s name.' } };
+    const LABEL = { Host: 'Server', From: 'From address', Name: 'Database' };
+    const needed = (p, kind) => Object.entries(p).filter(([, s]) => s['x-required-for']?.includes(kind))
+      .map(([n, s]) => { const label = LABEL[n] || s.title || n; return f(p, n, label, SAY[tab][n] || `Enter a value for ${label}.`); });
+    if (tab === 'email' && view.email && !view.email.provider) { return needed(view.email.settings.properties, 'smtp'); }
+    if (tab === 'database' && view.database) {
+      const d = view.database, p = d.settings.properties, kind = dbKind();
+      if (useString) { return d.provider === kind ? [] : [f(p, 'ConnectionString', 'Connection string', 'Paste the connection string.')]; }
+      return needed(p, kind);
+    }
+    if (tab === 'auth' && view.auth) {
+      const w = signInWay(), out = [];
+      if (!w || w.blocked) { return out; }
+      if (w.id === 'people') { return ppl.data && !ppl.data.error ? [{ name: 'pnName', label: 'Name', scope: 'person', empty: !personValues().name, say: 'Give the person a name.' }] : out; }
+      for (const [n, x] of Object.entries(w.props)) { if (x['x-required']) { out.push(f(w.props, n, x.title || n, n === 'Authority' ? 'Enter the address of your sign-in provider.' : `Paste the ${x.title || n} from the registration.`)); } }
+      if (accts.add) { out.push({ name: 'addEmail', label: 'Email', scope: 'add', empty: !accts.add.email.trim(), say: 'Enter the person’s email address.' }); }
+      return out;
+    }
+    if (tab === 'policies' && view.auth?.providers?.length) {
+      const who = (empty, scope) => ({ name: 'who', label: 'who gets in', verb: 'Choose', scope, empty, say: whoAsk() });
+      if (newPolicy) { return [{ name: 'pName', label: 'Name', scope: 'new', empty: !newPolicy.Name, say: 'Give the policy a name.' }, who(nobodyIn(policyValues(newPolicy)), 'new')]; }
+      if (renaming) { return [{ name: 'pTo', label: 'New name', scope: 'rename', empty: !renaming.to, say: 'Enter the new name.' }]; }
+      const p = (view.policies?.policies || []).find((x) => x.name === policy);
+      const ch = p && !p.permission ? policyChanges(p) : {};
+      return p && !p.permission ? [who(!!ch.Role && nobodyIn(ch), 'set')] : [];
+    }
+    return [];
+  }
+  /** A policy's name izzy wouldn't take, in words. */
+  function policyNameBad(v, self) {
+    if (!v) { return ''; }
+    if (!new RegExp(policyProps().Name?.pattern || '^[A-Z][A-Za-z0-9_]*$').test(v)) { return 'Start the name with a capital letter, then use only letters, digits and underscores.'; }
+    if (v === self) { return `${v} is the policy’s name now. Enter another one.`; }
+    return (view.policies?.policies || []).some((p) => p.name !== self && p.name.toLowerCase() === v.toLowerCase()) ? `Your app already has a policy named ${v}. Enter another name.` : '';
+  }
+  /** Values izzy would refuse, said as they're typed: { name, label, scope, text }. */
+  function wrong() {
+    if (!view || reviewing[tab]) { return []; }
+    const out = [];
+    const add = (name, label, scope, text) => { if (text) { out.push({ name, label, scope, text }); } };
+    if (tab === 'email' && view.email) { add('From', 'From address', 'form', fromBad() ? FROM_BAD : ''); }
+    if (tab === 'auth' && way === 'people') { add('pnName', 'Name', 'person', nameTaken() ? 'You already have someone with this name. Enter another one.' : ''); }
+    if (tab === 'auth' && accts.add) { const v = accts.add.email.trim(); add('addEmail', 'Email', 'add', v && !/^[^@\s]+@[^@\s]+$/.test(v) ? 'Enter an email address, such as morgan@example.com.' : ''); }
+    if (tab === 'policies' && newPolicy) { add('pName', 'Name', 'new', policyNameBad(newPolicy.Name)); }
+    if (tab === 'policies' && renaming) { add('pTo', 'New name', 'rename', policyNameBad(renaming.to, renaming.name)); }
+    return out;
+  }
+  /** The bar's sentence while something is missing or wrong, else ''. */
+  function askHtml(scope) {
+    const b = IzzyFields.bar(scope);
+    return b ? `${icon(b.error ? 'error' : 'info', `askic ${b.error ? 'errc' : ''}`)}<span>${b.html}</span>` : '';
+  }
+  /** The lines under the fields: what's wrong or missing in place of the field's note; then Required, the Auto tags and the rest. */
+  function fieldLines() {
+    const bad = new Map(wrong().map((w) => [w.name, w.text]));
+    for (const f of document.querySelectorAll('[data-field]')) {
+      const n = f.dataset.field, text = bad.get(n) || IzzyFields.said(n)?.text;
+      const help = f.querySelector(':scope > .help:not(.more)');
+      let line = f.querySelector(':scope > .fl');
+      if (text) {
+        if (!line) { line = document.createElement('p'); line.className = 'fl bad'; if (help) { help.before(line); } else { f.append(line); } }
+        if (line.dataset.text !== text) { line.dataset.text = text; line.innerHTML = `<span class="codicon codicon-error ei" aria-hidden="true"></span><span>${esc(text)}</span>`; }
+      } else { line?.remove(); }
+      if (help) { help.hidden = !!text || !help.textContent; }
+      if (bad.has(n) || line) { f.querySelector('vscode-textfield')?.toggleAttribute('invalid', !!text); }
+    }
+    IzzyFields.update();
+  }
+  /** A field just drawn takes the focus once Elements has drawn its input. */
+  const focusSoon = (id) => setTimeout(() => $(id)?.focus(), 0);
+  /** A bar drawn again keeps the focus on its button. */
+  function keepingFocus(draw) {
+    const id = document.activeElement?.closest?.('.bar') ? document.activeElement.id : '';
+    draw();
+    if (id && document.activeElement?.id !== id) { $(id)?.focus(); }
+  }
+
   /** `now`: Apply and Cancel, written without a review (the App tab's pictures). */
   function barHtml(t, what, ready, now = false) {
     const buttons = now ? btn('applyNow', 'Apply') + btn('revert', 'Cancel', true)
-      : btn('review', 'Review Changes', false, ready ? '' : 'disabled') + (Object.keys(E(t)).length ? btn('revert', 'Undo Edits', true) : '');
+      : btn('review', 'Review Changes', false, notYet(ready)) + (Object.keys(E(t)).length ? btn('revert', 'Undo Edits', true) : '');
     return `<div class="bar" id="bar">${barRefused[t] ? `<div id="barRefused">${sbanner('err', esc(barRefused[t]))}</div>` : ''}
       <div class="line"><span class="what">${what}</span>${buttons}</div>
       <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands[t] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
@@ -308,15 +397,16 @@
 
   // ------------------------------------------------------------ Email
 
+  const SHOWS = 'izzy shows the files it changes before anything is written.';
   const SECURITY = ['Automatic', 'STARTTLS', 'SSL from the start', 'None (this machine only)'];
   const EMAIL = {
-    Host: { label: 'Server', placeholder: 'smtp.example.com' },
-    Port: { placeholder: '587' },
+    Host: { label: 'Server', placeholder: 'e.g. smtp.example.com', live: true },
+    Port: { placeholder: 'e.g. 587', live: true },
     Security: { titles: SECURITY, help: '', info: 'Automatic uses SSL on port 465, and STARTTLS when the server offers it.' },
     UserName: { help: 'Leave empty if the server needs no sign-in.' },
     Password: { help: 'The password or API key is kept in user secrets on this machine.' },
-    From: { label: 'From address', placeholder: 'noreply@example.com', help: 'Use an address your email service lets you send from.' },
-    FromName: { label: 'From name', placeholder: 'Your app’s name' },
+    From: { label: 'From address', placeholder: 'e.g. noreply@example.com', help: 'Use an address your email service lets you send from.' },
+    FromName: { label: 'From name', placeholder: 'e.g. Northwind' },
   };
   /** izzy's starting points for email (`x-presets`): a service's server, port and security; the password stays the person's. */
   const presetsOf = () => view.email?.settings?.['x-presets'] || [];
@@ -362,7 +452,7 @@
     const picked = set ? undefined : presetsOf().find((x) => x.id === preset);
     // A preset's password hint replaces the field's own line.
     const f = (n) => (p[n] ? field('email', n, p[n], n === 'Password' ? { ...EMAIL[n], has: !!e.password?.set, ...(picked?.passwordHint ? { help: picked.passwordHint } : {}) }
-      : n === 'From' ? { ...EMAIL[n], ...(fromBad() ? { help: '' } : {}), note: `<p class="bad" id="fromBad"${fromBad() ? '' : ' hidden'}>${esc(FROM_BAD)}</p>` } : EMAIL[n]) : '');
+      : { ...EMAIL[n], ...(n === 'Host' || n === 'Port' ? { help: presetNote(n) } : {}), ...(n === 'Port' && !set ? { auto: port } : {}) }) : '');
     const list = presetsOf();
     const presets = set || !list.length ? '' : `<vscode-label>Start from</vscode-label><div class="seg" role="group" aria-label="Start from">${list.map((x) => `<button data-preset="${esc(x.id)}" aria-pressed="${preset === x.id}">${esc(x.title)}</button>`).join('')}</div>${picked ? `<p class="preset">${esc(picked.description)}${picked.docs ? ` <button class="link" data-link="${esc(picked.docs)}">Learn More</button>` : ''}</p>` : ''}`;
     const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up Email'}</h2>${presets}
@@ -371,22 +461,26 @@
     return st + `<div class="cols">${left}${right}</div>`;
   }
 
+  /** Where a server or port came from, while it's still the picked service's. */
+  function presetNote(n) {
+    const x = view.email.provider ? undefined : presetsOf().find((y) => y.id === preset);
+    const v = x?.values?.Host ? x.values[n] : undefined;
+    return v !== undefined && String(edits.email?.[n] ?? '') === String(v) ? `${x.title.replace(/ on this machine$/, '')} uses this ${n === 'Host' ? 'server' : 'port'}.` : '';
+  }
+
   /** izzy refuses a From that isn't an email address; its schema's `pattern` is that check, so the page says so as it's typed and waits. */
   const FROM_BAD = 'Add an email address, such as noreply@example.com. Put the name in From name.';
   function fromBad() {
     const f = view.email?.settings?.properties?.From;
     if (!f?.pattern) { return false; }
     const v = String(shownValue('email', 'From', f) || '').trim();
-    try { return !new RegExp(f.pattern).test(v); } catch { return false; }
+    try { return !!v && !new RegExp(f.pattern).test(v); } catch { return false; }
   }
 
   function emailBar() {
     const e = view.email, p = e.settings.properties, set = !!e.provider;
-    if (fromBad()) { return barHtml('email', 'From address needs an email address, such as noreply@example.com.', false); }
-    if (!set) {
-      const ready = shownValue('email', 'Host', p.Host) !== '' && shownValue('email', 'From', p.From) !== '';
-      return barHtml('email', ready ? 'izzy shows the files it changes before anything is written.' : 'Fill in Server and From address. Then izzy shows the files it will change before anything is written.', ready);
-    }
+    const ask = askHtml('form');
+    if (ask || !set) { return barHtml('email', ask || SHOWS, !ask); }
     const ch = changes('email', p, EMAIL);
     return ch.length ? barHtml('email', `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.`, true) : '';
   }
@@ -401,10 +495,10 @@
   const PORTS = { sqlserver: '1433', postgres: '5432' };
   const DB = {
     Provider: { label: 'Kind' },
-    File: { placeholder: 'Data/app.db', browse: true },
-    Host: { label: 'Server', placeholder: 'localhost', help: '', info: 'Use the server’s name or address. For SQL Server it can name an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
+    File: { placeholder: 'e.g. Data/app.db', browse: true },
+    Host: { label: 'Server', placeholder: 'e.g. localhost', help: '', info: 'Use the server’s name or address. For SQL Server it can name an instance too, such as localhost\\SQLEXPRESS or (localdb)\\mssqllocaldb.' },
     Port: {},
-    Name: { label: 'Database' },
+    Name: { label: 'Database', placeholder: 'e.g. northwind' },
     Auth: { label: 'Sign-in', unset: 'A user and password', same: 'sql', titles: ['A user and password', 'Windows (the account the app runs as)', 'Microsoft Entra ID, as you’re signed in to Azure', 'An Azure managed identity (no password)', 'An app registration (client id and secret)'] },
     User: {},
     Password: { help: 'The password is kept in user secrets on this machine.' },
@@ -518,11 +612,14 @@
     // What another kind does to the data and the migrations, before anything else.
     const moving = set && picked !== d.provider
       ? `<p class="note warnnote">${icon('info')}<span>Your data stays in ${esc(where || kind)}: izzy doesn’t move it. ${m && m.ids.length ? (m.fromStarter ? `izzy makes the starter’s migrations again for ${esc(KINDS[picked])}.` : `Your migrations were made for ${esc(kind)}, so izzy leaves them: make new ones for ${esc(KINDS[picked])} afterwards.`) : ''}</span></p>` : '';
+    // Settings of another kind of database are left out, and said so.
+    const left0 = set && picked !== d.provider && !useString && (picked === 'sqlite' || d.provider === 'sqlite')
+      ? `<p class="help dim kindnote">${picked === 'sqlite' ? 'The server’s settings are hidden because SQLite keeps its data in a file.' : 'File is hidden because only SQLite uses it.'}</p>` : '';
     const g = (n) => (p[n] && dbShown(n, p[n]) ? field('database', n, p[n], dbOverlay(n)) : '');
     const fields = useString ? g('ConnectionString')
       : `${g('File')}<div class="row2 wide">${g('Host')}${g('Port')}</div>${g('Name')}${g('Auth')}${g('User')}${g('Password')}${g('Encrypt')}${g('TrustServerCertificate')}${g('SslMode')}`;
     const swap = `<p style="margin:6px 0 0 12px"><button class="link" id="useString">${useString ? 'Use the Fields Instead' : 'Use a Connection String Instead'}</button></p>`;
-    const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up a Database'}</h2>${kinds}${moving}${fields}${swap}${databaseBar()}</section>`;
+    const right = `<section data-barhost><h2>${set ? 'Settings' : 'Set Up a Database'}</h2>${kinds}${left0}${moving}${fields}${swap}${databaseBar()}</section>`;
     return st + `<div class="cols">${left}${right}</div>` + (set && !miss ? tablesHtml() : '');
   }
 
@@ -654,25 +751,30 @@
     $('pullCopy')?.addEventListener('click', () => host.postMessage(pullMsg({ copy: true })));
   }
 
-  /** The overlay for a database field: the port's placeholder by kind, the connection string's the app's own. */
+  /** The kind's own port, which izzy leaves out; none for a named SQL Server instance or LocalDB, which find their own. */
+  function autoPort() {
+    const h = String(shownValue('database', 'Host', view.database.settings.properties.Host) || '');
+    return /[\\]|^\(localdb\)/i.test(h) ? '' : PORTS[dbKind()] || '';
+  }
+  /** The overlay for a database field: the port izzy uses, the connection string the app has. */
   function dbOverlay(n) {
     const o = { ...DB[n] };
-    if (n === 'Port') { o.placeholder = PORTS[dbKind()] || ''; }
-    if (n === 'ConnectionString') { o.placeholder = view.database.connection?.value || 'Server=…;Database=…'; }
+    if (n === 'Port') { o.auto = autoPort(); }
+    if (n === 'ConnectionString') {
+      const c = view.database.connection?.value;
+      o.placeholder = dbKind() === 'sqlite' ? 'e.g. Data Source=Data/app.db' : dbKind() === 'postgres' ? 'e.g. Host=localhost;Database=northwind' : 'e.g. Server=localhost;Database=northwind';
+      if (view.database.provider === dbKind()) { o.help = `Your app keeps its connection string unless you enter another one.${c ? ` The current one is ${c}` : ''}`; }
+    }
     if (n === 'Password') { o.has = !!view.database.connection?.fields?.HasPassword; }
     return o;
   }
 
   function databaseBar() {
     const d = view.database, p = d.settings.properties, set = !!d.provider;
-    const shown = (n) => p[n] && dbShown(n, p[n]);
-    const filled = (n) => !shown(n) || shownValue('database', n, p[n]) !== '';
-    const needs = useString ? ['ConnectionString'] : dbKind() === 'sqlite' ? ['File'] : ['Host', 'Name'];
-    const missing = needs.filter((n) => !filled(n)).map((n) => DB[n]?.label || p[n].title || n);
     const ch = changes('database', Object.fromEntries(Object.entries(p).filter(([n, s]) => dbShown(n, s))), DB);
     if (set && !ch.length) { return ''; }
-    const what = missing.length ? `Fill in ${esc(andList(missing))}.` : set ? `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.` : 'izzy shows the files it changes before anything is written.';
-    return barHtml('database', what, !missing.length);
+    const ask = askHtml('form');
+    return barHtml('database', ask || (set ? `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.` : SHOWS), !ask);
   }
 
   // ------------------------------------------------------------ Sign-in
@@ -703,6 +805,15 @@
     if (w.blocked && w.replaces?.length) { return `Switch from ${andList(w.replaces.map(titleOf))}`; }
     return w.blocked ? w.blocked.split(/[,:.]/)[0] : 'Not added';
   };
+  const CLIENT_ID = { google: 'e.g. 1234-abc.apps.googleusercontent.com', microsoft: 'e.g. 11111111-2222-3333-4444-555555555555', entra: 'e.g. 11111111-2222-3333-4444-555555555555' };
+  const AUTH_EXAMPLES = { TenantId: 'e.g. contoso.onmicrosoft.com', Authority: 'e.g. https://login.example.com' };
+  /** A way's field: an example, izzy's own value while it isn't added yet, and what happens without the secret. */
+  function authOverlay(w, n, s) {
+    if (s.writeOnly || s['x-secret']) {
+      return { has: w.has && !w.noSecret, ...(w.has ? {} : { help: `You can add ${w.title} without the secret, but signing in fails until this machine has it. The secret is kept in user secrets.` }) };
+    }
+    return { placeholder: (n === 'ClientId' ? CLIENT_ID[w.id] : AUTH_EXAMPLES[n]) || '', ...(!w.has && s.type === 'string' && !s.enum && appValue(s) ? { auto: appValue(s) } : {}) };
+  }
   const AUTH = { ClientSecret: { help: 'The client secret is kept in user secrets on this machine.' } };
 
   function authHtml() {
@@ -786,7 +897,7 @@
     const step2 = switching === w.id && !w.blocked && !w.has ? status('warn', 'arrow-swap', `<b>Step 2 of 2: add ${esc(w.title)}.</b> Nobody can sign in until you do.`) : '';
     const head = (w.has ? `<div class="titlerow">${title}<span class="tacts"><button class="link" id="wayRemove">Remove…</button></span></div>` : title)
       + `<p class="sub">${esc(summaryOf(w))}</p>` + step2 + refused + (removing === w.id && w.has ? removeCard(w) : '');
-    const fields = () => Object.entries(w.props).map(([n, s]) => field('auth', n, s, { ...AUTH[n], ...(s.writeOnly || s['x-secret'] ? { has: w.has && !w.noSecret, placeholder: w.has ? undefined : '' } : {}) })).join('');
+    const fields = () => Object.entries(w.props).map(([n, s]) => field('auth', n, s, { ...AUTH[n], ...authOverlay(w, n, s) })).join('');
     const register = () => (w.registerAt ? `<p>Make one at ${w.registerAt.url ? `<button class="link" data-link="${esc(w.registerAt.url)}">${esc(w.registerAt.url.replace(/^https:\/\//, ''))}</button>` : ''} ${esc(w.registerAt.text)}.</p>` : '')
       + (w.redirectUris.length ? `<p class="dim" style="margin-top:8px;margin-bottom:4px">${w.redirectUris.length > 1 ? 'Redirect URIs' : 'Redirect URI'}:</p>${w.redirectUris.map((u) => `<div class="cmdline uri"><code class="cmd">${esc(u)}</code><vscode-icon name="copy" action-icon data-copytext="${esc(u)}" label="Copy the address" title="Copy the address"></vscode-icon></div>`).join('')}` : '');
 
@@ -820,10 +931,9 @@
     if (!w || w.blocked) { return ''; }
     const p = w.props;
     const ch = changes('auth', p, {});
-    const missing = w.has ? [] : Object.entries(p).filter(([n, s]) => s['x-required'] && shownValue('auth', n, s) === '').map(([n, s]) => s.title || n);
     if (w.has && !ch.length) { return ''; }
-    const what = missing.length ? `Fill in ${esc(andList(missing))}.` : w.has ? `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.` : 'izzy shows the files it changes before anything is written.';
-    return barHtml('auth', what, !missing.length);
+    const ask = askHtml('form');
+    return barHtml('auth', ask || (w.has ? `${plural(ch.length, 'change', 'changes')}: ${esc(andList(ch))}.` : SHOWS), !ask);
   }
 
   /**
@@ -901,14 +1011,14 @@
   function addPersonHtml(u) {
     const a = accts.add;
     const picks = a.picks || [];
-    const who = /@/.test(a.email) ? nameOf(a.email.trim()) : '';
+    const who = addWho();
 
     return `<div class="card addp"><div class="head"><span>Add a Person</span></div>
       <p class="dim">izzy makes an account in your app’s database, with its email confirmed. Use this when nobody can sign in yet.</p>
-      <div class="f"><vscode-label>Email</vscode-label><vscode-textfield id="addEmail" placeholder="morgan@example.com" value="${esc(a.email)}"></vscode-textfield><p class="help">Their email is their user name, and izzy marks it confirmed.</p></div>
+      <div class="f" data-field="addEmail"><div class="lab"><vscode-label>Email</vscode-label></div><vscode-textfield id="addEmail" aria-label="Email" placeholder="e.g. morgan@example.com" value="${esc(a.email)}"></vscode-textfield><p class="help">Their email is their user name, and izzy marks it confirmed.</p></div>
       ${roleNames(u).length ? `<div class="f"><vscode-label>Roles</vscode-label><div class="rolechecks">${roleNames(u).map((r) => `<vscode-checkbox data-addrole="${esc(r)}" label="${esc(r)}" ${picks.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>` : ''}
       <p class="note rownote">${addPersonLine(who, picks)}</p>
-      <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : 'Add the Person', false, accts.busy || !who ? 'disabled' : '')}${btn('addCancel', 'Cancel', true)}</div></div>`;
+      <div class="rowbar">${btn('addGo', accts.busy ? 'Adding…' : 'Add the Person', false, accts.busy ? 'disabled' : notYet(!!who))}${btn('addCancel', 'Cancel', true)}</div></div>`;
   }
 
   /** izzy's link to choose a password, after Add a Person. */
@@ -939,7 +1049,7 @@
     for (const b of box.querySelectorAll('[data-acctconfirm]')) { b.addEventListener('click', () => openAcct(b.dataset.acctconfirm, true)); }
     $('acctCancel')?.addEventListener('click', () => { accts.open = null; redrawAccounts(); });
     $('acctDone')?.addEventListener('click', () => { accts.result = null; redrawAccounts(); });
-    $('acctAdd')?.addEventListener('click', () => { accts.add = { email: '', picks: [] }; accts.open = null; accts.result = null; redrawAccounts('addEmail'); });
+    $('acctAdd')?.addEventListener('click', () => { IzzyFields.forget(ekey('auth')); accts.add = { email: '', picks: [] }; accts.open = null; accts.result = null; redrawAccounts(); focusSoon('addEmail'); });
     $('addCancel')?.addEventListener('click', () => { accts.add = null; redrawAccounts(); });
     $('acctSet')?.addEventListener('click', () => {
       const x = (accts.data.users || []).find((y) => y.email === accts.open);
@@ -950,21 +1060,26 @@
       host.postMessage({ type: 'user', op: 'set', email: x.email, roles, removeRoles, confirmEmail: !x.confirmed && accts.confirm });
     });
     $('addGo')?.addEventListener('click', () => {
+      if (IzzyFields.press('add')) { return; }
       accts.busy = true; redrawAccounts();
       host.postMessage({ type: 'user', op: 'add', email: accts.add.email.trim(), roles: accts.add.picks || [], removeRoles: [], confirmEmail: false });
     });
     for (const b of box.querySelectorAll('[data-pwlink]')) { b.addEventListener('click', () => host.postMessage({ type: 'passwordLink', url: accts.result?.link, where: b.dataset.pwlink })); }
     if (!alone) { return; }
+    fieldLines();
     for (const b of box.querySelectorAll('[data-copytext]')) { b.addEventListener('click', () => host.postMessage({ type: 'copyText', text: b.dataset.copytext })); }
     for (const b of box.querySelectorAll('[data-totab]')) { b.addEventListener('click', () => { tab = b.dataset.totab; keep(); host.postMessage({ type: 'tab', tab }); render(); }); }
   }
 
+  /** Who Add a Person is for, once the email is one. */
+  const addWho = () => (accts.add?.email.trim() && !wrong().some((w) => w.name === 'addEmail') ? nameOf(accts.add.email.trim()) : '');
   /** Add a Person's line and button, from what's typed. */
   function addPersonBar() {
-    const a = accts.add, who = /@/.test(a?.email || '') ? nameOf(a.email.trim()) : '';
+    const a = accts.add, who = addWho();
     const note = $('accts')?.querySelector('.addp .rownote'), go = $('addGo');
     if (note) { note.innerHTML = addPersonLine(who, a.picks || []); }
-    if (go) { go.disabled = accts.busy || !who; }
+    IzzyFields.button(go, !!who);
+    fieldLines();
   }
   const addPersonLine = (who, picks) => `${who ? `${esc(who)} gets an account${picks.length ? ` with ${esc(andList(picks))}` : ''}. ` : ''}Changes go straight to the database, and there’s no Undo.`;
 
@@ -1067,19 +1182,18 @@
   function newPersonHtml() {
     const f = ppl.form, roles = peopleRoles();
     const users = Array.isArray(accts.data?.users) ? accts.data.users : null;
-    const claims = f.claims.map((c, i) => `<div class="claimrow"><vscode-textfield data-ctype="${i}" placeholder="Region" value="${esc(c.type)}" aria-label="Claim type"></vscode-textfield><span class="dim">=</span>`
-      + `<vscode-textfield data-cvalue="${i}" placeholder="EU" value="${esc(c.value)}" aria-label="Claim value"></vscode-textfield>`
+    const claims = f.claims.map((c, i) => `<div class="claimrow"><vscode-textfield data-ctype="${i}" placeholder="e.g. Region" value="${esc(c.type)}" aria-label="Claim type"></vscode-textfield><span class="dim">=</span>`
+      + `<vscode-textfield data-cvalue="${i}" placeholder="e.g. EU" value="${esc(c.value)}" aria-label="Claim value"></vscode-textfield>`
       + `<vscode-icon name="close" action-icon data-cdel="${i}" label="Take out this claim" title="Take out this claim"></vscode-icon></div>`).join('');
     // The accounts izzy read, when the app keeps them; else an email typed (izzy takes any).
     const acct = users
       ? `<vscode-single-select id="pnUser" aria-label="Acts as an account"><vscode-option value="" ${f.user ? '' : 'selected'}>None: a made-up person</vscode-option>${users.map((u) => `<vscode-option value="${esc(u.email)}" ${f.user === u.email ? 'selected' : ''}>${esc(u.email)}</vscode-option>`).join('')}</vscode-single-select>`
-      : `<vscode-textfield id="pnUser" placeholder="None: a made-up person" value="${esc(f.user)}" aria-label="Acts as an account"></vscode-textfield>`;
+      : `<vscode-textfield id="pnUser" placeholder="e.g. taylor@example.com" value="${esc(f.user)}" aria-label="Acts as an account"></vscode-textfield>`;
     return `<h3 class="sec rule">New person to preview as</h3>
-      <div class="f"><vscode-label for="pnName">Name</vscode-label><vscode-textfield id="pnName" placeholder="Support agent" value="${esc(f.name)}"></vscode-textfield>
-        <p class="bad" id="pnTaken" ${nameTaken() ? '' : 'hidden'}>You already have someone with this name. Pick another one.</p></div>
+      <div class="f" data-field="pnName"><div class="lab"><vscode-label for="pnName">Name</vscode-label></div><vscode-textfield id="pnName" aria-label="Name" placeholder="e.g. Support agent" value="${esc(f.name)}"></vscode-textfield></div>
       ${roles.length ? `<div class="f"><vscode-label>Roles</vscode-label><div class="rolechecks">${roles.map((r) => `<vscode-checkbox data-prole="${esc(r)}" label="${esc(r)}" ${f.roles.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div><p class="help">These are the roles your app’s pages ask for.</p></div>` : ''}
-      <div class="f"><div class="lab"><vscode-label>Claims</vscode-label><span class="dim opt">optional</span>${claimsInfo('people.claims')[0]}</div>${claimsInfo('people.claims')[1]}${claims}<div><button class="link" id="pnClaim">+ Add Claim</button></div></div>
-      <div class="f"><div class="lab"><vscode-label for="pnUser">Acts as an account</vscode-label><span class="dim opt">optional</span></div>${acct}<p class="help">Pick one when pages show data that belongs to someone.</p></div>
+      <div class="f"><div class="lab"><vscode-label>Claims</vscode-label>${claimsInfo('people.claims')[0]}</div>${claimsInfo('people.claims')[1]}${claims}<div><button class="link" id="pnClaim">+ Add Claim</button></div></div>
+      <div class="f"><div class="lab"><vscode-label for="pnUser">Acts as an account</vscode-label></div>${acct}<p class="help">${users ? 'Pick an account' : 'Enter an account’s email'} when pages show data that belongs to someone.${users ? '' : ' Without an account, the person is made up.'}</p></div>
       ${peopleBar()}`;
   }
 
@@ -1087,9 +1201,8 @@
     const v = personValues();
     const who = [...v.roles, ...v.claims.map((c) => `${c.type.trim()}=${c.value.trim()}`)];
     const ready = v.name && !nameTaken();
-    const what = !v.name ? 'Name the person to add them.' : nameTaken() ? `You already have ${esc(v.name)}.`
-      : `izzy adds ${esc(v.name)}${who.length ? ` (${esc(who.join(', '))})` : ''} to .izzy/preview.json.${v.user ? ` ${esc(v.name)} acts as ${esc(v.user)}.` : ''}`;
-    return `<div class="bar" id="pnBar"><div class="line"><span class="what">${what}</span>${btn('pnReview', 'Review Changes', false, ready && !ppl.busy ? '' : 'disabled')}</div>
+    const what = askHtml('person') || `izzy adds ${esc(v.name)}${who.length ? ` (${esc(who.join(', '))})` : ''} to .izzy/preview.json.${v.user ? ` ${esc(v.name)} acts as ${esc(v.user)}.` : ''}`;
+    return `<div class="bar" id="pnBar"><div class="line"><span class="what">${what}</span>${btn('pnReview', 'Review Changes', false, ppl.busy ? 'disabled' : notYet(ready))}</div>
       <div class="cmdline"><span class="cmd" id="pnCmd">${cmdHtml(ready ? ppl.command : '')}</span><vscode-icon name="copy" action-icon id="pnCopy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
@@ -1097,13 +1210,13 @@
   /** The bar and the name's note follow what's typed (drawing the form again would move the caret); the command from the IDE. */
   function refreshPeopleBar() {
     const old = $('pnBar');
-    if (old) { const t = document.createElement('div'); t.innerHTML = peopleBar(); old.replaceWith(t.firstElementChild); wirePeopleBar(); }
-    if ($('pnTaken')) { $('pnTaken').hidden = !nameTaken(); }
+    if (old) { const t = document.createElement('div'); t.innerHTML = peopleBar(); keepingFocus(() => old.replaceWith(t.firstElementChild)); wirePeopleBar(); }
+    fieldLines();
     clearTimeout(pnTimer);
     pnTimer = setTimeout(() => { if (personValues().name && !nameTaken()) { host.postMessage({ type: 'persona', op: 'add', values: personValues(), command: true }); } }, 150);
   }
   function wirePeopleBar() {
-    $('pnReview')?.addEventListener('click', () => { if (!personValues().name || nameTaken()) { return; } ppl.busy = true; host.postMessage({ type: 'persona', op: 'add', values: personValues() }); });
+    $('pnReview')?.addEventListener('click', () => { if (IzzyFields.press('person')) { return; } ppl.busy = true; host.postMessage({ type: 'persona', op: 'add', values: personValues() }); });
     $('pnCopy')?.addEventListener('click', () => { if (personValues().name) { host.postMessage({ type: 'persona', op: 'add', values: personValues(), copy: true }); } });
   }
 
@@ -1113,6 +1226,7 @@
     if (!box) { return; }
     box.innerHTML = peopleBody();
     wirePeople(true);
+    fieldLines();
     if (focus) { const el = box.querySelector(focus); if (el) { el.focus(); } }
   }
 
@@ -1213,8 +1327,13 @@
     const files = new Set([...(p.path ? [p.path] : []), ...uses.map((u) => u.path)]).size;
     return `izzy renames ${p.name} to ${to || '…'} in ${plural(files, 'file', 'files')}${uses.length ? ` (${plural(uses.length, 'place', 'places')})` : ''}.`;
   }
-  const policyBar = (id, what, label) => `<div class="bar" id="${id}Bar"><div class="line"><span class="what" id="${id}What">${esc(what)}</span>${btn(`${id}Review`, label)}${btn(`${id}Cancel`, 'Cancel', true)}</div>
+  /** The bar's sentence on a policy: what's missing or wrong, else what izzy changes. */
+  const policyWhat = (scope, what) => askHtml(scope) || esc(what);
+  const policyBar = (id, scope, what, label) => `<div class="bar" id="${id}Bar"><div class="line"><span class="what" id="${id}What">${policyWhat(scope, what)}</span>${btn(`${id}Review`, label, false, notYet(!IzzyFields.bar(scope)))}${btn(`${id}Cancel`, 'Cancel', true)}</div>
     <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands.policies || '')}</span><vscode-icon name="copy" action-icon id="${id}Copy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
+
+  /** "Who gets in", the heading a policy's roles, claims and Anyone signed in are under: one of them is needed. */
+  const whoHead = (first) => `<div class="f whohead" data-field="who" data-focus="${esc(first)}"><div class="lab"><h3 class="ln first">Who gets in</h3></div><p class="help">A policy needs at least one of these.</p></div>`;
 
   function policyDetail(p) {
     if (!p) { return ''; }
@@ -1244,17 +1363,16 @@
     const ch = policyChanges(p);
     const changed = Object.keys(ch).length > 0;
     const head = renaming?.name === p.name
-      ? `<div class="f"><vscode-label for="pTo">New name for ${esc(p.name)}</vscode-label><vscode-textfield id="pTo" value="${esc(renaming.to)}" placeholder="${esc(p.name)}"></vscode-textfield>
-          <p class="help">Use a C# name. Every use in the app changes with it.</p><p class="bad" id="pToBad" hidden></p></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`
-        + policyBar('pRen', renameSentence(p, renaming.to), 'Review Changes')
+      ? `<div class="f" data-field="pTo"><div class="lab"><vscode-label for="pTo">New name for ${esc(p.name)}</vscode-label></div><vscode-textfield id="pTo" aria-label="New name" value="${esc(renaming.to)}" placeholder="e.g. EditInvoices"></vscode-textfield>
+          <p class="help">Start with a capital letter, then use only letters, digits and underscores. izzy changes every use in the app too.</p></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}`
+        + policyBar('pRen', 'rename', renameSentence(p, renaming.to), 'Review Changes')
       : `<div class="titlerow"><h2 class="title">${esc(p.name)}</h2><span class="tacts">${btn('pRename', 'Rename…', true, 'icon="edit"')}${btn('pRemove', 'Remove…', true, 'icon="trash"')}</span></div>${p.summary ? `<p class="sub">${esc(p.summary)}</p>` : ''}<div id="pAs">${policyAsHtml(p)}</div>`;
-    const form = renaming?.name === p.name ? '' : `<h3 class="first">Who gets in</h3>
+    const form = renaming?.name === p.name ? '' : `${whoHead('[data-erole]')}
       <div class="f"><vscode-label>Roles</vscode-label><div class="checks">${known.map((r) => `<vscode-checkbox data-erole="${esc(r)}" label="${esc(r)}" ${roles.includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('')}</div></div>
       ${props.Authenticated ? `<div class="f"><vscode-checkbox id="eAuth" label="Or anyone signed in" ${authd ? 'checked' : ''}></vscode-checkbox><p class="help">Every account gets in, whatever its roles.</p></div>` : ''}
-      ${props.Claim ? `<div class="f"><div class="lab"><vscode-label>Claims <span class="dim">optional</span></vscode-label>${claimsInfo('policy.claims')[0]}</div>${claimsInfo('policy.claims')[1]}<vscode-textfield id="eClaims" placeholder="department=Sales, team" value="${esc(claims.join(', '))}"></vscode-textfield></div>` : ''}
-      <div class="f"><vscode-label>Description</vscode-label><vscode-textfield id="eDesc" value="${esc(e.Description ?? p.summary ?? '')}" placeholder="What it lets people do"></vscode-textfield><p class="help">The description shows here and when you preview your app as someone this policy lets in.</p></div>
-      <p class="bad" id="eWhoBad" hidden></p>
-      ${changed ? policyBar('pSet', setSentence(p, ch), 'Review Changes') : ''}`;
+      ${props.Claim ? `<div class="f"><div class="lab"><vscode-label>Claims</vscode-label>${claimsInfo('policy.claims')[0]}</div>${claimsInfo('policy.claims')[1]}<vscode-textfield id="eClaims" placeholder="e.g. department=Sales, team" value="${esc(claims.join(', '))}"></vscode-textfield></div>` : ''}
+      <div class="f"><vscode-label>Description</vscode-label><vscode-textfield id="eDesc" value="${esc(e.Description ?? p.summary ?? '')}" placeholder="e.g. Editing invoices"></vscode-textfield><p class="help">The description shows here and when you preview your app as someone this policy lets in.</p></div>
+      ${changed ? policyBar('pSet', 'set', setSentence(p, ch), 'Review Changes') : ''}`;
     return head + refused + form + usesHtml;
   }
 
@@ -1294,16 +1412,15 @@
     const known = props.Role?.items?.['x-suggestions'] || pv?.roles || [];
     const roles = known.map((r) => `<vscode-checkbox data-role="${esc(r)}" label="${esc(r)}" ${(d.Roles || []).includes(r) ? 'checked' : ''}></vscode-checkbox>`).join('');
     return `<h2 class="title">New Policy</h2><p class="sub">The policy goes in ${esc(pv?.file || 'Security/Policies.cs')}. A page that names it lets in only the people below.</p>
-      <div class="f"><vscode-label>Name</vscode-label><vscode-textfield id="pName" placeholder="EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">The name starts with a capital letter and uses only letters, digits and underscores.</p><p class="bad" id="pNameBad" hidden></p></div>
-      <div class="f"><vscode-label>What it allows</vscode-label><vscode-textfield id="pDesc" placeholder="Editing invoices" value="${esc(d.Description || '')}"></vscode-textfield></div>
-      <h3>Who gets in</h3>
+      <div class="f" data-field="pName"><div class="lab"><vscode-label>Name</vscode-label></div><vscode-textfield id="pName" aria-label="Name" placeholder="e.g. EditInvoices" value="${esc(d.Name || '')}"></vscode-textfield><p class="help">The name starts with a capital letter and uses only letters, digits and underscores.</p></div>
+      <div class="f"><vscode-label>What it allows</vscode-label><vscode-textfield id="pDesc" placeholder="e.g. Editing invoices" value="${esc(d.Description || '')}"></vscode-textfield></div>
+      ${whoHead('[data-role], #pMore')}
       <div class="f"><vscode-label>Roles</vscode-label>${roles ? `<div class="checks">${roles}</div>` : ''}
-        <vscode-textfield id="pMore" placeholder="${roles ? 'Other roles, separated by commas' : 'Admin, Billing'}" value="${esc(d.more || '')}"></vscode-textfield></div>
-      ${props.Claim ? `<div class="f"><div class="lab"><vscode-label>Claims</vscode-label>${claimsInfo('newpolicy.claims')[0]}</div>${claimsInfo('newpolicy.claims')[1]}<vscode-textfield id="pClaims" placeholder="department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
+        <vscode-textfield id="pMore" aria-label="${roles ? 'Other roles' : 'Roles'}" placeholder="${roles ? 'e.g. Billing, Support' : 'e.g. Admin, Billing'}" value="${esc(d.more || '')}"></vscode-textfield><p class="help">${roles ? 'Add other roles here, separated by commas.' : 'Separate roles with commas.'}</p></div>
+      ${props.Claim ? `<div class="f"><div class="lab"><vscode-label>Claims</vscode-label>${claimsInfo('newpolicy.claims')[0]}</div>${claimsInfo('newpolicy.claims')[1]}<vscode-textfield id="pClaims" placeholder="e.g. department=Sales, team" value="${esc(d.claims || '')}"></vscode-textfield>
         <p class="help">Use type=value, or a type alone, separated by commas.</p></div>` : ''}
       ${props.Authenticated ? `<div class="f"><vscode-checkbox id="pAuth" label="Anyone signed in" ${d.Authenticated ? 'checked' : ''}></vscode-checkbox></div>` : ''}
-      <p class="bad" id="pWhoBad" hidden></p>
-      <div class="bar"><div class="line"><span class="what">izzy shows the files it changes before anything is written.</span>${btn('pReview', 'Review Changes')}${(pv?.policies || []).length ? btn('pCancel', 'Cancel', true) : ''}</div>
+      <div class="bar"><div class="line"><span class="what" id="pWhat">${policyWhat('new', SHOWS)}</span>${btn('pReview', 'Review Changes', false, notYet(!IzzyFields.bar('new')))}${(pv?.policies || []).length ? btn('pCancel', 'Cancel', true) : ''}</div>
         <div class="cmdline"><span class="cmd" id="cmd">${cmdHtml(commands.policies || '')}</span><vscode-icon name="copy" action-icon id="pCopy" label="Copy izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
@@ -1325,18 +1442,21 @@
   }
   function submitPolicy() {
     readPolicy();
-    const d = newPolicy, all = view.policies?.policies || [];
-    const pattern = new RegExp(policyProps().Name?.pattern || '^[A-Z][A-Za-z0-9_]*$');
-    const why = !d.Name ? 'Name the policy.' : !pattern.test(d.Name) ? 'Start the name with a capital letter, then use only letters, digits and underscores.'
-      : all.some((p) => p.name.toLowerCase() === d.Name.toLowerCase()) ? `Your app has a policy named ${d.Name} already.` : '';
-    $('pNameBad').hidden = !why; $('pNameBad').textContent = why;
-    const roles = [...new Set([...d.Roles, ...split(d.more)])], claims = split(d.claims);
-    const none = !roles.length && !claims.length && !d.Authenticated;
-    const props = policyProps();
-    const ask = props.Claim && props.Authenticated ? 'a role, a claim or anyone signed in' : props.Claim ? 'a role or a claim' : props.Authenticated ? 'a role or anyone signed in' : 'a role';
-    $('pWhoBad').hidden = !none; $('pWhoBad').textContent = none ? `Choose who gets in: ${ask}.` : '';
-    if (why || none) { return; }
+    if (IzzyFields.press('new')) { return; }
+    const d = newPolicy;
     host.postMessage({ type: 'policy', op: 'add', values: policyValues(d) });
+  }
+
+  /** The policy form's lines and its bar, after typing or once something was left empty. */
+  function policyLines() {
+    fieldLines();
+    const p = (view.policies?.policies || []).find((x) => x.name === policy);
+    const at = newPolicy ? ['p', 'new', () => SHOWS] : renaming ? ['pRen', 'rename', () => renameSentence(p, renaming.to)] : ['pSet', 'set', () => setSentence(p, policyChanges(p))];
+    const w = $(`${at[0]}What`);
+    if (!w) { return; }
+    const html = policyWhat(at[1], at[2]());
+    if (w.dataset.was !== html) { w.innerHTML = html; w.dataset.was = html; }
+    IzzyFields.button($(`${at[0]}Review`), !IzzyFields.bar(at[1]));
   }
 
   /** An edit on the selected policy: kept, then the page drawn again with the focus where it was. */
@@ -1346,8 +1466,7 @@
     const target = e.composedPath?.()[0];
     if (renaming?.name === p.name) {
       renaming.to = String($('pTo')?.value ?? '').trim();
-      const w = $('pRenWhat');
-      if (w) { w.textContent = renameSentence(p, renaming.to); }
+      policyLines();
       askPolicyChange();
       return;
     }
@@ -1366,7 +1485,7 @@
       render();
       const el = sel && document.querySelector(sel);
       if (el) { el.focus(); if (pos != null) { setTimeout(() => { const inner = el.shadowRoot?.querySelector('input'); inner?.setSelectionRange?.(pos, pos); }); } }
-    } else if (want) { $('pSetWhat').textContent = setSentence(p, ch); }
+    } else { policyLines(); }
     if (want) { askPolicyChange(); }
   }
   /** What the bar shown would send: the rename, or the rule and description as changed. */
@@ -1383,22 +1502,16 @@
     changeTimer = setTimeout(() => { const v = policyChangeValues(); if (v && (v.op !== 'rename' || v.To)) { host.postMessage({ type: 'command', tab: 'policies', values: v }); } else { commands.policies = ''; const c = $('cmd'); if (c) { c.innerHTML = ''; } } }, 250);
   }
   function submitRename() {
-    const all = view.policies?.policies || [];
-    const to = renaming?.to || '';
-    const pattern = new RegExp(policyProps().Name?.pattern || '^[A-Z][A-Za-z0-9_]*$');
-    const why = !to ? 'Type the new name.' : !pattern.test(to) ? 'Start the name with a capital letter, then use only letters, digits and underscores.'
-      : to === renaming.name ? 'That’s its name now.' : all.some((p) => p.name.toLowerCase() === to.toLowerCase()) ? `Your app has a policy named ${to} already.` : '';
-    $('pToBad').hidden = !why; $('pToBad').textContent = why;
-    if (!why) { host.postMessage({ type: 'policy', op: 'rename', values: { Name: renaming.name, To: to } }); }
+    if (IzzyFields.press('rename')) { return; }
+    const to = renaming.to;
+    host.postMessage({ type: 'policy', op: 'rename', values: { Name: renaming.name, To: to } });
   }
   function submitSet() {
     const v = policyChangeValues();
     if (!v) { return; }
-    const props = policyProps();
-    const none = v.Role && !v.Role.length && !(v.Claim || []).length && !v.Authenticated;
-    const ask = props.Claim && props.Authenticated ? 'a role, a claim or anyone signed in' : props.Claim ? 'a role or a claim' : props.Authenticated ? 'a role or anyone signed in' : 'a role';
-    $('eWhoBad').hidden = !none; $('eWhoBad').textContent = none ? `Choose who gets in: ${ask}.` : '';
-    if (!none) { const { op, ...values } = v; host.postMessage({ type: 'policy', op, values }); }
+    if (IzzyFields.press('set')) { return; }
+    const { op, ...values } = v;
+    host.postMessage({ type: 'policy', op, values });
   }
 
   // ------------------------------------------------------------ App
@@ -1406,13 +1519,13 @@
   const APP = {
     NameInTitle: { label: 'End page titles with the name' },
     ShortName: { help: 'Phones show the short name under the app’s icon. Use 12 characters at most.' },
-    Description: { rows: 2, placeholder: 'What the app is, in a sentence', help: 'Search results and link previews show the description.' },
-    Language: { placeholder: 'en' },
+    Description: { rows: 2, placeholder: 'e.g. Customers, deals and invoices for a small team', help: 'Search results and link previews show the description.' },
+    Language: { placeholder: 'e.g. en' },
     Author: {}, Company: {},
-    Copyright: { placeholder: `© ${new Date().getFullYear()} Your company` },
-    License: { placeholder: 'MIT' },
-    Repository: { placeholder: 'https://github.com/you/app' },
-    Version: { placeholder: '1.0.0' },
+    Copyright: { placeholder: `e.g. © ${new Date().getFullYear()} Northwind` },
+    License: { placeholder: 'e.g. MIT' },
+    Repository: { placeholder: 'e.g. https://github.com/you/app' },
+    Version: { placeholder: 'e.g. 1.0.0' },
     BrandIcon: { label: 'Header icon', unset: 'Choose an Icon…', help: 'The icon shows beside the name in the app’s header.' },
     SocialImage: { label: 'Link preview image' },
     SocialTitle: { label: 'Link preview title' },
@@ -1420,12 +1533,18 @@
   };
   const pic = (p) => pics[p] || view.images?.[p];
   /** "32 × 32 PNG", "SVG", from izzy's reading of the file. */
+  /** What izzy takes one of: svg, ico, or a PNG of a size. The app's own from izzy, a picked file's from the host. */
+  const kinds = {};
+  function kindOf(path) {
+    const i = (view.app?.icons || []).find((x) => x.path === path);
+    return i ? { 'image/svg+xml': 'svg', 'image/png': `png ${i.sizes}`, 'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico' }[i.type] : kinds[path];
+  }
   function iconFacts(path) {
     const i = (view.app.icons || []).find((x) => x.path === path);
     if (!i) { return 'New'; }
     if (!i.exists) { return 'Missing'; }
     const kind = { 'image/svg+xml': 'SVG', 'image/png': 'PNG', 'image/x-icon': 'ICO', 'image/vnd.microsoft.icon': 'ICO' }[i.type] || (path.split('.').pop() || '').toUpperCase();
-    return [i.sizes && i.sizes !== 'any' ? i.sizes.replace(/x/g, ' × ') : '', kind].filter(Boolean).join(' ');
+    return [i.sizes && i.sizes !== 'any' ? i.sizes.split(' ').map((x) => x.replace('x', ' × ')).join(', ') : '', kind].filter(Boolean).join(' ');
   }
 
   /** A warning under the field it's about: one short line, html. */
@@ -1439,9 +1558,9 @@
     const add = (f, html) => { (notes[f] ??= []).push(html); };
     for (const w of a.warnings) {
       let m;
-      if (/AppName/.test(w) || /no description/.test(w)) { continue; }
-      if ((m = /^(.+?):(\d+)'s AppBrand says "(.+?)"/.exec(w))) { (brands[m[1]] ??= []).push({ line: m[2], says: m[3] }); continue; }
       const d = detailOf(a, w);
+      if (/AppName/.test(w) || d?.id === 'description-missing') { continue; }
+      if ((m = /^(.+?):(\d+)'s AppBrand says "(.+?)"/.exec(w))) { (brands[m[1]] ??= []).push({ line: m[2], says: m[3] }); continue; }
       if (d?.id === 'page-titles') {
         const n = Number(/^(\d+) pages?/.exec(w)?.[1] || 0);
         add('NameInTitle', `${n ? plural(n, 'page sets its', 'pages set their') : 'Some pages set their'} own title with &lt;PageTitle&gt;, which leaves the name off. ${fixBtn(d)}`);
@@ -1475,7 +1594,7 @@
     const f = (n, extra = {}) => (p[n] ? field('app', n, p[n], { ...APP[n], note: notes.html[n], ...extra }) : '');
     const shownName = shownValue('app', 'Name', p.Name) || view.name;
     const left = `<section><h2>Name and description</h2>
-      ${f('Name', { placeholder: view.name, note: '' })}${f('NameInTitle', { note: (notes.html.Name || '') + (notes.html.NameInTitle || '') })}${f('ShortName', { placeholder: shownName.slice(0, 12) })}${f('Description')}${f('Language')}
+      ${f('Name', { placeholder: `e.g. ${view.name}`, note: '' })}${f('NameInTitle', { note: (notes.html.Name || '') + (notes.html.NameInTitle || '') })}${f('ShortName', { placeholder: `e.g. ${shownName.slice(0, 12).trim()}` })}${f('Description')}${f('Language')}
       <h3>Publishing</h3><p class="help dim" style="margin:0 0 4px 12px">These are kept in the project file.</p>
       <div class="grid2">${f('Author')}${f('Company')}${f('Copyright')}${f('License')}${f('Repository')}${f('Version')}</div></section>`;
 
@@ -1486,7 +1605,7 @@
     const iconsField = `<div class="f ${modified('app', 'Icons', p.Icons) ? 'mod' : ''}" data-field="Icons"><div class="lab"><vscode-label>Site icons</vscode-label></div>
       ${icons.length ? `<ul class="icons">${iconRows}</ul>` : '<p class="dim" style="margin:0">The app has none, so the browser shows its own.</p>'}
       <div><vscode-button secondary data-browse="Icons">Add Icons…</vscode-button></div>
-      <p class="help">Use SVG, PNG or ICO files. izzy copies them into wwwroot and doesn’t resize them, so add each size you have.</p>${notes.html.Icons || ''}</div>`;
+      <p class="help">Use SVG, PNG or ICO files. izzy copies them into wwwroot and doesn’t resize them, so add each size you have. A new SVG or ICO replaces the one you have, and a new PNG replaces the one of the same size.</p>${notes.html.Icons || ''}</div>`;
     const social = shownValue('app', 'SocialImage', p.SocialImage);
     const socialField = `<div class="f ${modified('app', 'SocialImage', p.SocialImage) ? 'mod' : ''}" data-field="SocialImage"><div class="lab"><vscode-label>Link preview image</vscode-label></div>
       ${social
@@ -1494,7 +1613,7 @@
            <div class="buttons"><vscode-button secondary data-browse="SocialImage">Choose Another…</vscode-button><button class="link" id="noSocial">Take It Out</button></div>`
         : '<div class="social empty"><vscode-button secondary data-browse="SocialImage">Choose an Image…</vscode-button></div>'}
       <p class="help">Sites show this image when someone shares a link to the app. 1200 × 630 is usual.</p>${social ? notes.html.SocialImage || '' : ''}</div>`;
-    const right = `<section><h2>Icons and link preview</h2>${iconsField}${f('BrandIcon')}${socialField}${f('SocialTitle', { placeholder: shownName })}</section>`;
+    const right = `<section><h2>Icons and link preview</h2>${iconsField}${f('BrandIcon')}${socialField}${f('SocialTitle', { placeholder: `e.g. ${shownName}` })}</section>`;
     return st + warnList(notes.top, a) + `<div class="appcols" data-barhost>${left}${right}${appBar()}</div>`;
   }
 
@@ -1540,23 +1659,22 @@
     if (!hasForm(tab)) { return; }
     const p = FORMS[tab].props();
     for (const el of document.querySelectorAll('[data-field]')) { if (p[el.dataset.field]) { el.classList.toggle('mod', modified(tab, el.dataset.field, p[el.dataset.field])); } }
-    if (tab === 'email' && $('fromBad')) {
-      const bad = fromBad();
-      $('fromBad').hidden = !bad;
-      const help = document.querySelector('[data-field="From"] .help');
-      if (help) { help.hidden = bad; } else if (!bad) { $('fromBad').insertAdjacentHTML('beforebegin', `<p class="help">${esc(EMAIL.From.help)}</p>`); }
+    if (tab === 'email') {
+      for (const n of ['Host', 'Port']) { const h = document.querySelector(`[data-field="${n}"] > .help`); if (h) { h.textContent = presetNote(n); } }
     }
+    if (tab === 'database') { IzzyFields.follow(document.querySelector('[data-f="Port"]'), autoPort()); }
     const old = $('bar');
     const t = document.createElement('div');
     t.innerHTML = FORMS[tab].bar();
     const neu = t.firstElementChild;
-    if (old && neu) { old.replaceWith(neu); } else if (old) { old.remove(); } else if (neu) { document.querySelector('[data-barhost]')?.append(neu); }
+    keepingFocus(() => { if (old && neu) { old.replaceWith(neu); } else if (old) { old.remove(); } else if (neu) { document.querySelector('[data-barhost]')?.append(neu); } });
     wireBar();
+    fieldLines();
     askCommand();
   }
 
   function wireBar() {
-    $('review')?.addEventListener('click', () => host.postMessage(formMsg('review')));
+    $('review')?.addEventListener('click', () => { if (!IzzyFields.press('form')) { host.postMessage(formMsg('review')); } });
     $('applyNow')?.addEventListener('click', () => {
       const p = view.app.settings.properties;
       const was = (n) => p[n].type === 'array' ? (p[n].default || []) : [p[n].default].filter(Boolean);
@@ -1565,13 +1683,16 @@
       const said = [];
       for (const n of IMAGES.filter((n) => modified('app', n, p[n]))) {
         const added = now(n).filter((v) => !was(n).includes(v)), gone = was(n).filter((v) => !now(n).includes(v));
+        // An icon in place of another is one change, not two.
+        const swapped = n === 'Icons' ? gone.filter((g) => added.some((v) => kindOf(v) && kindOf(v) === kindOf(g))) : [];
         if (added.length) { said.push(`added ${added.length === 1 ? name(added[0]) : `${added.length} pictures`}`); }
-        if (gone.length) { said.push(`took out ${gone.length === 1 ? name(gone[0]) : `${gone.length} pictures`}`); }
+        const out = gone.filter((g) => !swapped.includes(g));
+        if (out.length) { said.push(`took out ${out.length === 1 ? name(out[0]) : `${out.length} pictures`}`); }
       }
       const what = said.join(' and ') || 'saved the pictures';
       saveImage(formValues('app'), what.charAt(0).toUpperCase() + what.slice(1));
     });
-    $('revert')?.addEventListener('click', () => { edits[ekey(tab)] = {}; if (tab === 'email') { preset = null; } else { useString = false; } render(); });
+    $('revert')?.addEventListener('click', () => { edits[ekey(tab)] = {}; IzzyFields.forget(ekey(tab)); if (tab === 'email') { preset = null; } else { useString = false; } render(); });
     $('copy')?.addEventListener('click', () => host.postMessage(formMsg('copy')));
   }
 
@@ -1610,7 +1731,7 @@
     // Typing in a field: kept as an edit (Elements updates value after a capturing listener: read the inner input).
     const main = $('main');
     main?.addEventListener('input', (e) => {
-      if (tab === 'policies' && $('pName')) { setTimeout(() => { readPolicy(); askPolicyCommand(); }); return; }
+      if (tab === 'policies' && $('pName')) { setTimeout(() => { readPolicy(); policyLines(); askPolicyCommand(); }); return; }
       if (tab === 'policies') { setTimeout(() => editPolicy(e)); return; }
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
@@ -1618,7 +1739,6 @@
       refreshForm();
     });
     main?.addEventListener('change', (e) => {
-      if (tab === 'policies' && $('pName')) { readPolicy(); askPolicyCommand(); return; }
       if (tab === 'policies') { return; } // the capture listener below
       const el = e.target.closest?.('[data-f]');
       if (!el || !hasForm(tab)) { return; }
@@ -1627,11 +1747,11 @@
       if (el.dataset.f === 'Auth') { render(); askCommand(); } else { refreshForm(); }
     });
     // A policy's checkboxes: Elements' change doesn't bubble, so it's heard on the way down.
-    main?.addEventListener('change', (e) => { if (tab === 'policies' && !$('pName') && e.target.closest?.('[data-erole], #eAuth')) { editPolicy(e); } }, true);
+    main?.addEventListener('change', (e) => { if (tab === 'policies' && $('pName')) { readPolicy(); policyLines(); askPolicyCommand(); } else if (tab === 'policies' && e.target.closest?.('[data-erole], #eAuth')) { editPolicy(e); } }, true);
     for (const b of document.querySelectorAll('[data-diff]')) { b.addEventListener('click', () => host.postMessage({ type: 'openDiff', path: b.dataset.diff })); }
     for (const b of document.querySelectorAll('[data-open]')) { b.addEventListener('click', () => host.postMessage({ type: 'openFile', path: b.dataset.open, line: Number(b.dataset.line || 1) })); }
     for (const b of document.querySelectorAll('[data-policy]')) { b.addEventListener('click', () => { newPolicy = null; renaming = null; pRefused = null; policy = b.dataset.policy; keep(); render(); }); }
-    $('pRename')?.addEventListener('click', () => { renaming = { name: policy, to: '' }; pRefused = null; render(); $('pTo')?.focus(); askPolicyChange(); });
+    $('pRename')?.addEventListener('click', () => { IzzyFields.forget('policies'); renaming = { name: policy, to: '' }; pRefused = null; render(); focusSoon('pTo'); askPolicyChange(); });
     $('pRemove')?.addEventListener('click', () => { pRefused = null; host.postMessage({ type: 'policy', op: 'remove', values: { Name: policy } }); });
     $('pRenCancel')?.addEventListener('click', () => { renaming = null; render(); });
     $('pSetCancel')?.addEventListener('click', () => { delete pEdits[policy]; render(); });
@@ -1642,7 +1762,7 @@
     wirePolicyAs();
     if (tab === 'policies' && view.auth?.providers?.length && !ppl.asked) { ppl.asked = true; host.postMessage({ type: 'personas' }); }
     if ($('pSetBar') || $('pRenBar')) { askPolicyChange(); }
-    $('newPolicy')?.addEventListener('click', () => { newPolicy = {}; render(); $('pName')?.focus(); });
+    $('newPolicy')?.addEventListener('click', () => { IzzyFields.forget('policies'); renaming = null; newPolicy = {}; render(); focusSoon('pName'); });
     $('pCancel')?.addEventListener('click', () => { newPolicy = null; render(); });
     $('pReview')?.addEventListener('click', submitPolicy);
     $('pCopy')?.addEventListener('click', () => { readPolicy(); host.postMessage({ type: 'copy', tab: 'policies', values: policyValues(newPolicy) }); });
@@ -1712,9 +1832,14 @@
     }
     wirePull();
     IzzyIcons.refresh();
+    fieldLines();
     if (hasForm(tab) && Object.keys(E(tab)).length) { askCommand(); }
   }
 
   IzzyIcons.start({ ask: () => host.postMessage({ type: 'icons' }), pick: (n, v) => { E(tab)[n] = v; refreshForm(); } });
+  IzzyFields.start({
+    key: () => ekey(tab), required, wrong,
+    changed: () => { if (tab === 'policies') { policyLines(); return; } if (hasForm(tab) && $('bar')) { refreshForm(); } if ($('pnBar')) { refreshPeopleBar(); } fieldLines(); },
+  });
   host.postMessage({ type: 'ready' });
 })();
