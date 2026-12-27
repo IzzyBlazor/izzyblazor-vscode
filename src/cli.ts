@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 17, izzy 0.1.0-alpha.41) ----
+// ---- The contract as built (contract 18, izzy 0.1.0-alpha.42) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
@@ -297,7 +297,7 @@ export function describeWords(item: Pick<ListItem, 'id' | 'kind'>, model?: strin
   return ['show', ...itemWords(item)];
 }
 
-export const enum Exit { Ok = 0, Error = 1, NeedsPro = 3, NeedsAccount = 4, InUse = 7 }
+export const enum Exit { Ok = 0, Error = 1, Conflicts = 2, NeedsPro = 3, NeedsAccount = 4, InUse = 7 }
 
 export class CliError extends Error {
   constructor(public readonly code: number, message: string, public readonly stderr: string, public readonly stdout = '') {
@@ -307,8 +307,8 @@ export class CliError extends Error {
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with: the latest release (contract 17). */
-export const MIN_CLI = '0.1.0-alpha.41';
+/** The oldest izzy this extension works with: the latest release (contract 18). */
+export const MIN_CLI = '0.1.0-alpha.42';
 
 // ---- Running it ----
 
@@ -551,6 +551,19 @@ export class Izzy {
   /** A dry run of add / add crud / new / init: the changes as data, nothing written. `input`: a secret izzy reads from stdin. */
   async dryRun(args: string[], cwd?: string, token?: vscode.CancellationToken, input?: string) {
     return changeset(await this.json<ChangeSet>([...args, '--dry-run'], { cwd, token, input }));
+  }
+
+  /**
+   * A dry run of `add crud`, or of one of its pages, over pages that may be there already (izzy starts from what they
+   * were made with). izzy refuses files that exist with other content (exit 2) but says what it would write:
+   * those come back in `conflicts`, for the page to say and `replacing` to write over.
+   */
+  async dryRunOver(args: string[], cwd?: string, token?: vscode.CancellationToken) {
+    try { return await this.dryRun(args, cwd, token); } catch (e) {
+      const cs = e instanceof CliError && e.code === Exit.Conflicts ? jsonIn(e.stdout)?.value as ChangeSet | undefined : undefined;
+      if (!cs?.conflicts?.length) { throw e; }
+      return changeset(cs);
+    }
   }
 
   async version(): Promise<string | undefined> {

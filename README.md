@@ -16,7 +16,7 @@ Changes to your files are shown for review before they're written, and every cha
 ## Requirements
 
 - **.NET 10 SDK** or later.
-- **The `izzy` tool, 0.1.0-alpha.41 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
+- **The `izzy` tool, 0.1.0-alpha.42 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
 
   ```
   dotnet tool install -g IzzyBlazor.Cli --prerelease
@@ -52,7 +52,9 @@ The **Project** view has **Settings**, **Appearance**, **Tools** and **Add**, pl
 - **Appearance** opens the Theme, Colors and Icons tabs (see [Appearance](#appearance)).
 - **Tools** has **Update IzzyBlazor…** (Pro), **Update izzy**, **Update the App to izzy's Version** when the app is behind, **Check Setup** and **Write Agent Files**.
 
-The **Site Map** view lists your app's pages by title, arranged by address, with a lock on the ones that need sign-in. It selects the page you're on as you switch files or click through the preview. **Find a Page…** finds any page, and **Choose Who May Open It…** (the shield on a page) sets who may open it.
+The **Site Map** view lists your app's pages by title, arranged by address, with a lock on the ones that need sign-in. It selects the page you're on as you switch files or click through the preview. **Find a Page…** finds any page.
+
+Right-click a page to preview it, open it to the side, check its accessibility, choose who may open it, start a new page under it, copy its address, or rename or delete its file. Renaming keeps the page's address and needs the C# extension, which updates the code that uses the page's name.
 
 **Renamed IzzyBlazor names.** Before 1.0, IzzyBlazor still renames things now and then. Where your app uses a renamed or removed name, the Problems panel shows a warning. The light bulb (Ctrl+.) changes one to its new name, and **Change All** fixes every one.
 
@@ -68,7 +70,7 @@ izzy's MCP server is registered with VS Code, so agent mode can use IzzyBlazor's
 
 - **New Blank Page…** makes a page with an address, render mode, layout, a navigation link, and who may open it. Problems such as a taken address show under the field as you type.
 - **New Component…** makes a component with its parameters, content between its tags, a type parameter, a code-behind file and a scoped CSS file.
-- **CRUD Data Grid…** makes one page that lists a model's records and edits them in a dialog. **CRUD Pages…** makes a list, a page for each record and a form. Pick the model, then the pages, then the details. With no model yet, make one from your database's tables or write a class.
+- **CRUD Data Grid…** makes one page that lists a model's records and edits them in a dialog. **CRUD Pages…** makes a list, a page for each record and a form. Pick the model, then the pages, what the list can do (search, filters, tabs, bulk actions, a board, CSV import), then the details. With no model yet, start with sample data, make one from your database's tables or write a class.
 
 The bar at the bottom says what izzy will make and shows its command. Its button (**Add Page…**, **Add Component…** and so on, or Ctrl+Enter) shows the review in the page, with each file as a diff beside it. Nothing is written until you choose **Apply**. Afterwards the page offers **Undo**, **Build the App** and what to do next. **Undo Last Change** stays in the Project view until your next change.
 
@@ -102,7 +104,7 @@ The **Catalog** view has **Pages**, **Blocks**, **Components** and **Apps**.
 
 ## Preview with Hot Reload
 
-**Preview with Hot Reload** (▶ in the Project view's title bar, the editor's title bar, or right-click › IzzyBlazor) runs your app with `dotnet watch` and shows the page you're editing beside your code.
+**Preview with Hot Reload** (▶ in the Project view's title bar, the editor's title bar, or right-click › **IzzyBlazor** › **Preview This Page**) runs your app with `dotnet watch` and shows the page you're editing beside your code.
 
 - **Sizes.** Phone, Tablet and Desktop, with **Rotate**. The page renders at the device's real size, so your breakpoints apply.
 - **Reloads.** When you save, the page reloads as soon as the change is applied, keeping its scroll position.
@@ -117,7 +119,7 @@ Changes reach the app when the file is saved. Turn on `izzyblazor.inspector.save
 
 ## Appearance
 
-**Appearance** (in the Project view, or right-click › IzzyBlazor) is one page with three tabs. Changes save as you make them, with **Undo**.
+**Appearance** (in the Project view) is one page with three tabs. Changes save as you make them, with **Undo**.
 
 **Theme** edits the `<IzzyTheme>` tag in `App.razor`.
 
@@ -188,7 +190,7 @@ Right-click a page and choose **Check Page Accessibility**, or use ▶ in the **
 | Account starters, blocks, CRUD Data Grid, Access denied, Legal and Maintenance pages, the CRM kit | | ✓ | ✓ |
 | Properties, Wrap, Unwrap and Extract, Appearance | | ✓ | ✓ |
 | Audit verdicts, comparison and report files | | ✓ | ✓ |
-| CRUD Pages, several models at once, picking columns | | | ✓ |
+| CRUD Pages, several models at once, picking columns, CSV import | | | ✓ |
 | Admin pages, Notifications, Notes, Contact form, Reports and Help center pages, Pro block layouts, the Admin, Help desk and Requests kits | | | ✓ |
 | Models from database tables, Update IzzyBlazor | | | ✓ |
 | Accessibility check of the whole app | | | ✓ |

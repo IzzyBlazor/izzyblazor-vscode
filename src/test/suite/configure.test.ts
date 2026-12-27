@@ -425,7 +425,7 @@ suite('Configure', () => {
     const u = await read();
     // The sample team (Taylor's email may be confirmed already in Israel's SuperCRM: it was on Dec 6).
     assert.deepStrictEqual(u.users?.map((x) => [x.email, x.roles]), [
-      ['alex@northstar.example', ['Manager']], ['jamie@northstar.example', ['Admin']], ['taylor@northstar.example', ['Viewer']],
+      ['alex@example.com', ['Manager']], ['jamie@example.com', ['Admin']], ['taylor@example.com', ['Viewer']],
     ]);
     assert.deepStrictEqual(u.roles?.map((r) => r.name), ['Admin', 'Manager', 'Viewer']);
     type Done = { op: string; result?: { rolesGiven: string[]; rolesRemoved?: string[]; emailConfirmed: boolean; created?: boolean; filled?: Record<string, unknown> }; error?: string };
@@ -435,22 +435,22 @@ suite('Configure', () => {
       return posted.find((m) => (m as { type: string }).type === 'userDone') as Done;
     };
     // Viewer given to Alex, Taylor confirmed: run at once (the page asked), Alex keeps Manager.
-    assert.deepStrictEqual((await change('set', 'alex@northstar.example', ['Viewer'])).result?.rolesGiven, ['Viewer']);
-    assert.strictEqual((await change('set', 'taylor@northstar.example', [], true)).result?.emailConfirmed, true);
+    assert.deepStrictEqual((await change('set', 'alex@example.com', ['Viewer'])).result?.rolesGiven, ['Viewer']);
+    assert.strictEqual((await change('set', 'taylor@example.com', [], true)).result?.emailConfirmed, true);
     const after = await read();
-    assert.deepStrictEqual(after.users?.find((x) => x.email === 'alex@northstar.example')?.roles.sort(), ['Manager', 'Viewer']);
-    assert.strictEqual(after.users?.find((x) => x.email === 'taylor@northstar.example')?.confirmed, true);
+    assert.deepStrictEqual(after.users?.find((x) => x.email === 'alex@example.com')?.roles.sort(), ['Manager', 'Viewer']);
+    assert.strictEqual(after.users?.find((x) => x.email === 'taylor@example.com')?.confirmed, true);
     // A role taken away (hand-off 60): Viewer from Alex; Admin from the only account that has it is refused.
-    assert.deepStrictEqual((await change('set', 'alex@northstar.example', [], false, ['Viewer'])).result?.rolesRemoved, ['Viewer']);
-    assert.deepStrictEqual((await read()).users?.find((x) => x.email === 'alex@northstar.example')?.roles, ['Manager']);
-    assert.match((await change('set', 'jamie@northstar.example', [], false, ['Admin'])).error ?? '', /only account with the Admin role/);
+    assert.deepStrictEqual((await change('set', 'alex@example.com', [], false, ['Viewer'])).result?.rolesRemoved, ['Viewer']);
+    assert.deepStrictEqual((await read()).users?.find((x) => x.email === 'alex@example.com')?.roles, ['Manager']);
+    assert.match((await change('set', 'jamie@example.com', [], false, ['Admin'])).error ?? '', /only account with the Admin role/);
     assert.ok(izzyRuns.some((a) => a[0] === 'user' && a.includes('--remove-role') && a.includes('Viewer')), 'sent as --remove-role');
     // A person added, with a role: izzy fills the CRM kit's own Created column (hand-off 61). Then its refusals: no such account, one that's there.
     const added = await change('add', 'morgan@example.com', ['Admin']);
     assert.ok(added.result?.created && added.result.rolesGiven.includes('Admin'), JSON.stringify(added));
     assert.ok(added.result?.filled && 'Created' in added.result.filled, `izzy filled Created: ${JSON.stringify(added.result?.filled)}`);
     assert.match((await change('set', 'nobody@example.com', ['Viewer'])).error ?? '', /nobody@example\.com/);
-    assert.match((await change('add', 'alex@northstar.example', [])).error ?? '', /has an account already/);
+    assert.match((await change('add', 'alex@example.com', [])).error ?? '', /has an account already/);
     assert.ok(izzyRuns.every((a) => !(a[0] === 'user' && a.includes('--dry-run'))), 'The page asks first, so izzy runs once.');
     assert.ok(!shown.some((s) => /example/.test(s.message)), `Nothing shown outside the page: ${shownText()}`);
     closeConfigure();
@@ -689,8 +689,8 @@ suite('Configure', () => {
     await vscode.commands.executeCommand('izzy.giveRoles', { email: 'nobody@example.com', roles: ['Viewer'] });
     await shownMessage(/^No account has the email nobody@example\.com/);
     // The sample admin: the change is said in a modal, dismissed here.
-    await vscode.commands.executeCommand('izzy.giveRoles', { email: 'jamie@northstar.example', roles: ['Viewer'] });
-    const m = await shownMessage(/^Give jamie@northstar\.example the role Viewer\?$/);
+    await vscode.commands.executeCommand('izzy.giveRoles', { email: 'jamie@example.com', roles: ['Viewer'] });
+    const m = await shownMessage(/^Give jamie@example\.com the role Viewer\?$/);
     assert.ok(m.modal && /Undo can’t take it back/.test(m.detail ?? ''));
     const runs = izzyRuns.filter((a) => a[0] === 'user' && a[1] === 'set');
     assert.ok(runs.length === 2 && runs.every((a) => a.includes('--dry-run')), `Only checks should have run: ${runs.map((a) => a.join(' ')).join(' | ')}`);

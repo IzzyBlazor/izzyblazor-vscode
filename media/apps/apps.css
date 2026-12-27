@@ -2,9 +2,6 @@
 
 /* The Blocks page's widths: a 260px list and a 1104px page; the picture at izzy's size, the form 688px. Sections apart by a line, switches filling the field (the P1 board). */
 .appscols { grid-template-columns: 260px minmax(0, 1fr); }
-.appscols .list { padding: 10px 8px; }
-.appscols .list .grp { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; padding: 8px 8px 2px; }
-.appscols .item { padding: 3px 8px; }
 .pane main.apps { max-width: 1104px; box-sizing: border-box; padding: 18px 24px 24px; }
 .narrow .pane main.apps { padding: 14px 16px 24px; }
 .apps .tpl { gap: 14px; }

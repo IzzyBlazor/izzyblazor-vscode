@@ -527,7 +527,7 @@
     const top = where === drawnAt ? document.querySelector('.pscroll')?.scrollTop ?? 0 : 0, listTop = document.querySelector('.list')?.scrollTop ?? 0;
     const keepH = top ? document.querySelector('.pscroll')?.scrollHeight ?? 0 : 0;
     opened = where !== drawnAt;
-    app.innerHTML = `<div class="addcols appscols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
+    app.innerHTML = `<div class="addcols appscols ${narrow ? 'narrow' : ''}">${narrow ? '' : `<nav class="list" aria-label="Apps"><div class="lhead">Apps${view?.items?.length ? ` <span class="dim">${view.items.length}</span>` : ''}</div><div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="Apps">${listHtml()}</div></nav>`}
       <div class="pane"><div class="pscroll"><main id="main" class="apps">${narrow && view?.items?.length ? picker() : ''}${body()}</main></div>${showBar() ? barHtml() : ''}</div></div>`;
     drawnAt = where;
     const pane = document.querySelector('.pscroll'), side = document.querySelector('.list');

@@ -195,6 +195,14 @@ suite('Add page', () => {
     assert.ok(view.settings['blk:hero']?.HeadingLevel && view.settings['blk:footer']?.Into, 'Each block’s settings are its item’s.');
     assert.ok(view.app!.layoutFiles?.includes('Components/Layout/MainLayout.razor'), JSON.stringify(view.app!.layoutFiles));
 
+    // A picture for each layout, at izzy's size; none for a block with one look.
+    const cta = view.blocks!.find((x) => x.id === 'cta')!;
+    assert.deepStrictEqual(Object.keys(cta.layouts ?? {}), cta.settings.Layout.enum, JSON.stringify(cta.layouts));
+    assert.match(cta.layouts!.Split.light, /\/img\/blocks\/cta\/split\.webp$/);
+    assert.match(cta.layouts!.Split.dark, /\/img\/blocks\/cta\/split-dark\.webp$/);
+    assert.strictEqual(cta.layouts!.Split.width, cta.picture!.width);
+    assert.strictEqual(view.blocks!.find((x) => x.id === 'team')!.layouts, undefined);
+
     // The commands as the page sends them: an emptied text is sent empty; a line is --at; a layout is --into.
     const command = async (id: string, values: Record<string, unknown>) => {
       posted.length = 0;
@@ -386,6 +394,67 @@ suite('Add page', () => {
     assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'crud' && a[2] === 'Note' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
     await fromAddPage({ type: 'undo' });
     assert.deepStrictEqual(differences(), [], 'Undo leaves the app as it was.');
+  });
+
+  test('CRUD › The list: views, bulk actions, a board, import and sample data, each as izzy’s flag; what the pages have read back, a setting turned off, Undo', async () => {
+    await vscode.commands.executeCommand('izzy.addCrudPages');
+    const view = await ready('crudPages');
+    // What the page's four settings offer comes from izzy's model list (hand-off 70).
+    const columns = (v: AddView, n: string) => v.crud!.models.find((m) => m.name === n)!.columns! as unknown as { name: string; view?: string; bulk?: boolean; board?: boolean; values?: { name: string }[] }[];
+    const stage = columns(view, 'Deal').find((c) => c.name === 'Stage')!;
+    assert.ok(stage.view && stage.bulk && stage.board && stage.values?.some((x) => x.name === 'Won'), JSON.stringify(stage));
+    assert.ok(!view.crud!.models.find((m) => m.name === 'Deal')!.made, 'The CRM kit’s own pages aren’t CRUD’s.');
+
+    await until(() => lastOf('crudModel'));
+    await fromAddPage({ type: 'crudModel', model: 'Deal' });
+    const command = async (values: Record<string, unknown>) => {
+      await fromAddPage({ type: 'values', item: 'crudPages', values, preview: false });
+      return lastOf<{ text: string }>('command')!.text;
+    };
+    // The page sends its own values as it draws, which cancels a preview still waiting: send again until one answers.
+    const preview = async (values: Record<string, unknown>) => {
+      for (let i = 0; ; i++) {
+        posted.length = 0;
+        await fromAddPage({ type: 'values', item: 'crudPages', values, preview: true });
+        const s = await until(() => lastOf<{ created?: string[]; error?: string }>('summary'), 10_000).catch((e) => { if (i < 4) { return undefined; } throw e; });
+        if (s) { return s; }
+      }
+    };
+    const deal = { Model: 'Deal', Mode: 'Pages', Route: 'zz-deals', Name: 'ZzDeals' };
+    const list = { ...deal, Views: ['Open=Stage:Discovery+Qualified,All'], Bulk: ['Stage,Delete'], Board: ['Stage'], BoardAsk: ['Lost:Scope'], Import: ['Name'] };
+    const text = await command(list);
+    for (const f of [/--views \S*Open=Stage:Discovery\+Qualified,All/, /--bulk Stage,Delete/, /--board Stage/, /--board-ask Lost:Scope/, /--import Name/, /--mode Pages/]) { assert.match(text, f); }
+    assert.match(await command({ Models: ['Deal', 'Note'], Mode: 'Pages', Bulk: ['Deal=Stage'], Board: ['Deal=Stage'] }), /izzy add crud Deal Note .*--bulk Deal=Stage --board Deal=Stage/);
+    assert.match(await command({ Sample: true, Mode: 'Grid' }), /izzy add crud --sample$/);
+    // The list alone names what people can do: izzy turns Add, Edit and Delete off without it.
+    assert.match(await command({ ...deal, Part: 'List', Bulk: ['Delete'], Actions: 'View,Add,Edit,Delete' }), /izzy add page list Deal .*--actions View,Add,Edit,Delete/);
+
+    // izzy takes them, and its refusal comes back as a sentence.
+    const ok = await preview(list);
+    assert.ok(!ok.error && ok.created?.length, JSON.stringify(ok));
+    assert.match((await preview({ ...deal, Board: ['Name'] })).error ?? '', /--board/);
+    const sample = await preview({ Sample: true, Mode: 'Grid' });
+    assert.ok(sample.created?.some((f) => /Customer\.cs$/.test(f)), JSON.stringify(sample));
+    assert.deepStrictEqual(differences(), [], 'Previews write nothing.');
+
+    // Applied: the model list then says what the pages were made with, for the next run to start from.
+    await review('crudPages', list, true);
+    const made = await until(() => (lastOf<{ crud?: AddView['crud'] }>('app')?.crud?.models.find((m) => m.name === 'Deal') as { made?: Record<string, unknown> } | undefined)?.made, 60_000);
+    assert.deepStrictEqual([made.name, made.board, String(made.bulk).toLowerCase()], ['ZzDeals', 'Stage', 'stage,delete'], JSON.stringify(made));
+    // The next run turns the board off and keeps the rest.
+    const off = await preview({ ...deal, Board: ['none'] });
+    assert.ok(!off.error, JSON.stringify(off));
+    // The pages izzy made are there: said before the review, then reviewed as changed files, and Undo puts them back.
+    const index = 'Components/Pages/ZzDeals/Index.razor';
+    assert.ok((off as { conflicts?: string[] }).conflicts?.includes(index), JSON.stringify(off));
+    const first = read(index)!;
+    const again = await review('crudPages', { ...deal, Board: ['none'] }, true);
+    assert.ok(again.files.some((x) => x.path === index && x.kind === 'changed'), JSON.stringify(again.files));
+    assert.ok(izzyRuns.some((r) => r.includes('--overwrite') && r.includes('--expect')), 'Written with --overwrite and --expect.');
+    assert.ok(/board/i.test(first) && read(index) !== first, 'The board is gone from the list page.');
+    await fromAddPage({ type: 'undo' });
+    assert.strictEqual(read(index), first, 'Undo puts the page back as the first run made it.');
+    await reset();
   });
 
   test('CRUD Pages opens the same page on Pages; a model’s .cs file picks that model', async () => {

@@ -32,6 +32,8 @@ export interface UpgradePlan {
   changes: LibraryChange[];
   uses: LibraryUse[];
   warnings: string[];
+  /** What the update adds to the app besides versions: the Preview as lines, when it has a login and lacks them. */
+  adds: { id: string; paths: string[]; message: string }[];
 }
 
 /** Every list present: izzy may leave out an empty one. */
@@ -39,7 +41,7 @@ export function planOf(raw: Partial<UpgradePlan>): UpgradePlan {
   return {
     from: raw.from ?? '', to: raw.to ?? '', izzy: raw.izzy ?? '',
     packages: raw.packages ?? [], requires: raw.requires ?? [], needsYou: raw.needsYou ?? [], unchecked: raw.unchecked ?? [],
-    restored: raw.restored ?? null, changes: raw.changes ?? [], uses: raw.uses ?? [], warnings: raw.warnings ?? [],
+    restored: raw.restored ?? null, changes: raw.changes ?? [], uses: raw.uses ?? [], warnings: raw.warnings ?? [], adds: raw.adds ?? [],
   };
 }
 
@@ -277,6 +279,7 @@ ${moving ? `<div class="note">You review the new versions${renamed.length ? ' an
 ${section('Needs you', needs, 'izzy doesn’t change these. Fix them so the app builds on the new version.')}
 ${section('Names to change', [...renamed.map(use), ...yours.map(use)].join(''), renamed.length ? 'izzy changes the renamed ones for you after the update. The rest show in the Problems panel.' : 'These show in the Problems panel after the update.')}
 ${section(moving ? 'What moves' : 'Versions', packages)}
+${moving ? section('What izzy adds', plan.adds.map((a) => row('add', 'info', a.id === 'preview' ? 'izzy adds the lines that let the Preview show your app as another person. They run only in Development.' : esc(a.message), '', a.paths.map(esc).join('<br>'))).join('')) : ''}
 ${section(moving ? 'What the new version needs' : 'What IzzyBlazor needs', met)}
 ${section('Not checked', plan.unchecked.map((n) => row('question', 'info', esc(n.message), '', place(n), NEEDS_YOU[n.kind] ?? n.kind)).join(''))}
 ${section('Notes from izzy', plan.warnings.map((w) => row('info', 'info', esc(w), '')).join(''))}

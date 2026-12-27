@@ -715,6 +715,12 @@ export class Audit implements vscode.Disposable {
     await this.fromRoute(project, route);
   }
 
+  /** A Site Map row's page: the address of the row, with no question when its file has several. */
+  async auditRoute(route: Route) {
+    const project = await pickProject({ requireIzzy: true, uri: route.uri });
+    if (project) { await this.fromRoute(project, route); }
+  }
+
   /** Fills in a route's parameters (remembering the last values), then audits it. */
   private async fromRoute(project: ProjectInfo, route: Route) {
     const address = await fillRoute(this.context.workspaceState, route.template, `Audit ${route.template}`, 'always');

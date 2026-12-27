@@ -6,7 +6,9 @@ import type { AddressInfo } from 'node:net';
 import * as vscode from 'vscode';
 import { startRelay } from '../../framing';
 import type { PageRow } from '../../pagesView';
-import { answer, extension, file } from './helpers';
+import { addPosted, closeAdd } from '../../addPage';
+import { nameProblem } from '../../pageFiles';
+import { answer, differences, extension, file, shown, shownText } from './helpers';
 import { ancestors } from '../../markup';
 import { findProjects } from '../../project';
 import { auditHeader, findRoutes, PageGroup } from '../../audit';
@@ -112,6 +114,7 @@ suite('Breadcrumbs and the Preview', () => {
     const login = at(await rows(account.node), '/Login');
     assert.strictEqual(label(login!), 'Log in', 'the <PageTitle>’s text');
     assert.strictEqual(login?.contextValue, 'page');
+    assert.strictEqual((await rows(at(top, '/deals')!.node))[0].contextValue, 'page:parameter');
     const deals = at(top, '/deals')!;
     assert.strictEqual(deals.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
     assert.strictEqual((deals.iconPath as vscode.ThemeIcon).id, 'lock', 'the app’s pages need sign-in');
@@ -177,6 +180,50 @@ suite('Breadcrumbs and the Preview', () => {
     await (preview as unknown as { openPageFile(): Promise<void> }).openPageFile();
     assert.match(vscode.window.activeTextEditor?.document.fileName ?? '', /Deals[\\/]Detail\.razor$/);
     assert.strictEqual(at(), '/deals/5');
+  });
+
+  test('a page’s right-click menu: everything the row does, Preview its only button, and what the actions do', async function () {
+    this.timeout(60_000);
+    await closeAll();
+    const menu = (vscode.extensions.getExtension('izzyblazor.izzyblazor')!.packageJSON.contributes.menus['view/item/context'] as { command: string; when: string; group: string }[])
+      .filter((m) => m.when.includes('izzy.pages'));
+    const inline = menu.filter((m) => m.group.startsWith('inline')).map((m) => m.command);
+    assert.deepStrictEqual(inline, ['izzy.previewPage']);
+    const listed = menu.filter((m) => !m.group.startsWith('inline')).map((m) => m.command);
+    assert.ok(inline.every((c) => listed.includes(c)), 'the button’s action is in the menu too');
+    const known = await vscode.commands.getCommands(true);
+    assert.deepStrictEqual(listed.filter((c) => !known.includes(c)), [], 'every action exists');
+
+    const routes = await findRoutes((await findProjects()).find((p) => p.name === 'SuperCRM')!);
+    const deals = routes.find((r) => r.template === '/deals')!;
+    const deal = routes.find((r) => r.template === '/deals/{Id:int}')!;
+    await vscode.commands.executeCommand('izzy.pages.copyAddress', { route: deal });
+    assert.strictEqual(await vscode.env.clipboard.readText(), '/deals/{Id}');
+
+    // Beside what's open, not in its place.
+    await vscode.window.showTextDocument(vscode.Uri.file(file('Program.cs')), { viewColumn: 1 });
+    await vscode.commands.executeCommand('izzy.pages.openToSide', { route: deals });
+    assert.match(vscode.window.activeTextEditor!.document.fileName, /Deals[\\/]Index\.razor$/);
+    assert.strictEqual(vscode.window.activeTextEditor!.viewColumn, 2);
+
+    // The address started for the name to finish.
+    addPosted.length = 0;
+    await vscode.commands.executeCommand('izzy.pages.newUnder', { route: deals });
+    const sent = addPosted.find((m) => (m as { type: string }).type === 'item') as { item: string; initial?: { Route?: string } };
+    assert.deepStrictEqual([sent.item, sent.initial], ['page', { Route: 'deals/' }]);
+    closeAdd();
+
+    // Names: a C# one that isn't taken.
+    assert.match((await nameProblem(deals.uri, 'deal list')) ?? '', /C# name/);
+    assert.match((await nameProblem(deals.uri, 'Detail')) ?? '', /already in this folder/);
+    assert.strictEqual(await nameProblem(deals.uri, 'DealList'), undefined);
+    // The tests run without the C# extension, which does the renaming: said, and nothing written.
+    await vscode.commands.executeCommand('izzy.pages.rename', { route: deals, to: 'DealList' });
+    assert.ok(shown.some((s) => /needs the C# extension/.test(s.message)), shownText());
+    // Delete asks first, and dismissed it deletes nothing.
+    await vscode.commands.executeCommand('izzy.pages.delete', { route: deals });
+    assert.ok(shown.some((s) => /^Delete Index\.razor\?$/.test(s.message)), shownText());
+    assert.deepStrictEqual(differences(), []);
   });
 
   test('the Preview’s relay keeps the app’s own whole addresses in the relay (a ?dialog= link)', async () => {

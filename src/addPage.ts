@@ -76,10 +76,21 @@ export interface AddCrud { models: CrudModelInfo[]; settings: Record<string, Set
 export interface CrudModelInfo extends CrudModel {
   key?: string;
   contexts?: string[];
-  columns?: { name: string; property?: string; label: string; kind: string; type?: string; shown: boolean; required: boolean; readOnly?: boolean; neededFor: string[]; searchable: boolean; searchDefault: boolean; filter: string | null; filterDefault: boolean }[];
+  /** `values`: a choice's, in its order; `view`: what a view can ask of it (and, with `canBeEmpty`, whether it's empty);
+   *  `bulk`, `board`, `boardNone` (its board has a Not set column), `boardReason`, `boardCard`, `importKey`: what the
+   *  list's settings can use it for (hand-off 70). */
+  columns?: { name: string; property?: string; label: string; kind: string; type?: string; shown: boolean; required: boolean; readOnly?: boolean; neededFor: string[]; searchable: boolean; searchDefault: boolean; filter: string | null; filterDefault: boolean;
+    values?: { name: string; label: string }[]; view?: 'choice' | 'yesNo' | 'account' | null; canBeEmpty?: boolean; bulk?: boolean; board?: boolean; boardNone?: boolean; boardReason?: boolean; boardCard?: boolean; importKey?: boolean; unique?: boolean }[];
+  /** People type the key, so an import can find a record by it. */
+  keyImport?: boolean;
+  /** The settings izzy made this model's pages with, by their names with a small first letter; null when it hasn't. */
+  made?: Record<string, string | string[]> | null;
   /** What it links to: the column a linked record is shown by (`display`) and the ones it could be. */
   references?: { name: string; property: string; target: string; display: string | null; displayChoices: string[] }[];
 }
+
+/** What a report counts by, adds up or breaks down by: the model's fields for it, and izzy's pick (`none` for none). */
+export interface ReportChoice { choices: { name: string; label: string }[]; default: string }
 
 /** A page template or a block as izzy describes it (`show page|block <id> --json`): what it is, needs and asks. */
 export interface PageTemplate {
@@ -87,6 +98,8 @@ export interface PageTemplate {
   /** izzy's picture, light and dark at 1× and 2× with the size to show it at, and its screens (each with a thumbnail). */
   picture?: Picture | null;
   screens: (Picture & { thumb: string; thumbDark: string; caption: string })[];
+  /** A block's picture for each of its layouts (`layoutPictures`), drawn instead of `picture`. */
+  layouts?: Record<string, Picture>;
   requires: string[]; considerations: string[];
   settings: Record<string, SettingSchema>;
   /** A page template in an app (hand-off 52, 53): whether izzy would add it (`reason` when not), what the app lacks for
@@ -95,6 +108,24 @@ export interface PageTemplate {
   fits?: boolean; reason?: string | null; missing?: string[];
   has?: { files: string[]; route?: string; mode?: string; starter?: boolean }[] | null;
   access?: { policy: string; roles: string[] } | null;
+  /** Where the page goes with its default settings; null when it has no address of its own (hand-off 69). */
+  route?: string | null;
+  /** The migration its tables need, by the name izzy suggests; null with no tables, or when the app has them. */
+  migration?: string | null;
+  /** Reports, in an app: the models a report can be made for, with izzy's pick for each choice; `note` says why one can't. */
+  models?: { name: string; note?: string | null; contexts?: string[]; route: string; date: ReportChoice; amount: ReportChoice; by: ReportChoice }[];
+}
+
+/** A block's picture for each layout, by the site's naming (`img/blocks/cta.webp` → `img/blocks/cta/split.webp`, one
+ *  file at 2×): izzy gives one picture per block. Stopgap until hand-off 74 gives them on the setting. */
+export function layoutPictures(picture: Picture | null | undefined, layout: SettingSchema | undefined): Record<string, Picture> | undefined {
+  const base = /^(.*\/img\/blocks\/[\w-]+)\.webp$/.exec(picture?.light ?? '')?.[1];
+  const names = (layout?.enum ?? []).map(String);
+  if (!picture || !base || names.length < 2) { return undefined; }
+  return Object.fromEntries(names.map((n) => {
+    const file = `${base}/${n.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase()}`;
+    return [n, { light: `${file}.webp`, dark: `${file}-dark.webp`, width: picture.width, height: picture.height }];
+  }));
 }
 
 /** What the page needs to know about the app to check settings before izzy runs, and to offer its choices. */
@@ -358,14 +389,17 @@ async function load() {
  *  has (asked again: its kept answers are from before the change). */
 async function appChanged(c: NonNullable<typeof current>) {
   const [app, templates] = await Promise.all([c.host.app(c.project).catch(() => undefined), c.host.templates(c.project, true).catch(() => undefined)]);
+  // The models too: what izzy made a model's pages with is where the next run starts.
+  const crud = await c.host.crud(c.project).catch(() => undefined);
   if (current !== c) { return; }
   if (app) { c.view.app = app; }
   if (templates) { c.view.templates = templates; }
-  post({ type: 'app', app: c.view.app, templates: c.view.templates });
+  if (crud) { c.view.crud = crud; }
+  post({ type: 'app', app: c.view.app, templates: c.view.templates, crud: c.view.crud });
 }
 
 /** "the page Invoices", "the component ContactCard": what the review and Undo call it. */
-export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[], blocks?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${String(values.Model ?? '')}`
+export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[], blocks?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${values.Sample ? 'sample customers' : Array.isArray(values.Models) ? values.Models.join(', ') : String(values.Model ?? '')}`
   : isTpl(id) ? (templates?.find((t) => `tpl:${t.id}` === id)?.name ?? id.slice(4))
   : isBlk(id) ? (blocks?.find((b) => `blk:${b.id}` === id)?.name ?? id.slice(4))
   : `the ${id === 'page' ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`);

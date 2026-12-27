@@ -31,7 +31,8 @@
   const icon = (name, cls = '') => `<vscode-icon name="${name}" class="${cls}"></vscode-icon>`;
   /** A codicon drawn by the font at once: Elements' icons draw a frame or two after the page is rebuilt, so the list's blinked on every pick. */
   const glyph = (name, cls = '') => `<span class="codicon codicon-${name} ${cls}" aria-hidden="true"></span>`;
-  const cmdHtml = (text) => (!text ? '' : String(text).split(' ').map((w) => `<span class="w">${esc(w)}</span>`).join(' '));
+  // A word stays whole on one line, but a list of views breaks after its commas.
+  const cmdHtml = (text) => (!text ? '' : String(text).split(' ').map((w) => (w.length > 40 ? esc(w).replace(/,/g, ',<wbr>') : `<span class="w">${esc(w)}</span>`)).join(' '));
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   const base = (p) => String(p).split('/').pop();
@@ -61,14 +62,18 @@
   // ------------------------------------------------------------ New Blank Page and New Component
 
   const izzyOf = (i) => view?.settings?.[i] || {};
-  const name = () => (isCrud(item) ? String(C().Model ?? '') : isTpl(item) || isBlk(item) ? item : String(E(item).Name ?? '').trim());
+  const name = () => (isCrud(item) ? sample() ? 'Customer' : String(C().Model ?? '') : isTpl(item) || isBlk(item) ? item : String(E(item).Name ?? '').trim());
   const typeParams = () => (E('razor').TypeParam ? ['TItem'] : []);
   /** The page's address as izzy will make it: the one typed, else from the name. */
   const routeOf = () => {
     const typed = String(E('page').Route ?? '').trim();
     const n = String(E('page').Name ?? '').trim();
+    if (under1()) { return n ? '/' + typed.replace(/^\/+/, '') + kebabRoute(n) : ''; }
     return typed ? '/' + typed.replace(/^\/+/, '') : n ? '/' + kebabRoute(n) : '';
   };
+  /** The address typed ends with / ("deals/", as the Site Map's New Page Under This One… starts it): the name finishes it. */
+  const under1 = () => /[^/\s]\/+$/.test(String(E('page').Route ?? '').trim());
+  const routeNote = () => (!under1() ? 'Leave it empty and izzy makes it from the name.' : routeOf() ? `The page will be at ${routeOf()}.` : 'The page’s name finishes the address.');
   const defaultLayout = () => view?.app?.defaultLayout || '';
   const showLayout = () => (view?.app?.layouts?.length || 0) > 1;
   const showAccess = () => !!view?.app?.signIn;
@@ -100,6 +105,7 @@
       if (n === 'Layout') { if (v && v !== defaultLayout()) { out[n] = v; } continue; }
       if (s.type === 'boolean') { if (v === true || v === 'true') { out[n] = true; } continue; }
       const t = String(v ?? '').trim();
+      if (n === 'Route' && i === 'page' && under1()) { if (routeOf()) { out[n] = routeOf().slice(1); } continue; }
       if (t && t !== String(s.default ?? '')) { out[n] = n === 'Route' ? t.replace(/^\/+/, '') : t; }
     }
     return out;
@@ -139,7 +145,7 @@
     }
     return p;
   }
-  const LABELS = { Admins: 'email', Title: 'title', StatusPage: 'status page', Name: 'name', Route: 'route', Folder: 'folder', Parameters: 'parameters', Model: 'model', Actions: 'actions', Address: 'address', Words: 'words', __line: 'line', SettingsRoute: 'address', PageName: 'name' };
+  const LABELS = { Admins: 'email', Title: 'title', StatusPage: 'status page', Name: 'name', Route: 'route', Folder: 'folder', Parameters: 'parameters', Model: 'model', Actions: 'actions', Address: 'address', Words: 'words', __line: 'line', SettingsRoute: 'address', PageName: 'name', Views: 'views', Bulk: 'bulk actions', Board: 'board', Import: 'import', Search: 'search', Filters: 'filters' };
   const ready = () => !!name() && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady()) && (!isTpl(item) || tplReady()) && (!isBlk(item) || blkReady());
 
   /** The Add button waits for izzy's preview of the values shown (Israel, Dec 6: it turned on, then izzy refused the address
@@ -176,7 +182,7 @@
       ${under('Access', policies.length && !policies.includes(access) ? `You can also pick one of the app’s policies: ${policies.join(', ')}.` : '')}</div>` : '';
     const folder = `<div class="f" data-field="Folder">${lab('Folder')}${folderField('Folder', E(i).Folder ?? '', usualFolder(s.Folder))}${under('Folder')}</div>`;
     let h = `<div class="f" data-field="Name">${lab('Name')}${textField('Name', E(i).Name ?? '', 'Name')}${under('Name', 'Use a C# name, like InvoiceList.')}</div>
-      <div class="f" data-field="Route">${lab('Route')}${textField('Route', E(i).Route ?? '', 'Route', routeOf() && !E(i).Route ? routeOf() : '', 'class="mono"')}${under('Route', 'Leave it empty and izzy makes it from the name.')}</div>`;
+      <div class="f" data-field="Route">${lab('Route')}${textField('Route', E(i).Route ?? '', 'Route', routeOf() && !E(i).Route ? routeOf() : '', 'class="mono"')}${under('Route', routeNote())}</div>`;
     h += narrow ? modeHtml : `<div class="grid2">${modeHtml}${layoutHtml}</div>`;
     h += `<div class="f" data-field="Nav">${lab('Navigation')}<div class="cbn">${check('Nav', 'Add it to the navigation', nav, view.app?.nav ? '' : 'disabled')}<p class="help" id="navNote">${esc(navNote)}</p></div></div>`;
     if (!narrow) { h += accessHtml; }
@@ -242,21 +248,32 @@
   const modeOf = () => (item === 'crudPages' ? 'Pages' : 'Grid');
   const models = () => view?.crud?.models || [];
   const modelBy = (n) => models().find((m) => m.name === n);
-  const modelOf = () => modelBy(C().Model);
+  const modelOf = () => (C().Sample && !C().Several ? undefined : modelBy(C().Model));
   const isPro = () => !!view?.account?.pro;
   /** "Pro" is shown unless the plan is Pro: the preview opens Pro features but keeps their labels. */
   const labelPro = () => view?.account?.label ?? !view?.account?.pro;
   const signedIn = () => !view?.account || view.account.signedIn;
   const several = () => !!C().Several;
   /** The models the run is for: the ticked ones with Several at once, else the one picked. */
-  const picked = () => (several() ? (C().Models || []).filter((n) => modelBy(n)?.modes.length) : C().Model ? [C().Model] : []);
+  /** Start with sample data: izzy writes a Customer class and 25 customers in memory, so there's no model to pick. */
+  const sample = () => !!C().Sample && !several();
+  const SAMPLE = { Name: 'Customers', Singular: 'Customer', Plural: 'Customers', Route: 'customers', Store: 'Memory' };
+  const picked = () => (sample() ? [] : several() ? (C().Models || []).filter((n) => modelBy(n)?.modes.length) : C().Model ? [C().Model] : []);
   /** The model section 1's fields, address and words are for: the tab's with Several at once. */
-  const tabModel = () => (several() ? (picked().includes(C().Tab) ? C().Tab : picked()[0]) : C().Model);
+  const tabModel = () => (sample() ? '' : several() ? (picked().includes(C().Tab) ? C().Tab : picked()[0]) : C().Model);
   const msetOf = (n) => crudModels[n]?.settings || null;
   const mset = () => msetOf(C().Model);
   /** A model's default for a setting, else izzy's for no model. */
-  const cdefOf = (m, n) => { const d = (msetOf(m)?.[n] ?? izzyOf('crudGrid')[n])?.default; return d === undefined || d === null ? '' : d; };
-  const cdef = (n) => cdefOf(C().Model, n);
+  const MADE = { Name: 'name', Singular: 'singular', Plural: 'plural', Route: 'route', Store: 'store', Render: 'render', FilterStyle: 'filterStyle', Actions: 'actions', Context: 'context', Access: 'access' };
+  const cdefOf = (m, n) => {
+    if (sample() && SAMPLE[n]) { return SAMPLE[n]; }
+    // Pages izzy made before: their own settings, which a later run keeps (hand-off 70's `made`).
+    const was = MADE[n] && madeOf(m)?.[MADE[n]];
+    if (was) { return Array.isArray(was) ? was.join(',') : was; }
+    const d = (msetOf(m)?.[n] ?? izzyOf('crudGrid')[n])?.default;
+    return d === undefined || d === null ? '' : d;
+  };
+  const cdef = (n) => cdefOf(sample() ? '' : C().Model, n);
   /** A setting as shown: typed, else the default. */
   const cval = (n) => (n in C() ? C()[n] : cdef(n));
   const ACTIONS = ['View', 'Add', 'Edit', 'Delete'];
@@ -279,7 +296,7 @@
       delete c.ModelPath;
       if (m?.modes.length) { pickModel(m.name); }
     }
-    if (!modelOf()?.modes.length) { const first = models().find((x) => x.modes.length); if (first) { c.Model = first.name; } else { delete c.Model; } }
+    if (!C().Sample && !modelOf()?.modes.length) { const first = models().find((x) => x.modes.length); if (first) { c.Model = first.name; } else { delete c.Model; } }
     modelPicked();
   }
   function pickModel(n) {
@@ -289,10 +306,12 @@
       for (const x of C().Models) { ask(x); }
       return;
     }
-    if (C().Model === n) { return; }
+    if (C().Model === n && !C().Sample) { return; }
+    delete C().Sample;
     delete C().Switched;
     for (const k of PER_MODEL) { delete C()[k]; }
     C().Model = n;
+    listOpen = ''; viewEdit = -1; addingTo = '';
     showAllFields = false;
     modelPicked();
   }
@@ -300,7 +319,7 @@
   /** A model picked: its settings asked for once; a mode it can't use switches to one it can. */
   function modelPicked() {
     const m = modelOf();
-    if (!m) { return; }
+    if (!m || sample()) { return; }
     ask(m.name);
     if (isCrud(item) && m.modes.length && !m.modes.includes(modeOf())) {
       const to = m.modes[0] === 'Pages' ? 'CRUD Pages' : 'CRUD Data Grid';
@@ -334,17 +353,22 @@
   const keyOf = (m) => { const mm = modelBy(m); return mm?.key ? (mm.columns || []).find((c) => c.name === mm.key) || { name: mm.key, type: '' } : null; };
   const refOf = (m, c) => (modelBy(m)?.references || []).find((r) => r.name === c.name || r.property === c.property);
   const choices = (m, n) => colsOf(m).filter((c) => (n === 'Search' ? c.searchable : !!c.filter)).map((c) => c.name);
-  const usual = (m, n) => colsOf(m).filter((c) => (n === 'Search' ? c.searchDefault : c.filterDefault)).map((c) => c.name);
+  const usual = (m, n) => (madeOf(m)?.[n === 'Search' ? 'search' : 'filters'] ? madeList(m, n === 'Search' ? 'search' : 'filters') : izzyPicks(m, n));
+  const izzyPicks = (m, n) => colsOf(m).filter((c) => (n === 'Search' ? c.searchDefault : c.filterDefault)).map((c) => c.name);
   const per = (k) => (C()[k] ||= {});
   /** The columns in the order shown: the person's, else the model's. */
-  const orderOf = (m) => { const all = colsOf(m).map((c) => c.name); const o = per('order')[m]; return o ? [...o.filter((x) => all.includes(x)), ...all.filter((x) => !o.includes(x))] : all; };
+  const orderOf = (m) => { const all = colsOf(m).map((c) => c.name); const o = per('order')[m] ?? madeColumns(m); return o ? [...o.filter((x) => all.includes(x)), ...all.filter((x) => !o.includes(x))] : all; };
   /** Columns the form has to fill while people add or edit: always in. */
   const needed = (m) => { const a = actions().map((x) => x.toLowerCase()); return colsOf(m).filter((c) => c.neededFor?.some((x) => a.includes(x))).map((c) => c.name); };
-  const columnsOn = (m) => { const off = per('off')[m] || []; return orderOf(m).filter((x) => !off.includes(x) || needed(m).includes(x)); };
+  /** The columns left out: the person's choice, else the ones izzy's pages left out. */
+  const offOf = (m) => per('off')[m] ?? (madeColumns(m) ? colsOf(m).map((c) => c.name).filter((x) => !madeColumns(m).includes(x)) : []);
+  const columnsOn = (m) => { const off = offOf(m); return orderOf(m).filter((x) => !off.includes(x) || needed(m).includes(x)); };
   const listOf = (m, n) => (per(n)[m] ?? usual(m, n));
-  const displayOf = (m, c) => { const r = refOf(m, c); return r ? per('display')[r.target] ?? r.display ?? '' : ''; };
+  const displayOf = (m, c) => { const r = refOf(m, c); return r ? per('display')[r.target] ?? shownBy(m, r) : ''; };
+  /** The field a link is shown by when the person hasn't picked one: the made pages' own, else izzy's. */
+  const shownBy = (m, r) => madeList(m, 'display').map((x) => x.split('=')).find(([t]) => t === r.target)?.[1] ?? r.display ?? '';
   /** A model's own choices differ from izzy's: its tab says "changed". */
-  const modelChanged = (m) => !!(per('order')[m] || (per('off')[m] || []).length || per('Search')[m] || per('Filters')[m] || iconOf(m) || WORDS.some((n) => wordChanged(m, n)));
+  const modelChanged = (m) => !!(per('order')[m] || (per('off')[m] || []).length || Object.keys(listChanges(m)).length || per('Search')[m] || per('Filters')[m] || iconOf(m) || WORDS.some((n) => wordChanged(m, n)));
 
   // With Several at once, each model's address and words are its own (izzy's --route Deal=… since alpha.34, hand-off 51).
   const WORDS = ['Route', 'Plural', 'Singular'];
@@ -383,13 +407,12 @@
   function crudValues() {
     const c = C(), v = {};
     const ms = picked();
-    if (!ms.length) { return v; }
-    if (several() && ms.length > 1) { v.Models = ms; } else { v.Model = ms[0]; }
+    if (sample()) { v.Sample = true; } else if (!ms.length) { return v; } else if (several() && ms.length > 1) { v.Models = ms; } else { v.Model = ms[0]; }
     v.Mode = modeOf();
-    if (v.Mode === 'Pages' && c.Part && !v.Models) { v.Part = c.Part; }
+    if (v.Mode === 'Pages' && c.Part && !v.Models && !v.Sample) { v.Part = c.Part; }
     if ('Actions' in c) { const a = ACTIONS.filter((x) => actions().includes(x)).join(','); if (a !== String(cdef('Actions'))) { v.Actions = a; } }
     // The address and words: one value for one model, Model=value for each model that differs with several.
-    for (const m of ms) {
+    for (const m of sample() ? [''] : ms) {
       for (const n of WORDS) {
         if (!wordChanged(m, n)) { continue; }
         const t = n === 'Route' ? bareRoute(typedWord(m, n)) : String(typedWord(m, n)).trim();
@@ -406,16 +429,16 @@
     }
     const t = String(c.Connection ?? '').trim();
     if (t) { v.Connection = t; }
-    const icons = ms.filter(iconOf).map((m) => (v.Models ? `${m}=${IzzyIcons.bare(iconOf(m))}` : IzzyIcons.bare(iconOf(m))));
+    const icons = (sample() ? [''] : ms).filter(iconOf).map((m) => (v.Models ? `${m}=${IzzyIcons.bare(iconOf(m))}` : IzzyIcons.bare(iconOf(m))));
     if (icons.length) { v.Icon = icons.join(','); }
     if (c.Layout && c.Layout !== defaultLayout()) { v.Layout = c.Layout; }
     for (const n of ['Store', 'Render', 'FilterStyle', 'Context']) { if (n in c && c[n] !== '' && c[n] !== cdef(n)) { v[n] = c[n]; } }
     if (c.Nav === false) { v.Nav = false; }
-    if (c.PerAction) { for (const n of ['ViewPolicy', 'EditPolicy', 'AddPolicy', 'DeletePolicy']) { if (c[n]) { v[n] = c[n]; } } } else if (c.Access) { v.Access = c.Access; }
+    if (c.PerAction) { for (const n of ['ViewPolicy', 'EditPolicy', 'AddPolicy', 'DeletePolicy']) { if (c[n]) { v[n] = c[n]; } } } else if (c.Access && c.Access !== cdef('Access')) { v.Access = c.Access; }
     // Per model: the columns, the search's and the filters'; izzy takes each as one comma list (Model=… with several).
     const tagged = (m, list) => (v.Models ? `${m}=${list}` : list);
     for (const m of ms) {
-      const on = columnsOn(m), all = colsOf(m).map((x) => x.name);
+      const on = columnsOn(m), all = madeColumns(m) ?? colsOf(m).map((x) => x.name);
       if (on.join() !== all.join()) { (v.Columns ||= []).push(tagged(m, on.join(','))); }
       for (const n of ['Search', 'Filters']) {
         const mine = per(n)[m];
@@ -425,8 +448,14 @@
         if (now.join() === was.join()) { continue; }
         (v[n] ||= []).push(tagged(m, now.length ? now.join(',') : 'none'));
       }
+      for (const [n, t] of Object.entries(listChanges(m))) { (v[n] ||= []).push(tagged(m, t)); }
     }
-    const display = Object.entries(per('display')).filter(([t, col]) => ms.some((m) => (modelBy(m)?.references || []).some((r) => r.target === t && r.display !== col)));
+    // The list alone has no form, so izzy turns Add, Edit and Delete off unless they're named: bulk actions and import need them.
+    if (v.Part === 'List' && (v.Bulk || v.Import) && !v.Actions) { v.Actions = ACTIONS.filter((x) => actions().includes(x)).join(','); }
+    // Pages made before under another name than izzy's own: named, so this run changes them.
+    const was = !v.Models && madeOf(ms[0])?.name;
+    if (was && !v.Name && was !== String(msetOf(ms[0])?.Name?.default ?? was)) { v.Name = was; }
+    const display = Object.entries(per('display')).filter(([t, col]) => ms.some((m) => (modelBy(m)?.references || []).some((r) => r.target === t && shownBy(m, r) !== col)));
     if (display.length) { v.Display = display.map(([t, col]) => `${t}=${col}`).join(','); }
     return v;
   }
@@ -434,7 +463,7 @@
   function crudProblems() {
     const p = {};
     const ms = crudModels[C().Model];
-    if (ms?.error) { p.Model = { text: ms.error }; }
+    if (ms?.error && !sample()) { p.Model = { text: ms.error }; }
     if (several() && picked().length < 1) { p.Model = { text: 'Tick at least one model.' }; }
     // An address has no spaces: the tab's under its Address, another ticked model's under the list, named.
     const spaced = picked().filter((m) => /\s/.test(String(typedWord(m, 'Route') ?? '').trim()));
@@ -448,9 +477,10 @@
       if (!several() || whose === tabModel()) { p.Route = { text: taken }; } else if (!p.Model) { p.Model = { text: whose ? `${whose}: ${taken} Open the ${whose} tab.` : taken }; }
     }
     if (!actions().length) { p.Actions = { text: 'Pick at least View.' }; }
+    listProblems(p);
     return p;
   }
-  const crudReady = () => picked().length > 0 && picked().every((m) => msetOf(m)) && !gates().length;
+  const crudReady = () => (sample() || picked().length > 0) && picked().every((m) => msetOf(m)) && !gates().length;
 
   /** What stops Review Changes before izzy runs: no account, or a Pro choice without Pro. Each says why and the way on. */
   function gates() {
@@ -463,6 +493,12 @@
     if (modeOf() === 'Pages') {
       g.push({ html: `<b>CRUD Pages is in IzzyBlazor Pro.</b> A list with filters, a page for each ${esc(one)} and a form page, for models with many fields. Your settings stay as they are; Data Grid makes one page from them now.`,
         acts: btn('getPro', 'Get Pro…') + btn('useGrid', 'Use Data Grid', true), bar: 'CRUD Pages needs Pro. CRUD Data Grid would make one page from these settings.' });
+    }
+    const extras = listPro().map((n) => (n === 'Import' ? 'import' : LIST_NAMES[n].toLowerCase()));
+    if (extras.length) {
+      const one1 = extras.length === 1 && extras[0] !== 'views' && extras[0] !== 'bulk actions';
+      g.push({ html: `<b>${cap(andList(extras))} ${one1 ? 'is' : 'are'} in IzzyBlazor Pro.</b> You can try the settings here. To add the pages, get Pro or turn ${one1 ? 'it' : 'them'} off.`,
+        acts: btn('getPro', 'Get Pro…') + btn('listOff', one1 ? 'Turn It Off' : 'Turn Them Off', true), bar: `${cap(andList(extras))} ${one1 ? 'needs' : 'need'} Pro.` });
     }
     if (several()) {
       g.push({ html: '<b>Several models at once is in IzzyBlazor Pro.</b> Your settings stay as they are; one model at a time is free.',
@@ -489,7 +525,8 @@
   /** The addresses izzy's model list says the pages would take from another page (`routeTaken`), for the mode and page
    *  picked, while the model keeps izzy's address; "" when none. The list's own address counts in every mode. */
   function takenOf(m) {
-    if (String(typedWord(m, 'Route') ?? '').trim()) { return []; }
+    // An address typed, or the one izzy's own pages have already, is the preview's to refuse.
+    if (String(typedWord(m, 'Route') ?? '').trim() || madeOf(m)?.route) { return []; }
     const part = several() ? '' : String(C().Part || '');
     const fits = (r) => (part === 'List' ? !r.includes('{') : part === 'Details' ? /\{[^}]+\}$/.test(r) : part === 'Form' ? /\/(new|edit)$/.test(r) : true);
     return (modelBy(m)?.routeTaken || []).filter((t) => (t.modes || []).includes(modeOf()) && fits(t.route));
@@ -511,27 +548,29 @@
     if (!s || typeof s !== 'object' || !s.error || s.key !== JSON.stringify(izzyValues(item)) || !/is already the route of/.test(s.error)) { return ''; }
     return String(s.error).replace(/is already the route of/, 'is already the address of').replace(/\s*Choose another --route\.?\s*$/, ' Pick another address.');
   }
-  const sec = (n, title, sub) => `<div class="sec"><span class="num">${n}</span><div><h3 class="st">${esc(title)}</h3><p class="dim">${esc(sub)}</p></div></div>`;
+  const sec = (n, title, sub, extra = '') => `<div class="sec"><span class="num">${n}</span><div><h3 class="st">${esc(title)}${extra ? ` ${extra}` : ''}</h3><p class="dim">${esc(sub)}</p></div></div>`;
 
   function crudHtml() {
-    if (!models().length) { return noModelsHtml(); }
+    if (!models().length && !sample()) { return noModelsHtml(); }
     if (!signedIn()) { return `<div class="dimmed">${modelsHtml()}</div>`; }
     const m = modelOf();
     let h = sec(1, 'Model', several() ? 'Tick the models; each one’s fields, address and words are set below the list.' : 'Pick the records the pages are for and the fields they show.') + modelsHtml();
-    if (!m && !several()) { return h; }
+    if (!m && !several() && !sample()) { return h; }
     h += several() ? tabsHtml() : '';
     const tm = tabModel();
     if (tm) { h += fieldsHtml(tm); }
     if (several() && tm) { h += modelWords(tm); }
     h += `<div class="divider"></div>` + sec(2, 'Pages', 'Choose what gets made and who may use it.') + pagesHtml();
-    h += `<div class="divider"></div>` + detailsHtml();
+    const list = listHtml3();
+    if (list) { h += `<div class="divider"></div>${list}`; }
+    h += `<div class="divider"></div>` + detailsHtml(list ? 4 : 3);
     return h;
   }
 
   function noModelsHtml() {
     const t = view.tables;
-    const says = t && t.count ? `${esc(t.provider)} has ${plural(t.count, 'table', 'tables')}: make models from them in Configure › Database › Tables, or write a class.` : 'Make models from the database’s tables in Configure › Database › Tables, or write a class.';
-    return card(`<b>Your app has no model classes yet.</b> CRUD lists a class’s records. ${says}`, `<vscode-button id="toTables">Make Models from Tables…${pro() ? ` ${pro()}` : ''}</vscode-button>${btn('toDb', 'Open Configure › Database', true)}`)
+    const says = t && t.count ? `${esc(t.provider)} has ${plural(t.count, 'table', 'tables')}: for models of your own, make them from the tables or write a class.` : 'For models of your own, make them from the database’s tables or write a class.';
+    return card(`<b>Your app has no model classes yet.</b> Start with sample data to see the pages now. ${says}`, `${btn('useSample', 'Start with Sample Data')}<vscode-button secondary id="toTables">Make Models from Tables…${pro() ? ` ${pro()}` : ''}</vscode-button>${btn('toDb', 'Open Settings › Database', true)}`)
       + `<div class="f" data-field="Model">${lab('Model')}<div class="mbox empty dim">The app has no model classes.</div></div>`;
   }
 
@@ -542,7 +581,7 @@
     const sev = several();
     const rows = shown.map((m) => {
       const usable = m.modes.length > 0;
-      const on = sev ? (C().Models || []).includes(m.name) : m.name === C().Model;
+      const on = sev ? (C().Models || []).includes(m.name) : !sample() && m.name === C().Model;
       const cs = (m.columns || []).filter((c) => c.shown);
       const links = (m.references || []).map((r) => r.target).filter((x, i, a) => a.indexOf(x) === i);
       const facts = `${plural(cs.length, 'field', 'fields')}${links.length ? ` · links ${links.slice(0, 3).join(', ')}${links.length > 3 ? '…' : ''}` : ''}`;
@@ -556,28 +595,38 @@
       return `<div class="mrow ${on ? 'on' : ''} ${usable ? '' : 'off'}" role="${sev ? 'checkbox' : 'radio'}" aria-checked="${on}" aria-disabled="${!usable}" tabindex="${usable ? 0 : -1}" data-model="${esc(m.name)}" title="${esc(tip)}">
         ${mark}<div class="mtext"><div><b>${esc(m.name)}</b></div>${note}</div><div class="mchips">${chips}</div></div>`;
     }).join('');
+    const smp = sev || f ? '' : `<div class="mrow ${sample() ? 'on' : ''}" id="sampleRow" role="radio" aria-checked="${sample()}" tabindex="0"><span class="mrd ${sample() ? 'on' : ''}"></span><div class="mtext"><div><b>Start with sample data</b></div><div class="mf">izzy makes a Customer class and 25 customers, kept in memory.</div></div></div>`;
     const t = view.tables;
     const foot = t && t.noModel.length ? `<div class="mfoot">${icon('database', 'dim')}<span>${plural(t.noModel.length, 'table has', 'tables have')} no model: ${esc(t.noModel.slice(0, 4).join(', '))}${t.noModel.length > 4 ? '…' : ''}.</span><vscode-button secondary id="toTables">Make Models from Tables…${pro() ? ` ${pro()}` : ''}</vscode-button></div>` : '';
     return `<div class="f mod" data-field="Model">${lab('Model')}
       <div class="mtop"><vscode-textfield id="mfilter" value="${esc(filterText)}" placeholder="Filter the ${all.length} models" aria-label="Filter the models"></vscode-textfield>
         <vscode-checkbox id="several" label="Several at once" ${sev ? 'checked' : ''}></vscode-checkbox>${pro()}</div>
-      <div class="mbox" role="${sev ? 'group' : 'radiogroup'}" aria-label="Model">${rows || `<div class="mnone dim">No model is called “${esc(filterText)}”.</div>`}${foot}</div>
-      ${under('Model', pickedNote() || MODEL_HELP)}</div>`;
+      <div class="mbox" role="${sev ? 'group' : 'radiogroup'}" aria-label="Model">${smp}${rows || (!all.length ? '' : `<div class="mnone dim">No model is called “${esc(filterText)}”.</div>`)}${foot}</div>
+      ${under('Model', modelHelp())}</div>`;
   }
 
+  /** The line under the model list: the sample's, what izzy made before, izzy's note, or what the list is. */
+  const modelHelp = () => {
+    if (sample()) { return 'izzy writes Data/Customer.cs and Data/CustomerSamples.cs. Changes to the customers are lost when the app stops.'; }
+    const m = tabModel(), was = m && madeOf(m);
+    return [was ? `izzy made these pages for ${m} before, at ${plainAddress(was.route || cdefOf(m, 'Route'))}. The settings below start from them.` : '', pickedNote()].filter(Boolean).join(' ') || MODEL_HELP;
+  };
   const MODEL_HELP = 'Every model class in the app. A label shows only where one is different: Pages only, or why it can’t be used.';
 
   /** The ticked models in the list's order, not the order they were ticked. */
   const tabOrder = () => { const ms = picked(); return models().map((m) => m.name).filter((n) => ms.includes(n)); };
+
+  /** What a model's tab says about it: it has a board, or its settings differ from izzy's. */
+  const tabMark = (m) => (modeOf() === 'Pages' && !ruledOut(m, 'Board') && lset(m, 'Board') ? ' <span class="dim">· board</span>' : modelChanged(m) ? ' <span class="dim">· changed</span>' : '');
 
   /** Which ticked model section 1 shows: tabs for up to four, else a dropdown with ‹ › (Israel, Dec 6: eleven tabs ran off the page). */
   function tabsHtml() {
     const ms = tabOrder();
     if (!ms.length) { return ''; }
     const tm = tabModel();
-    const all = `sections 2 and 3 apply to all ${plural(ms.length, 'model', 'models')}.`;
+    const all = `sections 2 and 4 apply to all ${plural(ms.length, 'model', 'models')}.`;
     if (ms.length <= 4) {
-      return `<div class="mtabs" role="tablist">${ms.map((m) => `<button role="tab" aria-selected="${m === tm}" data-tab="${esc(m)}">${esc(m)}${modelChanged(m) ? ' <span class="dim">· changed</span>' : ''}</button>`).join('')}</div>
+      return `<div class="mtabs" role="tablist">${ms.map((m) => `<button role="tab" aria-selected="${m === tm}" data-tab="${esc(m)}">${esc(m)}${tabMark(m)}</button>`).join('')}</div>
       <p class="help tabnote">Settings in this section are for ${esc(tm)}; ${all}</p>`;
     }
     const i = Math.max(0, ms.indexOf(tm));
@@ -607,14 +656,17 @@
         : `<span class="cbx on fixed" aria-hidden="true">${icon('check')}</span>`;
       return `<tr class="frow ${can ? 'drag' : ''}" data-row="${esc(n)}" ${can ? 'draggable="true"' : ''}>${td(can ? icon('gripper', 'grip') : '', 'g')}${td(box, 'b')}${td(esc(n))}${td(esc(type), 'mono dim')}${td(shownBy)}${td(inIt)}</tr>`;
     });
-    const cut = narrow && !showAllFields && rows.length > 6;
+    // A long table shows its first fields, and every link whose shown-by field can be picked; Show All has the rest.
+    const first = narrow ? 6 : 8;
+    const cut = !showAllFields && rows.length > first + 2;
+    const short = cut ? rows.filter((_, i) => i < first || (can && refOf(m, by[order[i]])?.displayChoices?.length > 1)) : rows;
     const keyRow = key ? `<tr>${td('', 'g')}${td(icon('key', 'dim'), 'b')}${td(esc(key.name))}${td(esc(key.type || ''), 'mono dim')}${td('')}${td('<span class="note">Key</span>')}</tr>` : '';
     const note = can ? `Ticked fields are the ${pages ? 'list’s' : 'grid’s'} columns, in this order: untick or drag to change.`
       : `The ${pages ? 'list' : 'grid'} shows ${plural(colsOf(m).length, 'column', 'columns')}: every field but the key. Picking, ordering and the field a link is shown by are Pro.`;
     return `<div class="f" data-field="Fields">${lab(`${m}’s fields`)}
       <div class="ftbox"><table class="ftbl"><thead><tr><th class="g"></th><th class="b"></th><th>Field</th><th>Type</th><th>Link shown by</th><th>In the ${where}</th></tr></thead>
-      <tbody>${keyRow}${(cut ? rows.slice(0, 6) : rows).join('')}
-      ${cut ? `<tr><td class="g"></td><td class="b"></td><td colspan="4"><button class="link" id="allFields">${rows.length - 6} more fields</button></td></tr>` : ''}</tbody></table></div>
+      <tbody>${keyRow}${short.join('')}
+      ${cut ? `<tr><td class="g"></td><td class="b"></td><td colspan="4"><button class="link" id="allFields">Show All ${rows.length} Fields</button></td></tr>` : ''}</tbody></table></div>
       <p class="help">${esc(note)}</p></div>`;
   }
 
@@ -626,6 +678,415 @@
       <div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Singular${textField('Singular', wordOf(m, 'Singular'), `${m}: singular`)}</label><label class="sublab">Plural${textField('Plural', wordOf(m, 'Plural'), `${m}: plural`)}</label></div>
         <p class="help" id="wordsNote">${esc(wordsNote(one, pl))}</p></div>`;
   }
+
+  // ------------------------------------------------------------ CRUD: 3 The list (crud-lists.md, concept A)
+  // Search, filters, views, bulk actions, a board and import: a row each, one open at a time. All but the filters' place
+  // are a model's own. What's picked is kept while something else rules it out (Edit turned off), and isn't sent then.
+
+  /** The settings izzy made the model's pages with (hand-off 70's `made`), when this run would make the same set again. */
+  function madeOf(m) {
+    const x = modelBy(m)?.made;
+    if (!x || String(x.mode) !== modeOf()) { return null; }
+    return several() && x.name && x.name !== String(msetOf(m)?.Name?.default ?? x.name) ? null : x;
+  }
+  const madeList = (m, k) => { const x = madeOf(m)?.[k]; const l = Array.isArray(x) ? x.map(String) : x ? String(x).split(',') : []; return l.length === 1 && l[0] === 'none' ? [] : l; };
+  /** The columns izzy's pages have now, in their order; null when izzy hasn't made them with a list of its own. */
+  const madeColumns = (m) => { const l = madeList(m, 'columns'); return l.length ? l : null; };
+
+  let listOpen = '';
+  let viewEdit = -1;
+  const can4 = (m, a) => actions().includes(a);
+  const enumsOf = (m, k) => colsOf(m).filter((c) => c.kind === 'enum' && c[k] && (c.values || []).length);
+  const colOf = (m, n) => colsOf(m).find((c) => c.name === n);
+  const oneOf = (m) => wordOf(m, 'Singular') || m;
+
+  // Views: { kind: 'by' | 'own', by, own: [{ name, conds: [{ f, v: [] }] }] }; a view with no conditions is All, izzy's name for every record.
+  const ALL = () => ({ name: 'All', conds: [] });
+  const isAll = (v) => !v.conds.length && v.name === 'All';
+  const condFields = (m) => colsOf(m).filter((c) => (c.view && (c.view !== 'choice' || (c.values || []).length)) || c.canBeEmpty);
+  /** What a condition's field can be asked for: izzy's words and the page's. */
+  function condValues(c) {
+    const none = c.canBeEmpty ? [['none', c.view === 'account' ? 'nobody' : 'empty']] : [];
+    if (c.view === 'choice') { return [...(c.values || []).map((x) => [x.name, x.label || x.name]), ...none]; }
+    if (c.view === 'yesNo') { return [['yes', 'yes'], ['no', 'no'], ...none]; }
+    if (c.view === 'account') { return [['me', 'the signed-in person'], ...none]; }
+    return none;
+  }
+  const byToOwn = (m, f) => [ALL(), ...(colOf(m, f)?.values || []).map((x) => ({ name: String(x.label || x.name).replace(/[,=]/g, ' ').replace(/\s+/g, ' ').trim(), conds: [{ f, v: [x.name] }] }))];
+  function parseViews(m, list) {
+    if (!list.length) { return null; }
+    if (list.length === 1 && !list[0].includes('=') && list[0] !== 'All') { return { kind: 'by', by: list[0], own: null }; }
+    const own = list.flatMap((t) => {
+      if (t === 'All') { return [ALL()]; }
+      const k = t.indexOf('=');
+      if (k < 0) { return byToOwn(m, t); }
+      return [{ name: t.slice(0, k), conds: t.slice(k + 1).trim().split(/\s+/).map((c) => { const [f, v = ''] = c.split(':'); return { f, v: v.split('+').filter(Boolean) }; }) }];
+    });
+    return { kind: 'own', by: enumsOf(m, 'view')[0]?.name || '', own };
+  }
+  const viewsText = (s) => (!s ? '' : s.kind === 'by' ? s.by : s.own.map((v) => (isAll(v) ? 'All' : `${v.name.trim()}=${v.conds.map((c) => `${c.f}:${c.v.join('+')}`).join(' ')}`)).join(','));
+
+  // A board: { by, cols: [names shown, in order] (null: every value), ask: { column: field }, card: [] (izzy's first two columns) }.
+  function parseBoard(m) {
+    const t = madeList(m, 'board').join(',');
+    if (!t) { return null; }
+    const [by, vals] = t.split(':');
+    return { by, cols: vals ? vals.split('+') : null, ask: Object.fromEntries(madeList(m, 'boardAsk').map((x) => x.split(':'))), card: madeList(m, 'boardCard') };
+  }
+  /** A board's columns: the field's values, after izzy's "Not set" when it can be empty. */
+  const boardValues = (m, by) => { const c = colOf(m, by); return [...(c?.boardNone ? [['none', 'Not set']] : []), ...(c?.values || []).map((x) => [x.name, x.label || x.name])]; };
+  const boardAll = (m, by) => boardValues(m, by).map(([x]) => x);
+  const boardCols = (m, b) => b.cols || boardAll(m, b.by);
+  const boardText = (m, b) => (!b ? '' : boardCols(m, b).join() === boardAll(m, b.by).join() ? b.by : `${b.by}:${boardCols(m, b).join('+')}`);
+  const askText = (m, b) => (!b ? '' : boardCols(m, b).filter((x) => b.ask[x]).map((x) => `${x}:${b.ask[x]}`).join(','));
+
+  // Import: { by: 'new' | 'one' | 'many', keys: [] }.
+  const parseImport = (l) => { const t = l.join(','); return !t ? null : t === 'new' ? { by: 'new', keys: [] } : { by: t.includes('+') ? 'many' : 'one', keys: t.split('+') }; };
+  const importText = (s) => (!s ? '' : s.by === 'new' || !s.keys.length ? 'new' : s.keys.join('+'));
+  /** The fields that can find a record: izzy's, and the key when people type it. */
+  const importKeys = (m) => [...(modelBy(m)?.keyImport ? [modelBy(m).key] : []), ...colsOf(m).filter((c) => c.importKey).map((c) => c.name)];
+  const bestKey = (m) => { const cs = colsOf(m).filter((c) => c.importKey); return modelBy(m)?.keyImport ? modelBy(m).key : (cs.find((c) => c.unique) || cs.find((c) => c.searchDefault) || cs[0])?.name || ''; };
+
+  /** What's picked for a model, else what its pages have now, else off (null). */
+  const START = {
+    Views: (m) => parseViews(m, madeList(m, 'views')),
+    Bulk: (m) => { const l = madeList(m, 'bulk'); return l.length ? l : null; },
+    Board: (m) => parseBoard(m),
+    Import: (m) => parseImport(madeList(m, 'import')),
+  };
+  const lset = (m, n) => { const x = per(n)[m]; return x === undefined ? START[n](m) : x; };
+  /** Changes a setting: from what's shown, copied, so what the pages have now stays to compare with. */
+  function lchange(n, f) { const m = tabModel(); const s = JSON.parse(JSON.stringify(lset(m, n))); per(n)[m] = f(s) ?? s; }
+  /** Turned on, a setting starts with a choice that works. */
+  function sensible(m, n) {
+    if (n === 'Bulk') { const f = colsOf(m).filter((c) => c.bulk), c = f.find((x) => x.kind === 'enum') || f[0]; return [...(c && can4(m, 'Edit') ? [c.name] : []), ...(can4(m, 'Delete') ? ['Delete'] : [])]; }
+    if (n === 'Board') { return { by: enumsOf(m, 'board')[0].name, cols: null, ask: {}, card: [] }; }
+    if (n === 'Import') { return { by: 'new', keys: [] }; }
+    const by = enumsOf(m, 'view')[0]?.name || '';
+    if (by) { return { kind: 'by', by, own: null }; }
+    const who = colsOf(m).find((c) => c.view === 'account');
+    return { kind: 'own', by: '', own: [...(who ? [{ name: 'Mine', conds: [{ f: who.name, v: ['me'] }] }] : []), ALL()] };
+  }
+  /** Why a setting can't be used as things are, in one line; '' when it can. */
+  function ruledOut(m, n) {
+    if (n === 'Views' && !condFields(m).length) { return `${m} has no field to make views from.`; }
+    if (n === 'Board' && !enumsOf(m, 'board').length) { return `${m} has no choice field to make columns from.`; }
+    if (n === 'Bulk' && !can4(m, 'Delete') && !(can4(m, 'Edit') && colsOf(m).some((c) => c.bulk))) { return 'Bulk actions need Edit or Delete under What people can do.'; }
+    if (n === 'Import') { return cval('Store') === 'Http' ? 'Import doesn’t work with data through an API.' : !can4(m, 'Add') ? 'Import needs Add under What people can do.' : ''; }
+    return '';
+  }
+  const bulkOn = (m) => (lset(m, 'Bulk') || []).filter((x) => (x === 'Delete' ? can4(m, 'Delete') : can4(m, 'Edit')));
+  /** What izzy gets for each of a model's list settings; '' is off. */
+  function listValues(m) {
+    const on = (n) => (ruledOut(m, n) ? null : lset(m, n));
+    const pages = modeOf() === 'Pages', b = pages ? on('Board') : null;
+    return {
+      ...(pages ? { Views: viewsText(on('Views')), Bulk: on('Bulk') ? bulkOn(m).join(',') : '', Board: boardText(m, b), BoardAsk: b && can4(m, 'Edit') ? askText(m, b) : '', BoardCard: b ? b.card.join(',') : '' } : {}),
+      Import: importText(on('Import')),
+    };
+  }
+  /** The same from the pages izzy made before, to send only what changed. */
+  function listWas(m) {
+    const b = START.Board(m);
+    return { Views: viewsText(START.Views(m)), Bulk: (START.Bulk(m) || []).join(','), Board: boardText(m, b), BoardAsk: askText(m, b), BoardCard: b ? b.card.join(',') : '', Import: importText(START.Import(m)) };
+  }
+  /** One page alone has a list only when it's the list. */
+  const hasList = () => several() || !C().Part || C().Part === 'List' || modeOf() === 'Grid';
+  function listChanges(m) {
+    if (!hasList()) { return {}; }
+    const now = listValues(m), was = listWas(m), out = {};
+    for (const [n, t] of Object.entries(now)) {
+      if (t === was[n] || (!now.Board && (n === 'BoardAsk' || n === 'BoardCard'))) { continue; }
+      out[n] = t || 'none';
+    }
+    return out;
+  }
+  const LIST_ROWS = () => (modeOf() === 'Pages' ? ['Search', 'Filters', 'Views', 'Bulk', 'Board', 'Import'] : ['Search', 'Filters', 'Import']);
+  const LIST_NAMES = { Search: 'Search', Filters: 'Filters', Views: 'Views', Bulk: 'Bulk actions', Board: 'Board', Import: 'Import' };
+  /** The Pro settings turned on, of every ticked model, by their names. */
+  const listPro = () => (sample() || !hasList() ? [] : LIST_ROWS().slice(2).filter((n) => picked().some((m) => !ruledOut(m, n) && lset(m, n))));
+
+  const NAMES_OK = /[,=]/;
+  /** What's wrong with a model's views, before izzy is asked. */
+  function viewsBad(m) {
+    const s = lset(m, 'Views');
+    if (!s || s.kind !== 'own' || modeOf() !== 'Pages') { return ''; }
+    if (!s.own.length) { return 'Add a view, or turn views off.'; }
+    const seen = new Set();
+    for (const v of s.own) {
+      const n = v.name.trim(), k = n.toLowerCase();
+      if (!n) { return 'Give the view a name.'; }
+      if (NAMES_OK.test(n)) { return `A view’s name can’t have a comma or an equals sign: ${n}.`; }
+      if (k === 'all' && !isAll(v)) { return 'All is the view of every record. Give this one another name.'; }
+      if (seen.has(k)) { return `Two views are called ${n}.`; }
+      seen.add(k);
+      if (!isAll(v) && !v.conds.length) { return `Add a condition to ${n}.`; }
+      const empty = v.conds.find((c) => !c.v.length);
+      if (empty) { return `Pick a value for ${empty.f} in ${n}.`; }
+    }
+    return '';
+  }
+  const FLAG_ROW = { '--search': 'Search', '--filters': 'Filters', '--views': 'Views', '--bulk': 'Bulk', '--board': 'Board', '--board-ask': 'Board', '--board-card': 'Board', '--import': 'Import' };
+  /** izzy's refusal of one of these settings from its preview of the values shown now: { row, model, text }. */
+  function listRefused() {
+    const s = summary[K(item)];
+    if (!s || typeof s !== 'object' || !s.error || s.key !== JSON.stringify(crudValues())) { return null; }
+    const x = /^(--[a-z-]+)(?: (\w+):)?\s*([\s\S]+)$/.exec(String(s.error).trim());
+    return x && FLAG_ROW[x[1]] ? { row: FLAG_ROW[x[1]], model: x[2] || '', text: cap(x[3].trim()) } : null;
+  }
+  /** Adds the list's problems: the tab's model's by their row, another ticked model's under the model list, named. */
+  function listProblems(p) {
+    if (sample() || !hasList()) { return; }
+    const tm = tabModel();
+    for (const m of picked()) {
+      const t = viewsBad(m);
+      if (t && m === tm) { p.Views = { text: t }; } else if (t && !p.Model) { p.Model = { text: `${m}: ${t} Open the ${m} tab.` }; }
+    }
+    const r = !Object.keys(p).length && listRefused();
+    if (r && (!r.model || r.model === tm)) { p[r.row] = { text: r.text }; } else if (r && !p.Model) { p.Model = { text: `${r.model}: ${r.text} Open the ${r.model} tab.` }; }
+  }
+
+  /** izzy's warning that two records can have the import's key, for the tab's model. */
+  function importWarning() {
+    const s = summary[K(item)], tm = tabModel();
+    if (!s || typeof s !== 'object' || s.error || s.key !== JSON.stringify(crudValues())) { return ''; }
+    return (s.warnings || []).find((w) => /^The import finds /.test(w) && new RegExp(`\\bon ${tm}\\b`).test(w)) || '';
+  }
+  function importWarnHtml() {
+    const w = importWarning(), code = /\[Index\([^\]]*\)\]/.exec(w)?.[0];
+    return w ? card(md(code ? w.replace(code, `\`${code}\``) : w), code ? `<vscode-button secondary data-ls="copyIndex" data-v="${esc(code)}">Copy the Attribute</vscode-button>` : '', 'warning', 'warn') : '';
+  }
+
+  /** A closed row's sentence. */
+  function listSays(m, n) {
+    if (n === 'Search' || n === 'Filters') {
+      const l = listOf(m, n), izzys = l.length && usual(m, n).join() === choices(m, n).filter((x) => l.includes(x)).join();
+      const style = n === 'Filters' && l.length && filterStyle() !== (modeOf() === 'Pages' ? 'Bar' : 'Header') ? { Bar: ', in a bar', Header: ', in the column headers', Both: ', in a bar and the column headers' }[filterStyle()] : '';
+      return !l.length ? (n === 'Search' ? 'No search' : 'No filters') : `${izzys ? `izzy’s ${l.length === 1 ? 'pick' : 'picks'}: ` : ''}${andList(l)}${style}`;
+    }
+    const s = lset(m, n), no = ruledOut(m, n);
+    if (no) { return s ? `Left out. ${no}` : no; }
+    if (!s) { return 'Off'; }
+    if (n === 'Views') { return s.kind === 'by' ? `By ${s.by}: All and a tab for each value` : andList(s.own.map((v) => v.name.trim() || 'a view with no name')); }
+    if (n === 'Bulk') { const b = bulkOn(m); return b.length ? cap(b.map((x) => (x === 'Delete' ? 'Delete' : `set ${x}`)).join(', ')) : 'Off'; }
+    if (n === 'Board') {
+      const cs = boardCols(m, s), names = Object.fromEntries(boardValues(m, s.by)), ask = cs.filter((x) => s.ask[x]).map((x) => names[x] || x);
+      return `By ${s.by}, ${plural(cs.length, 'column', 'columns')}${!ask.length ? '' : can4(m, 'Edit') ? `, asks for a reason at ${andList(ask)}` : '. Asking for a reason needs Edit'}`;
+    }
+    return s.by === 'new' || !s.keys.length ? 'Every row is added as new' : `Finds ${/^[aeiou]/i.test(oneOf(m)) ? 'an' : 'a'} ${oneOf(m)} by ${andList(s.keys)}`;
+  }
+
+  const FILTER_KIND = { choice: 'pick values', record: 'find a record', dates: 'a range of dates', numbers: 'lowest to highest', yesNo: 'yes or no' };
+  const filterStyle = () => (cval('FilterStyle') === 'Default' || !cval('FilterStyle') ? (modeOf() === 'Pages' ? 'Bar' : 'Header') : cval('FilterStyle'));
+  const lsChip = (label, act, v, note = '') => `<span class="chip">${esc(label)}${note ? ` <span class="dim">${esc(note)}</span>` : ''}${act ? `<vscode-icon name="close" action-icon size="12" data-ls="${act}" data-v="${esc(v)}" label="Remove ${esc(label)}" title="Remove"></vscode-icon>` : ''}</span>`;
+  /** + Field: a button that becomes the list of what's left. */
+  const lsAdd = (key, act, left, label = 'Field', extra = '') => (!left.length ? '' : addingTo === key
+    ? `<vscode-single-select class="addsel" data-lc="${act}" ${extra} aria-label="Add a ${label.toLowerCase()}"><vscode-option value="" selected>Choose a ${label.toLowerCase()}…</vscode-option>${left.map(([v, t]) => `<vscode-option value="${esc(v)}">${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`
+    : `<vscode-button secondary data-ls="adding" data-v="${esc(key)}">${icon('add')} ${label}</vscode-button>`);
+  const lsSelect = (act, label, opts, v, extra = '') => `<vscode-single-select data-lc="${act}" ${extra} aria-label="${esc(label)}">${opts.map(([x, t]) => `<vscode-option value="${esc(x)}" ${x === v ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`;
+  const grip = (what, kind, i) => `<span class="grip" tabindex="0" role="button" data-grip="${kind}" data-i="${i}" aria-label="Move ${esc(what)} with the arrow keys" title="Drag, or press the arrow keys, to move it">${icon('gripper')}</span>`;
+  const fieldBox = (label, inner, help = '') => `<div class="f">${lab(label)}${inner}${help ? `<p class="help">${esc(help)}</p>` : ''}</div>`;
+
+  function pickedFieldsHtml(m, n) {
+    const l = listOf(m, n), can = isPro(), search = n === 'Search';
+    const left = choices(m, n).filter((x) => !l.includes(x)).map((x) => [x, search ? x : `${x} (${FILTER_KIND[colOf(m, x)?.filter] || 'filter'})`]);
+    const chips = l.map((x) => { const kind = search ? '' : FILTER_KIND[colOf(m, x)?.filter] || ''; return lsChip(x, can ? 'unpick' : '', x, kind); }).join('');
+    let h = fieldBox(search ? 'Search in' : 'Filter by', `<div class="chips">${chips || `<span class="dim">${search ? 'No search.' : 'No filters.'}</span>`}${can ? lsAdd(n, 'pickField', left) : ''}
+      ${search && !can && l.length ? '<vscode-button secondary data-ls="noSearch">No Search</vscode-button>' : ''}${search && !can && !l.length && usual(m, n).length ? '<vscode-button secondary data-ls="izzys">Use izzy’s Search</vscode-button>' : ''}</div>`,
+      can ? '' : search ? 'This is izzy’s pick for the model. Picking your own is Pro; turning search off is free.' : 'These are izzy’s picks for the model. Picking your own is Pro.');
+    if (!search && l.length) {
+      const st = filterStyle();
+      h += `<div class="f" data-field="FilterStyle">${lab('Show filters in')}<div class="seg" role="radiogroup" aria-label="Show filters in">${[['Bar', 'A bar'], ['Header', 'Column headers'], ['Both', 'Both']].map(([x, t]) => `<button role="radio" data-fstyle="${x}" aria-pressed="${st === x}">${t}</button>`).join('')}</div>${several() ? '<p class="help">This applies to every ticked model.</p>' : ''}</div>`;
+    }
+    return h;
+  }
+
+  function condHtml(m, v, i, k) {
+    const c = v.conds[k], col = colOf(m, c.f), vals = col ? condValues(col) : [], at = `data-i="${i}" data-k="${k}"`;
+    const fields = lsSelect('condField', 'Field', condFields(m).map((x) => [x.name, x.name]), c.f, at);
+    const multi = col?.view === 'choice', names = Object.fromEntries(vals);
+    const what = multi ? `<div class="chips">${c.v.map((x) => `<span class="chip">${esc(names[x] || x)}<vscode-icon name="close" action-icon size="12" data-ls="condDrop" ${at} data-v="${esc(x)}" label="Remove ${esc(names[x] || x)}" title="Remove"></vscode-icon></span>`).join('')}${lsAdd(`cond${k}`, 'condAdd', vals.filter(([x]) => !c.v.includes(x)), 'Value', at)}</div>`
+      : vals.length > 1 ? lsSelect('condSet', `${c.f} is`, vals, c.v[0] || '', at) : `<span>${esc(vals[0]?.[1] || '')}</span>`;
+    return `<div class="cond">${fields}<span class="dim">${multi && c.v.length > 1 ? 'is any of' : 'is'}</span><div class="cval">${what}</div>${v.conds.length > 1 ? `<vscode-icon name="close" action-icon data-ls="condDel" ${at} label="Remove this condition" title="Remove this condition"></vscode-icon>` : '<span></span>'}</div>`;
+  }
+  function viewSays(m, v) {
+    if (isAll(v)) { return 'Every record'; }
+    return andList(v.conds.map((c) => { const col = colOf(m, c.f), names = Object.fromEntries(col ? condValues(col) : []); return `${c.f} is ${c.v.length ? c.v.map((x) => names[x] || x).join(' or ') : '…'}`; }));
+  }
+  function viewsHtml(m) {
+    const s = lset(m, 'Views'), by = enumsOf(m, 'view');
+    const seg = by.length ? fieldBox('Tabs', `<div class="seg" role="radiogroup" aria-label="Tabs">${[['by', 'By a field'], ['own', 'Your own']].map(([x, t]) => `<button role="radio" data-ls="viewKind" data-v="${x}" aria-pressed="${s.kind === x}">${t}</button>`).join('')}</div>`) : '';
+    if (s.kind === 'by') {
+      const vals = colOf(m, s.by)?.values || [];
+      return seg + fieldBox('A tab for each value of', `${lsSelect('viewBy', 'A tab for each value of', by.map((c) => [c.name, `${c.name} (${plural(c.values.length, 'value', 'values')})`]), s.by)}
+        <div class="chips tabsare">${['All', ...vals.map((x) => x.label || x.name)].map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</div>`, 'Switch to Your own to rename, reorder or change these tabs.');
+    }
+    const rows = s.own.map((v, i) => {
+      const nm = v.name.trim() || 'the new view';
+      if (i !== viewEdit || isAll(v)) {
+        return `<div class="vrow" data-drow="view" data-i="${i}" draggable="true">${grip(nm, 'view', i)}<b>${esc(v.name)}</b><span class="dim vs">${esc(viewSays(m, v))}</span>${i ? '' : '<span class="dim">Opens first</span>'}
+          ${isAll(v) ? `<vscode-icon name="trash" action-icon data-ls="viewDel" data-i="${i}" label="Remove the All view" title="Remove the All view"></vscode-icon>` : `<button class="link" data-ls="viewEdit" data-i="${i}" aria-label="Edit ${esc(nm)}">Edit</button>`}</div>`;
+      }
+      return `<div class="vrow edit" data-drow="view" data-i="${i}"><div class="vtop">${grip(nm, 'view', i)}<vscode-textfield data-ln="viewName" data-i="${i}" value="${esc(v.name)}" placeholder="Name" aria-label="View name"></vscode-textfield>${i ? '' : '<span class="dim">Opens first</span>'}<span class="grow"></span><vscode-icon name="trash" action-icon data-ls="viewDel" data-i="${i}" label="Remove this view" title="Remove this view"></vscode-icon></div>
+        ${v.conds.map((_, k) => condHtml(m, v, i, k)).join('')}
+        <div class="vadd"><vscode-button secondary data-ls="condNew" data-i="${i}">${icon('add')} Condition</vscode-button>${v.conds.length > 1 ? '<span class="dim">All conditions must match.</span>' : ''}</div></div>`;
+    }).join('');
+    return `${seg}<div class="f"><div class="vrows">${rows}</div><div class="vadd"><vscode-button secondary data-ls="viewNew">${icon('add')} View</vscode-button>${s.own.some(isAll) ? '' : '<vscode-button secondary data-ls="viewAll">Add the All View</vscode-button>'}</div>
+      <p class="help">Drag to reorder. The list opens on the first view.</p></div>`;
+  }
+
+  function bulkHtml(m) {
+    const now = lset(m, 'Bulk'), edit = can4(m, 'Edit'), del = can4(m, 'Delete');
+    const fields = colsOf(m).filter((c) => c.bulk);
+    const box = (n, label, ok) => `<vscode-checkbox data-lc="bulk" data-v="${esc(n)}" label="${esc(label)}" ${now.includes(n) && ok ? 'checked' : ''} ${ok ? '' : 'disabled'}></vscode-checkbox>`;
+    return (fields.length ? fieldBox('Set on the selected rows', `<div class="cchips">${fields.map((c) => box(c.name, c.name, edit)).join('')}</div>`, edit ? 'Choices, yes/no fields and links can be set.' : 'Setting a field needs Edit under What people can do.') : '')
+      + fieldBox('Delete', `<div class="cchips">${box('Delete', 'Delete the selected rows', del)}</div>`, del ? 'The app asks before it deletes.' : 'Deleting needs Delete under What people can do.');
+  }
+
+  function boardHtml(m) {
+    const s = lset(m, 'Board'), edit = can4(m, 'Edit');
+    const vals = boardValues(m, s.by), names = Object.fromEntries(vals), on = boardCols(m, s), order = [...on, ...vals.map(([x]) => x).filter((x) => !on.includes(x))];
+    const reasons = colsOf(m).filter((c) => c.boardReason).map((c) => c.name);
+    const rows = order.map((x, i) => { const is = on.includes(x); return `<tr class="${is ? 'drag' : ''}" ${is ? `draggable="true" data-drow="col" data-i="${i}"` : ''}><td class="g">${is ? grip(names[x], 'col', i) : ''}</td><td class="b"><vscode-checkbox data-lc="boardCol" data-v="${esc(x)}" aria-label="Show ${esc(names[x])}" ${is ? 'checked' : ''} ${is && on.length === 1 ? 'disabled title="A board needs a column."' : ''}></vscode-checkbox></td><td>${esc(names[x])}</td>
+      ${reasons.length ? `<td>${is && edit ? lsSelect('boardAsk', `${names[x]}: ask for a reason, kept in`, [['', 'No reason'], ...reasons.map((r) => [r, r])], s.ask[x] || '', `data-v="${esc(x)}"`) : ''}</td>` : ''}</tr>`; }).join('');
+    const cards = colsOf(m).filter((c) => c.boardCard && !s.card.includes(c.name)).map((c) => [c.name, c.name]);
+    return fieldBox('Columns by', lsSelect('boardBy', 'Columns by', enumsOf(m, 'board').map((c) => [c.name, `${c.name} (${plural(c.values.length, 'value', 'values')})`]), s.by))
+      + `<div class="f">${lab('Columns')}<div class="ftbox"><table class="ftbl btbl"><thead><tr><th class="g"></th><th class="b"></th><th>Column</th>${reasons.length ? '<th>Ask for a reason, kept in</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="help">${edit ? `Untick to leave a column out, or drag to reorder.${reasons.length ? ' The board asks for the reason before a card moves there.' : ''}` : 'People can’t move cards without Edit under What people can do, so the board doesn’t ask for reasons.'}</p></div>`
+      + fieldBox('On a card', `<div class="chips">${s.card.length ? s.card.map((x) => lsChip(x, 'cardDrop', x)).join('') : '<span class="dim">The list’s first two columns.</span>'}${lsAdd('card', 'cardAdd', cards)}</div>`, 'These fields show under the name. Phones show the list instead of the board.');
+  }
+
+  function importHtml(m) {
+    const s = lset(m, 'Import'), keys = importKeys(m), no = colsOf(m).filter((c) => !c.importKey && /^(integer|decimal|number|money)$/.test(c.kind)).map((c) => c.name)[0];
+    const opt = (x, t) => `<div class="rrow" role="radio" tabindex="0" aria-checked="${s.by === x}" data-ls="importBy" data-v="${x}"><span class="mrd ${s.by === x ? 'on' : ''}"></span><div>${t}</div></div>`;
+    return `<div class="f">${lab('How a row finds its record')}<div class="radios" role="radiogroup" aria-label="How a row finds its record">${opt('new', 'Every row is added as new')}
+      ${keys.length ? opt('one', 'One field finds the record') : ''}${s.by === 'one' ? `<div class="under">${lsSelect('importKey', 'Field', keys.map((x) => [x, x]), s.keys[0])}</div>` : ''}
+      ${keys.length > 1 ? opt('many', 'Several fields find it together') : ''}${s.by === 'many' ? `<div class="under chips">${s.keys.map((x) => lsChip(x, 'keyDrop', x)).join('')}${lsAdd('key', 'keyAdd', keys.filter((x) => !s.keys.includes(x)).map((x) => [x, x]))}</div>` : ''}</div>
+      ${s.by === 'new' ? '' : `<p class="help">A row that finds its record updates it; the others are added.${no ? ` A number such as ${esc(no)} can’t find a record.` : ''}</p>`}</div><div id="impWarn">${importWarnHtml()}</div>`;
+  }
+
+  const LIST_BODY = { Search: (m) => pickedFieldsHtml(m, 'Search'), Filters: (m) => pickedFieldsHtml(m, 'Filters'), Views: viewsHtml, Bulk: bulkHtml, Board: boardHtml, Import: importHtml };
+  const picksChanged = (m, n) => !!per(n)[m];
+
+  function listHtml3() {
+    const m = tabModel(), sub = `What people see and do ${modeOf() === 'Pages' ? 'on the list' : 'in the grid'}.`;
+    if (sample()) { return sec(3, 'The list', 'The sample customers get izzy’s search and filters. Pick a model of your own to choose them.'); }
+    if (!m) { return ''; }
+    if (!hasList()) { return sec(3, 'The list', 'These settings are for the list page, which you aren’t adding.'); }
+    const rows = LIST_ROWS().map((n) => {
+      const pick = n === 'Search' || n === 'Filters', no = !pick && ruledOut(m, n), on = pick || !!lset(m, n);
+      const open = listOpen === n && on && !no;
+      const act = no ? '' : open ? (pick ? (picksChanged(m, n) && isPro() ? '<button class="link" data-ls="izzys">Use izzy’s Picks</button>' : '') : `<button class="link" data-ls="off" data-v="${n}" aria-label="Turn off ${LIST_NAMES[n]}">Turn Off</button>`)
+        : `<button class="link" data-ls="${on ? 'open' : 'on'}" data-v="${n}" aria-label="${on ? 'Change' : 'Turn on'} ${LIST_NAMES[n]}">${on ? 'Change' : 'Turn On'}</button>`;
+      return `<div class="lrow ${open ? 'open' : ''} ${no ? 'no' : ''}" data-lrow="${n}"><div class="lrhead"><b>${LIST_NAMES[n]}</b><span class="dim lsay" data-says="${n}">${esc(listSays(m, n))}</span>${act}</div>
+        ${under(n, '')}${open ? `<div class="lbody">${LIST_BODY[n](m)}<div class="ldone"><vscode-button secondary data-ls="done" data-v="${n}">Done</vscode-button></div></div>` : ''}</div>`;
+    }).join('');
+    return `${sec(3, 'The list', several() ? `These settings are for ${m}. Pick another model’s tab above to set its own.` : sub, pro())}<div class="lrows" id="lrows">${rows}</div>`;
+  }
+
+  /** izzy answered, or something was typed: the rows' sentences and what's wrong, in place. */
+  function listLines() {
+    const m = tabModel(), p = problems();
+    if (!m || !$('lrows')) { return; }
+    for (const n of LIST_ROWS()) {
+      const says = document.querySelector(`[data-says="${n}"]`), u = $(`under-${n}`), bad = p[n];
+      if (says) { says.textContent = listSays(m, n); }
+      if (u) { u.className = `fl ${bad ? 'bad' : 'help'}`; u.hidden = !bad; u.innerHTML = bad ? `${icon('error', 'ei')}<span>${esc(bad.text)}</span>` : ''; }
+    }
+    const w = $('impWarn');
+    if (w) { const h = importWarnHtml(); if (w.dataset.was !== h) { w.innerHTML = h; w.dataset.was = h; } }
+  }
+
+  const moveTo = (l, from, to) => { const x = l.splice(from, 1)[0]; l.splice(to, 0, x); return l; };
+  function moveRow(kind, from, to) {
+    if (kind === 'view') {
+      if (to < 0 || to >= lset(tabModel(), 'Views').own.length) { return false; }
+      lchange('Views', (s) => { moveTo(s.own, from, to); });
+      if (viewEdit === from) { viewEdit = to; } else if (viewEdit >= 0) { viewEdit = -1; }
+      return true;
+    }
+    const m = tabModel(), n = boardCols(m, lset(m, 'Board')).length;
+    if (to < 0 || to >= n) { return false; }
+    lchange('Board', (s) => { s.cols = moveTo([...boardCols(m, s)], from, to); });
+    return true;
+  }
+  function firstCond(m) { const f = condFields(m), c = f.find((x) => x.view) || f[0], v = condValues(c); return { f: c.name, v: c.view === 'choice' ? [] : [v[0][0]] }; }
+
+  function wireList3() {
+    const box = $('lrows'), m = tabModel();
+    if (!box || !m) { return; }
+    const focusRow = (n) => (listOpen === n ? `[data-lrow="${n}"] .lbody :is([aria-pressed="true"], vscode-single-select, vscode-checkbox:not([disabled]), .rrow[aria-checked="true"], vscode-button)` : `[data-lrow="${n}"] .lrhead .link`);
+    const ACT = {
+      open: (v) => { listOpen = v; viewEdit = -1; addingTo = ''; return focusRow(v); },
+      on: (v) => { const last = C().lastList?.[`${m}|${v}`]; if (last) { per(v)[m] = last; } else if (START[v](m)) { delete per(v)[m]; } else { per(v)[m] = sensible(m, v); } listOpen = v; viewEdit = -1; addingTo = ''; return focusRow(v); },
+      off: (v) => { (C().lastList ||= {})[`${m}|${v}`] = lset(m, v); per(v)[m] = null; listOpen = ''; return focusRow(v); },
+      done: (v) => { listOpen = ''; viewEdit = -1; addingTo = ''; return focusRow(v); },
+      izzys: () => { delete per(listOpen)[m]; },
+      noSearch: () => { per('Search')[m] = []; },
+      unpick: (v) => { per(listOpen)[m] = listOf(m, listOpen).filter((x) => x !== v); },
+      adding: (v) => { addingTo = v; return '.addsel'; },
+      viewKind: (v) => { lchange('Views', (s) => { s.kind = v; if (v === 'own' && !s.own) { s.own = byToOwn(m, s.by); } if (v === 'by') { s.by ||= enumsOf(m, 'view')[0].name; } }); viewEdit = -1; return `[data-ls="viewKind"][data-v="${v}"]`; },
+      viewEdit: (_, i) => { viewEdit = i; addingTo = ''; return '[data-ln="viewName"]'; },
+      viewDel: (_, i) => { lchange('Views', (s) => { s.own.splice(i, 1); }); viewEdit = -1; return '[data-ls="viewNew"]'; },
+      viewNew: () => { lchange('Views', (s) => { s.own.push({ name: '', conds: [firstCond(m)] }); viewEdit = s.own.length - 1; }); addingTo = ''; return '[data-ln="viewName"]'; },
+      viewAll: () => { lchange('Views', (s) => { s.own.push(ALL()); }); },
+      condNew: (_, i) => { lchange('Views', (s) => { s.own[i].conds.push(firstCond(m)); }); addingTo = ''; },
+      condDel: (_, i, k) => { lchange('Views', (s) => { s.own[i].conds.splice(k, 1); }); },
+      condDrop: (v, i, k) => { lchange('Views', (s) => { s.own[i].conds[k].v = s.own[i].conds[k].v.filter((x) => x !== v); }); },
+      cardDrop: (v) => { lchange('Board', (s) => { s.card = s.card.filter((x) => x !== v); }); },
+      importBy: (v) => { lchange('Import', (s) => { s.by = v; if (v === 'one') { s.keys = [s.keys[0] || bestKey(m)]; } if (v === 'many' && s.keys.length < 2) { s.keys = [s.keys[0] || bestKey(m)]; addingTo = 'key'; } }); return `[data-ls="importBy"][data-v="${v}"]`; },
+      keyDrop: (v) => { lchange('Import', (s) => { s.keys = s.keys.filter((x) => x !== v); if (!s.keys.length) { s.by = 'new'; } }); },
+      copyIndex: (v) => { host.postMessage({ type: 'copyText', text: v }); return null; },
+    };
+    const run = (el) => { const sel = ACT[el.dataset.ls]?.(el.dataset.v, Number(el.dataset.i), Number(el.dataset.k)); if (sel !== null) { again(sel); } };
+    box.addEventListener('click', (e) => { const el = e.target.closest('[data-ls]'); if (el) { run(el); } });
+    box.addEventListener('keydown', (e) => {
+      const r = e.target.closest?.('.rrow[data-ls]');
+      if (r && (e.key === ' ' || e.key === 'Enter') && !e.ctrlKey) { e.preventDefault(); run(r); return; }
+      const g = e.target.closest?.('[data-grip]'), d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      if (g && d) { e.preventDefault(); const i = Number(g.dataset.i); if (moveRow(g.dataset.grip, i, i + d)) { again(`[data-grip="${g.dataset.grip}"][data-i="${i + d}"]`); } }
+    });
+    const SET = {
+      pickField: (v) => { if (v) { per(listOpen)[m] = [...listOf(m, listOpen), v]; } addingTo = ''; },
+      viewBy: (v) => { lchange('Views', (s) => { s.by = v; s.own = null; }); return '[data-lc="viewBy"]'; },
+      condField: (v, i, k) => { lchange('Views', (s) => { const c = colOf(m, v), x = condValues(c); s.own[i].conds[k] = { f: v, v: c.view === 'choice' ? [] : [x[0][0]] }; }); return `[data-lc="condField"][data-i="${i}"][data-k="${k}"]`; },
+      condSet: (v, i, k) => { lchange('Views', (s) => { s.own[i].conds[k].v = [v]; }); return `[data-lc="condSet"][data-i="${i}"][data-k="${k}"]`; },
+      condAdd: (v, i, k) => { if (v) { lchange('Views', (s) => { s.own[i].conds[k].v.push(v); }); } addingTo = ''; },
+      bulk: (v, _i, _k, el) => { lchange('Bulk', (l) => { const has = new Set(l); if (el.checked) { has.add(v); } else { has.delete(v); } return [...colsOf(m).map((c) => c.name), 'Delete'].filter((x) => has.has(x)); }); return `[data-lc="bulk"][data-v="${CSS.escape(v)}"]`; },
+      boardBy: (v) => { lchange('Board', (s) => { s.by = v; s.cols = null; s.ask = {}; }); return '[data-lc="boardBy"]'; },
+      boardCol: (v, _i, _k, el) => { lchange('Board', (s) => { const on = boardCols(m, s).filter((x) => x !== v); if (el.checked) { const vals = boardValues(m, s.by).map(([x]) => x), at = on.findIndex((x) => vals.indexOf(x) > vals.indexOf(v)); on.splice(at < 0 ? on.length : at, 0, v); } s.cols = on; }); return `[data-lc="boardCol"][data-v="${CSS.escape(v)}"]`; },
+      boardAsk: (r, _i, _k, el) => { const v = el.dataset.v; lchange('Board', (s) => { if (r) { s.ask[v] = r; } else { delete s.ask[v]; } }); return `[data-lc="boardAsk"][data-v="${CSS.escape(v)}"]`; },
+      cardAdd: (v) => { if (v) { lchange('Board', (s) => { s.card = [...s.card.filter((x) => x !== 'none'), v]; }); } addingTo = ''; },
+      importKey: (v) => { lchange('Import', (s) => { s.keys = [v]; }); return '[data-lc="importKey"]'; },
+      keyAdd: (v) => { if (v) { lchange('Import', (s) => { s.keys.push(v); }); } addingTo = ''; },
+    };
+    // Elements' change doesn't always bubble: heard on the way down.
+    box.addEventListener('change', (e) => {
+      const el = e.target.closest?.('[data-lc]');
+      if (!el) { return; }
+      e.stopPropagation();
+      const val = el.tagName === 'VSCODE-CHECKBOX' ? el.dataset.v : String(el.value);
+      again(SET[el.dataset.lc](val, Number(el.dataset.i), Number(el.dataset.k), el));
+    }, true);
+    box.addEventListener('input', (e) => {
+      const el = e.target.closest?.('[data-ln]');
+      if (!el) { return; }
+      const t = String(e.composedPath()[0].value ?? '');
+      lchange('Views', (s) => { s.own[Number(el.dataset.i)].name = t; });
+      refresh();
+    });
+    let from = null;
+    for (const r of box.querySelectorAll('[data-drow]')) {
+      r.addEventListener('dragstart', (e) => { from = r; e.dataTransfer.effectAllowed = 'move'; r.classList.add('dragging'); });
+      r.addEventListener('dragend', () => { from = null; r.classList.remove('dragging'); });
+      r.addEventListener('dragover', (e) => { if (from && from !== r && from.dataset.drow === r.dataset.drow) { e.preventDefault(); r.classList.add('over'); } });
+      r.addEventListener('dragleave', () => r.classList.remove('over'));
+      r.addEventListener('drop', (e) => { e.preventDefault(); if (from && moveRow(r.dataset.drow, Number(from.dataset.i), Number(r.dataset.i))) { again(); } });
+    }
+  }
+
+  /** What the list has, for the review: "Views: Mine and All. Board: by Stage, 6 columns." */
+  const listShows = (m) => LIST_ROWS().slice(2).filter((n) => !ruledOut(m, n) && lset(m, n)).map((n) => `${LIST_NAMES[n]}: ${listSays(m, n).replace(/^(By|Every|Finds)\b/, (x) => x.toLowerCase())}.`).join(' ');
 
   /** What the item makes, for the picked model: "One page: the grid lists Deals and adds, edits and deletes in a dialog." */
   function crudSummary() {
@@ -639,7 +1100,7 @@
     const one = String(several() ? 'record' : C().Singular || cdef('Singular') || tabModel() || '');
     // The mode is the item picked in the side list (Israel, Dec 5: a Mode switch here repeated it).
     let h = '';
-    if (pages && isPro() && !several()) {
+    if (pages && isPro() && !several() && !sample()) {
       const r = crudRoute();
       const PARTS = [['', 'All three pages', `${r}, ${r}/{id}, ${r}/new and ${r}/{id}/edit`], ['List', 'Only the list', r], ['Details', `Only a ${one}’s page`, `${r}/{id}`], ['Form', 'Only the form', `${r}/new and ${r}/{id}/edit`]];
       h += `<div class="f" data-field="Part">${lab('Make')}<div class="radios" role="radiogroup" aria-label="Make">${PARTS.map(([x, t, a]) => `<div class="rrow" role="radio" tabindex="0" aria-checked="${String(C().Part || '') === x}" data-part="${x}"><span class="mrd ${String(C().Part || '') === x ? 'on' : ''}"></span><div><div>${esc(t)}</div><div class="dim mono sm">${esc(a)}</div></div></div>`).join('')}</div>
@@ -660,7 +1121,7 @@
   function accessHtml() {
     const perA = !!C().PerAction;
     const seg = `<div class="seg" role="radiogroup" aria-label="Who may open them"><button role="radio" data-peraction="0" aria-pressed="${!perA}">One policy</button><button role="radio" data-peraction="1" aria-pressed="${perA}">One per action</button></div>`;
-    if (!perA) { return `<div class="f" data-field="Access">${lab('Who may open them')}<div class="segsel">${seg}${select('Access', 'Who may open them', policyOpts('The app’s default'), C().Access ?? '')}</div></div>`; }
+    if (!perA) { return `<div class="f" data-field="Access">${lab('Who may open them')}<div class="segsel">${seg}${select('Access', 'Who may open them', policyOpts('The app’s default'), cval('Access'))}</div></div>`; }
     const rows = [['View', 'ViewPolicy', 'The app’s default'], ['Add', 'AddPolicy', 'Same as Edit'], ['Edit', 'EditPolicy', 'Anyone who may open them'], ['Delete', 'DeletePolicy', 'Same as Edit']]
       .map(([t, n, none]) => `<div class="arow"><span>${t}</span>${select(n, `${t}: who may`, policyOpts(none), C()[n] ?? '')}</div>`).join('');
     return `<div class="f" data-field="Access">${lab('Who may open them')}${seg}<div class="arows">${rows}</div></div>`;
@@ -671,14 +1132,10 @@
 
   /** Details' line: only what differs from izzy's defaults (D4), read from what the page sends izzy. */
   function detailsSum() {
-    const v = crudValues(), tm = tabModel(), out = [];
+    const v = crudValues(), out = [];
     // With several, the words are each model's, in section 1.
     if (!v.Models && (v.Plural || v.Singular)) { out.push(`${C().Singular ?? cdef('Singular')} / ${C().Plural ?? cdef('Plural')}`); }
     if (v.Nav === false) { out.push('no link in the navigation'); } else if (v.Icon) { out.push(v.Models ? `${plural(v.Icon.split(',').length, 'icon', 'icons')} chosen` : `icon ${v.Icon}`); }
-    const n = (k) => (tm ? listOf(tm, k).length : 0);
-    if (v.Search) { out.push(n('Search') ? `search ${plural(n('Search'), 'field', 'fields')}` : 'no search'); }
-    if (v.Filters) { out.push(n('Filters') ? plural(n('Filters'), 'filter', 'filters') : 'no filters'); }
-    if (v.FilterStyle) { out.push({ Bar: 'filters in a bar', Header: 'filters in column headers', Both: 'filters in a bar and headers' }[v.FilterStyle] || ''); }
     if (v.Store) { out.push(STORES[v.Store] || v.Store); }
     if (v.Context) { out.push(v.Context); }
     if (v.Connection) { out.push(v.Connection); }
@@ -688,64 +1145,45 @@
     return out.filter(Boolean).join(' · ') || 'izzy’s defaults';
   }
 
-  /** 3 Details (D4): the section is its own fold, its line what differs; inside, four groups in one column. */
-  function detailsHtml() {
+  /** 4 Details (D4): the section is its own fold, its line what differs; inside, four groups in one column. */
+  function detailsHtml(num) {
     const tm = tabModel();
     const mm = modelBy(C().Model);
-    const pages = modeOf() === 'Pages';
     const store = cval('Store');
     const pl = String(C().Plural ?? cdef('Plural') ?? ''), one = String(C().Singular ?? cdef('Singular') ?? '');
-    const search = tm ? listOf(tm, 'Search') : [], filters = tm ? listOf(tm, 'Filters') : [];
-    const can = isPro();
     const stores = (izzyOf('crudGrid').Store?.enum || []).map((x) => [x, `${STORES[x] || x}${proTier('Store', x) && labelPro() ? ' (Pro)' : ''}`]);
     const ctx = (mm?.contexts || []);
     const db = view.app?.db || {};
     const ctxNow = String(cval('Context') || ctx[0] || db.context || '');
     const connNow = String(C().Connection || db.connection || '');
-    const chipList = (n, list) => list.map((x) => `<span class="chip">${esc(x)}${can ? `<vscode-icon name="close" action-icon size="12" data-unpick="${n}" data-v="${esc(x)}" label="Remove ${esc(x)}"></vscode-icon>` : ''}</span>`).join('');
-    const adder = (n, list) => {
-      if (!can || !tm) { return ''; }
-      const left = choices(tm, n).filter((x) => !list.includes(x));
-      if (!left.length) { return ''; }
-      return addingTo === n ? select('', `Add a field to ${n}`, [['', 'Choose a field…'], ...left.map((x) => [x, x])], '', `data-addcol="${n}" class="addsel"`)
-        : `<vscode-button secondary data-adding="${n}">${icon('add')} Field</vscode-button>`;
-    };
-    const forTab = several() && tm ? ` <span class="dim">for ${esc(tm)}</span>` : '';
     const grp = (title, extra = '') => `<div class="dgrp">${esc(title)}${extra}</div>`;
-    const styles = [['Bar', 'A bar'], ['Header', 'Column headers'], ['Both', 'Both']];
-    const style = cval('FilterStyle') === 'Default' || !cval('FilterStyle') ? (pages ? 'Bar' : 'Header') : cval('FilterStyle');
     const layouts = view.app?.layouts || [];
     const conn = ['Dapper', 'Http'].includes(store);
     // Entity Framework: the context and the app's connection as one choice ("AppDbContext · DefaultConnection (SQLite)");
     // Dapper and an API: the connection's name. In memory needs neither.
     const pair = (x) => [x, connNow ? `${connNow}${db.provider ? ` (${db.provider})` : ''}` : ''].filter(Boolean).join(' · ');
-    const connHtml = store === 'Ef' && (ctx.length || db.context) ? `<div class="f" data-field="Context">${lab('Context')}${select('Context', 'Context', (ctx.length ? ctx : [db.context]).map((x) => [x, pair(x)]), ctxNow)}</div>`
+    const connHtml = sample() ? '' : store === 'Ef' && (ctx.length || db.context) ? `<div class="f" data-field="Context">${lab('Context')}${select('Context', 'Context', (ctx.length ? ctx : [db.context]).map((x) => [x, pair(x)]), ctxNow)}</div>`
       : conn ? `<div class="f" data-field="Connection">${lab('Connection')}${textField('Connection', C().Connection ?? '', 'Connection', db.connection || 'DefaultConnection')}</div>` : '';
     const inner = [
       several() ? '' : grp('Words and navigation'),
       several() ? grp('Navigation') : `<div class="f" data-field="Words">${lab('Words')}<div class="grid2 tight"><label class="sublab">Singular${textField('Singular', C().Singular ?? cdef('Singular'), 'Singular')}</label><label class="sublab">Plural${textField('Plural', C().Plural ?? cdef('Plural'), 'Plural')}</label></div>
         <p class="help" id="wordsNote">${esc(wordsNote(one, pl))}</p></div>`,
-      `<div class="f" data-field="Nav">${several() ? '' : lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}<span class="dim">Icon${several() && tm ? ` for ${esc(tm)}` : ''}</span>${tm ? IzzyIcons.field({ key: 'Icon', value: iconOf(tm), def: defIcon(), label: several() ? `Icon for ${tm}` : 'Icon' }) : ''}</div></div>`,
-      grp('Search and filters', ` ${pro()}`),
-      `<div class="f" data-field="Search">${lab('Search in', forTab)}<div class="chips">${search.length ? chipList('Search', search) : '<span class="dim">No search.</span>'}${adder('Search', search)}
-        ${!can && search.length ? btn('noSearch', 'No Search', true) : ''}${!can && !search.length && tm && usual(tm, 'Search').length ? btn('izzySearch', 'Use izzy’s Search', true) : ''}</div></div>`,
-      `<div class="f" data-field="Filters">${lab('Filter by', forTab)}<div class="chips">${filters.length ? chipList('Filters', filters) : '<span class="dim">No filters.</span>'}${adder('Filters', filters)}</div></div>`,
-      `<div class="f" data-field="FilterStyle">${lab('Show filters in')}<div class="seg" role="radiogroup" aria-label="Show filters in">${styles.map(([x, t]) => `<button role="radio" data-fstyle="${x}" aria-pressed="${style === x}">${t}</button>`).join('')}</div>
-        ${can ? '' : '<p class="help">These are izzy’s picks for the model. Picking your own is Pro; turning search off is free.</p>'}</div>`,
-      grp('Data'),
-      `<div class="f" data-field="Store">${lab('Where the data lives')}${select('Store', 'Where the data lives', stores, store)}${store === 'Memory' ? '<p class="help">The data is kept in memory and lost when the app stops.</p>' : ''}</div>`,
+      `<div class="f" data-field="Nav">${several() ? '' : lab('Navigation')}<div class="segrow">${check('Nav', 'A link in the navigation', cval('Nav') !== false && cval('Nav') !== 'false')}<span class="dim">Icon${several() && tm ? ` for ${esc(tm)}` : ''}</span>${tm || sample() ? IzzyIcons.field({ key: 'Icon', value: iconOf(tm), def: defIcon(), label: several() ? `Icon for ${tm}` : 'Icon' }) : ''}</div></div>`,
+      sample() ? '' : grp('Data'),
+      sample() ? '' : `<div class="f" data-field="Store">${lab('Where the data lives')}${select('Store', 'Where the data lives', stores, store)}${store === 'Memory' ? '<p class="help">The data is kept in memory and lost when the app stops.</p>' : ''}</div>`,
       connHtml,
       grp('Files'),
       `<div class="f" data-field="FolderPath">${lab('Folder')}${folderField('FolderPath', folderPath(), '')}</div>`,
       layouts.length > 1 ? `<div class="f" data-field="Layout">${lab('Layout')}${select('Layout', 'Layout', layouts.map((l) => [l, l]), C().Layout || defaultLayout() || layouts[0])}</div>` : '',
       `<div class="f" data-field="Render">${lab('Render mode')}${select('Render', 'Render mode', (izzyOf('crudGrid').Render?.enum || []).map((x) => [x, x]), cval('Render'))}</div>`,
     ].join('');
-    return `<details class="dsec" id="more" ${moreOpen.has('crud') ? 'open' : ''}><summary><span class="num">3</span><span class="dhead"><span class="st">Details</span><span class="dim" id="moreSum">${esc(detailsSum())}</span></span></summary><div class="dbody">${inner}</div></details>`;
+    return `<details class="dsec" id="more" ${moreOpen.has('crud') ? 'open' : ''}><summary><span class="num">${num}</span><span class="dhead"><span class="st">Details</span><span class="dim" id="moreSum">${esc(detailsSum())}</span></span></summary><div class="dbody">${inner}</div></details>`;
   }
 
   /** "One page at /deals where people who have ViewRecords list, add, edit and delete Deals." */
   function crudIntent() {
     const v = crudValues();
+    if (v.Sample) { return `izzy makes a Customer class, 25 sample customers and ${v.Mode === 'Grid' ? 'a grid' : 'a list, a page per customer and a form'} at ${crudRoute()}.`; }
     if (v.Models) { return `This makes CRUD for ${andList(v.Models)}: ${v.Mode === 'Grid' ? 'a grid for each' : 'a list, a page per record and a form for each'}.`; }
     const m = modelOf();
     const pl = String(v.Plural || cdef('Plural') || m?.name || '');
@@ -763,11 +1201,11 @@
   /** What the pages show, for the review: the columns, the search and the filters, as izzy will make them. */
   function crudShows() {
     const m = C().Model;
-    if (!m || several()) { return ''; }
+    if (!m || several() || sample()) { return ''; }
     const on = columnsOn(m), all = colsOf(m);
     const cols = on.length === all.length ? `the ${plural(all.length, 'field', 'fields')} but the key` : andList(on);
     const s = listOf(m, 'Search'), f = listOf(m, 'Filters');
-    return `Columns: ${cols}. Search: ${s.length ? andList(s) : 'none'}. Filters: ${f.length ? andList(f) : 'none'}.`;
+    return `Columns: ${cols}. Search: ${s.length ? andList(s) : 'none'}. Filters: ${f.length ? andList(f) : 'none'}.${hasList() ? ` ${listShows(m)}` : ''}`.trim();
   }
 
   /** Draws the page again and puts the focus back where it was. */
@@ -788,6 +1226,7 @@
     $('mfilter')?.addEventListener('input', (e) => { filterText = String(e.composedPath()[0].value ?? ''); render(); const f = $('mfilter'); setTimeout(() => { f?.focus(); }, 0); });
     $('several')?.addEventListener('change', () => {
       C().Several = $('several').checked;
+      delete C().Sample;
       if (C().Several && !(C().Models || []).length && C().Model) { C().Models = [C().Model]; C().Tab = C().Model; }
       if (C().Several && C().Model && C().Icon) { per('micons')[C().Model] = C().Icon; delete C().Icon; }
       // The address and words typed go with the model: one model's onto its tab, the tab's back onto one model.
@@ -814,7 +1253,7 @@
     const tm = tabModel();
     for (const b of document.querySelectorAll('[data-col]')) {
       b.addEventListener('change', () => {
-        const off = new Set(per('off')[tm] || []);
+        const off = new Set(offOf(tm));
         if (b.checked) { off.delete(b.dataset.col); } else { off.add(b.dataset.col); }
         per('off')[tm] = [...off];
         again(`[data-col="${CSS.escape(b.dataset.col)}"]`);
@@ -835,15 +1274,6 @@
         again();
       });
     }
-    for (const b of document.querySelectorAll('[data-unpick]')) {
-      b.addEventListener('click', () => { const n = b.dataset.unpick; per(n)[tm] = listOf(tm, n).filter((x) => x !== b.dataset.v); again(); });
-    }
-    for (const b of document.querySelectorAll('[data-adding]')) { b.addEventListener('click', () => { addingTo = b.dataset.adding; again(`[data-addcol="${addingTo}"]`); }); }
-    for (const s of document.querySelectorAll('[data-addcol]')) {
-      s.addEventListener('change', () => { if (s.value) { const n = s.dataset.addcol; per(n)[tm] = [...listOf(tm, n), s.value]; } addingTo = ''; again(); });
-    }
-    $('noSearch')?.addEventListener('click', () => { per('Search')[tm] = []; again(); });
-    $('izzySearch')?.addEventListener('click', () => { delete per('Search')[tm]; again(); });
     $('allFields')?.addEventListener('click', () => { showAllFields = true; again(); });
     for (const b of document.querySelectorAll('[data-openmodel]')) { b.addEventListener('click', () => host.postMessage({ type: 'openModel', path: b.dataset.openmodel, line: Number(b.dataset.line || 1) })); }
     for (const b of document.querySelectorAll('[data-nextpart]')) {
@@ -853,6 +1283,13 @@
     $('toDb')?.addEventListener('click', () => host.postMessage({ type: 'database' }));
     $('useGrid')?.addEventListener('click', () => { choose('crudGrid'); document.querySelector('[data-item="crudGrid"]')?.focus(); });
     $('useOne')?.addEventListener('click', () => { C().Several = false; oneModel(); again('#several'); });
+    $('listOff')?.addEventListener('click', () => { for (const n of listPro()) { for (const m of picked()) { per(n)[m] = null; } } listOpen = ''; again(); });
+    for (const id of ['useSample', 'sampleRow']) {
+      const go = () => { C().Sample = true; delete C().Switched; for (const k of PER_MODEL) { delete C()[k]; } again('#sampleRow'); };
+      $(id)?.addEventListener('click', go);
+      if (id === 'sampleRow') { $(id)?.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } }); }
+    }
+    wireList3();
     $('useEf')?.addEventListener('click', () => { C().Store = 'Ef'; again(); });
   }
 
@@ -867,53 +1304,47 @@
   /** What's typed for a template. */
   const TV = (id) => E(`tpl:${id}`);
   const ADMIN = ['audit-log', 'users', 'roles'];
-  /** Where izzy puts the pages it doesn't ask about (its help text); the others' address is a setting. */
-  const FIXED = { users: '/admin/users', roles: '/admin/roles', 'audit-log': '/admin/audit', 'access-denied': '/Account/AccessDenied' };
   const ADMIN_NOTE = 'This person gets the Admin role at sign-in, once their email is confirmed.';
   const EMAIL_NOTE = 'The page shows this address for questions.';
-  /** A template's address: typed, else izzy's default. Notes has none (a section of other pages); Reports' follows its
-   *  model, so it's the one izzy's preview settled on, and '' until then. */
+  /** A template's address: typed, else izzy's (`route`; null for Notes, a section of other pages). Reports' follows its
+   *  model; with sample data it's the one izzy's preview settled on, and '' until then. */
   const tplRoute = (t) => {
-    if (FIXED[t.id]) { return FIXED[t.id]; }
-    const typed = String(TV(t.id).Route ?? '').trim();
+    const typed = t.settings.Route ? String(TV(t.id).Route ?? '').trim() : '';
     if (typed) { return plainAddress(typed); }
-    if (t.id === 'notes') { return ''; }
-    if (t.id === 'reports') { const r = repSettled('Route'); return r ? plainAddress(r) : ''; }
-    return plainAddress(String(t.settings.Route?.default || t.id));
+    const r = t.id === 'reports' ? (repSample() ? repSettled('Route') : repModel()?.route) : t.route;
+    return r ? (t.settings.Route ? plainAddress(r) : r) : '';
   };
+  /** Reports' models as izzy gives them: each one's dates, amounts and breakdowns, with izzy's pick (hand-off 69). */
+  const repModels = () => tplBy('reports')?.models || [];
+  const repModel = () => repModels().find((m) => m.name === TV('reports').Model);
   /** What izzy settled on for one of Reports' settings, from its preview of the values shown. */
   const repSettled = (n) => { const s = summary['tpl:reports']; return s && typeof s === 'object' && !s.error && s.key === JSON.stringify(tplValues('tpl:reports')) ? String(s.settings?.[n] ?? '') : ''; };
   const repSample = () => isOn(TV('reports').Sample);
-  const NO_DATE = 'This model has no date to count by. Pick another model, or start with sample data.';
-  /** The model's stored columns: one izzy works out (Deal.IsOpen) has no kind. */
-  const repColumns = () => (modelBy(TV('reports').Model)?.columns || []).filter((c) => c.kind);
-  const isDate = (c) => /^date/.test(c.kind);
-  const isNumber = (c) => /^(integer|decimal|number|money)$/.test(c.kind);
   /** Reports' own fields: the model, then what izzy reads from it, each starting on izzy's choice. */
   function repForm(t) {
-    const v = TV(t.id), cols = repColumns(), sample = repSample();
-    const ms = models();
+    const v = TV(t.id), rm = repModel(), sample = repSample();
+    const ms = repModels();
     const pick = (n, label, opts, note = '') => {
-      const got = repSettled(n);
-      const first = v[n] || !got ? 'Let izzy choose' : `izzy’s choice: ${got === 'none' ? 'None' : got}`;
+      const got = rm?.[n.toLowerCase()]?.default;
+      const first = !got ? 'Let izzy choose' : `izzy’s choice: ${got === 'none' ? 'None' : got}`;
       return `<div class="f" data-field="${n}">${lab(label)}${select(n, label, [['', first], ...opts], v[n] ?? '', 'data-rep')}${under(n, note)}</div>`;
     };
     const names = (xs) => xs.map((c) => [c.name, c.label || c.name]);
     let h = `<div class="f" data-field="Sample">${check('Sample', 'Start with sample data', sample, 'data-rep')}<p class="help">izzy writes an Order class and two years of sample orders, kept in memory.</p></div>`;
     if (!sample) {
       h = `<div class="f" data-field="Model">${lab('Model')}${ms.length ? select('Model', 'Model', [...(v.Model ? [] : [['', 'Pick a model']]), ...ms.map((m) => [m.name, m.name])], v.Model ?? '', 'data-rep') : '<p class="help">Your app has no model classes yet. Start with sample data instead.</p>'}${under('Model')}</div>${h}`;
-      if (v.Model) {
-        h += pick('Date', 'Count by', names(cols.filter(isDate)), 'This date decides which month, quarter or year a record counts in.');
-        h += pick('Amount', 'Add up', [...names(cols.filter(isNumber)), ['none', 'None: count the records']]);
-        h += pick('By', 'Break down by', [...names(cols.filter((c) => !isDate(c) && !isNumber(c) && c.kind !== 'longtext')), ['none', 'None']]);
+      if (rm && !rm.note) {
+        h += pick('Date', 'Count by', names(rm.date.choices), 'This date decides which month, quarter or year a record counts in.');
+        h += pick('Amount', 'Add up', [...names(rm.amount.choices), ['none', 'None: count the records']]);
+        h += pick('By', 'Break down by', [...names(rm.by.choices), ['none', 'None']]);
       }
     }
     const typed = String(v.Route ?? '');
-    h += `<div class="f" data-field="Route">${lab('Route')}<vscode-textfield data-tset="Route" value="${esc(typed)}" placeholder="${esc(repSettled('Route'))}" aria-label="Route" class="mono" ${problems().Route ? 'invalid' : ''}></vscode-textfield>${under('Route', tplRoute(t) ? `The page will be at ${tplRoute(t)}.` : '')}</div>`;
+    h += `<div class="f" data-field="Route">${lab('Route')}<vscode-textfield data-tset="Route" value="${esc(typed)}" placeholder="${esc(tplRoute(t).replace(/^\//, ''))}" aria-label="Route" class="mono" ${problems().Route ? 'invalid' : ''}></vscode-textfield>${under('Route', tplRoute(t) ? `The page will be at ${tplRoute(t)}.` : '')}</div>`;
     if (view.app?.signIn) {
       h += `<div class="f" data-field="Access">${lab('Who may open it')}${select('Access', 'Who may open it', [...(sample ? [] : [['', 'Same as the model’s pages, or anyone signed in']]), ['Everyone', 'Everyone'], ['Authenticated', 'Anyone signed in'], ...(view.app.policies || []).map((p) => [p, p])], v.Access || (sample ? 'Authenticated' : ''), 'data-rep')}</div>`;
     }
-    const ctxs = modelBy(v.Model)?.contexts || [];
+    const ctxs = rm?.contexts || [];
     if (!sample && ctxs.length > 1) { h += pick('Context', 'Context', ctxs.map((c) => [c, c])); }
     if (view.app?.nav) { h += `<div class="f" data-field="Nav">${check('Nav', 'Add a link in the navigation', isOn(v.Nav ?? true), 'data-rep')}</div>`; }
     return h;
@@ -922,8 +1353,6 @@
    *  left out whole; from what an item needs, only the sentence with the flag (noFlags). */
   const noFlags = (c) => String(c).split(/(?<=[.!?]) /).filter((x) => !/--\w/.test(x)).join(' ');
   const noteGroups = (groups) => { const g = groups.filter(([, xs]) => xs.length); return g.length ? `<dl class="bnotes">${g.map(([t, xs]) => `<dt>${esc(t)}</dt><dd>${xs.map((x) => `<p>${md(x)}</p>`).join('')}</dd>`).join('')}</dl>` : ''; };
-  /** The migration izzy says a template's tables need (its name), from its notes; none with sample data. */
-  const migrationOf = (t, sample) => (sample ? '' : (t.considerations || []).map((c) => /dotnet ef migrations add (\w+)/.exec(c)?.[1]).find(Boolean) || '');
   /** Users' mode as izzy's enum has it: what's picked, else the one the app has, else izzy's default. */
   const usersMode = (t) => String(TV(t.id).Mode ?? (hasTpl(t)?.mode ? cap(String(hasTpl(t).mode).toLowerCase()) : t.settings.Mode?.default ?? 'Grid'));
 
@@ -1006,15 +1435,17 @@
     if (p.width && p.height) { img.width = p.width; img.height = p.height; }
     img.alt = alt;
   }
+  /** A block's picture for the layout picked; undefined for a block with one look, or once one of them didn't load. */
+  const layoutPic = (t) => (t.layouts ? t.layouts[blkVal(t, 'Layout')] : undefined);
   /** izzy's picture in the IDE's theme, its screens under it; one that doesn't load leaves no gap. Drawn at the size
    *  izzy gives (1280 × 800 for a page or block), narrower when the page is. */
   function shotHtml(t) {
     const screens = t.screens || [];
     const k = Math.min(Number(TV(t.id).Shot || 0), Math.max(0, screens.length - 1));
-    const pic = screens[k] || t.picture;
+    const pic = screens[k] || layoutPic(t) || t.picture;
     if (!pic) { return ''; }
     const thumbs = (sc) => `<img class="light" decoding="sync" src="${esc(sc.thumb)}" alt=""><img class="dark" decoding="sync" src="${esc(sc.thumbDark)}" alt="">`;
-    return `<figure class="tshot" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${picPair(pic, screens[k]?.caption || `${t.name}, as izzy makes it`)}</figure>
+    return `<figure class="tshot" title="Show at full size" tabindex="0" role="button" aria-label="Show the picture at full size">${picPair(pic, screens[k]?.caption || (layoutPic(t) ? `${t.name}, the ${words(blkVal(t, 'Layout')).toLowerCase()} layout` : `${t.name}, as izzy makes it`))}</figure>
       ${screens.length > 1 ? `<div class="tthumbs" role="list" aria-label="Screens">${screens.map((sc, i) => `<button class="tthumb" role="listitem" data-shot="${i}" aria-current="${i === k}" title="${esc(sc.caption)}" aria-label="${esc(sc.caption || `Screen ${i + 1}`)}">${thumbs(sc)}</button>`).join('')}</div>` : ''}`;
   }
 
@@ -1136,8 +1567,8 @@
     if (notFor(t)) { return `${t.name} can’t be added to this app.`; }
     if (needs(t)) { return needs(t).short; }
     if (t.id === 'reports' && !repSample()) {
-      if (!TV(t.id).Model) { return models().length ? 'Pick a model, or start with sample data, to see what will be created.' : 'Start with sample data to see what will be created.'; }
-      if (repColumns().length && !repColumns().some(isDate)) { return NO_DATE; }
+      if (!TV(t.id).Model) { return repModels().length ? 'Pick a model, or start with sample data, to see what will be created.' : 'Start with sample data to see what will be created.'; }
+      if (repModel()?.note) { return repModel().note; }
     }
     const has = hasTpl(t);
     if (t.id === 'users' && has?.mode && usersMode(t).toLowerCase() !== String(has.mode).toLowerCase()) { return `Users can’t be added as ${usersMode(t)} here.`; }
@@ -1191,8 +1622,8 @@
     const shot = document.querySelector('.tshot');
     shot?.addEventListener('click', () => zoomShot(shot));
     shot?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); zoomShot(shot); } });
-    // Offline, a picture that doesn't load leaves no gap.
-    for (const img of document.querySelectorAll('.tshot img, .tthumb img')) { img.addEventListener('error', () => { (img.closest('.tthumbs') || img.closest('.tshot'))?.remove(); }); }
+    // A layout's picture that doesn't load gives way to izzy's own; offline, one that doesn't load leaves no gap.
+    for (const img of document.querySelectorAll('.tshot img, .tthumb img')) { img.addEventListener('error', () => { if (!img.isConnected) { return; } if (t.layouts) { delete t.layouts; again(); return; } (img.closest('.tthumbs') || img.closest('.tshot'))?.remove(); }); }
   }
 
   /** The picture at its full size over the page (izzy's width, the 2× file on a sharp display), scrolled to read;
@@ -1237,17 +1668,13 @@
     if (!settled) { send(); }
   }
 
-  /** izzy's preview is back: Reports shows what izzy settled on (its address, and each field's own choice). */
+  /** izzy's preview is back: Reports with sample data shows the address izzy settled on. */
   function repSettledIn() {
     const t = openTpl();
     if (t?.id !== 'reports') { return; }
     tplRefresh(true);
     const tf = document.querySelector('vscode-textfield[data-tset="Route"]');
     if (tf && repSettled('Route')) { tf.setAttribute('placeholder', repSettled('Route')); }
-    for (const n of ['Date', 'Amount', 'By', 'Context']) {
-      const o = document.querySelector(`vscode-single-select[data-f="${n}"] vscode-option`), got = repSettled(n);
-      if (o && got && !TV('reports')[n]) { o.textContent = `izzy’s choice: ${got === 'none' ? 'None' : got}`; }
-    }
   }
 
   /** The result's next steps for a template. */
@@ -1255,7 +1682,7 @@
     const t = tplOf(p.item) || {};
     const route = p.route;
     let next = '', extra = '';
-    const mig = t.id === 'audit-log' ? 'AuditLog' : migrationOf(t, isOn(p.izzy?.Sample));
+    const mig = isOn(p.izzy?.Sample) ? '' : p.migration;
     if (mig) {
       const cmd = `dotnet ef migrations add ${mig}`;
       extra = card(`<b>${t.id === 'audit-log' ? 'The audit log' : esc(t.name)} needs a migration.</b> ${t.id === 'audit-log' ? 'Its table isn’t in the database yet.' : 'The database isn’t ready for it yet.'} Run <span class="mono">${esc(cmd)}</span>, then <span class="mono">izzy database update</span>.`, `<vscode-button secondary data-copytext="${esc(cmd)}">Copy the Migration Command</vscode-button>`, 'database', 'warn');
@@ -1400,9 +1827,9 @@
     const groups = [['Needs', b.requires || []], ['Yours to finish', kept.filter(isFinish)], ['Good to know', kept.filter((c) => !isFinish(c))]];
     h += noteGroups(groups);
     h += shotHtml(b);
-    // The picture is one set of choices; picking others doesn't change it, so say where to see them (Israel, Dec 6).
-    const looks = Object.values(b.settings || {}).some((x) => !x['x-hidden'] && (Array.isArray(x.enum) || x.type === 'boolean'));
-    if (b.docs && looks) { h += `<p class="help shotnote">${icon('info', 'dim')}<span>This picture shows the default choices and doesn’t change as you pick others. The docs have a live demo you can try. <button class="link" data-docs="${esc(b.docs)}">Try the Live Demo ↗</button></span></p>`; }
+    // The picture follows the layout; picking other choices doesn't change it, so say where to see them (Israel, Dec 6).
+    const looks = Object.entries(b.settings || {}).some(([n, x]) => !(b.layouts && n === 'Layout') && !x['x-hidden'] && (Array.isArray(x.enum) || x.type === 'boolean'));
+    if (b.docs && looks) { h += `<p class="help shotnote">${icon('info', 'dim')}<span>${b.layouts ? 'This picture changes with the layout, but not with your other choices.' : 'This picture shows the default choices and doesn’t change as you pick others.'} The docs have a live demo you can try. <button class="link" data-docs="${esc(b.docs)}">Try the Live Demo ↗</button></span></p>`; }
     const off = gate === 'account' || gate === 'pro';
     h += `<div class="form ${off ? 'dimmed' : ''}" data-form>${blkForm(b)}${placeHtml(b)}</div>`;
     return h;
@@ -1452,12 +1879,13 @@
     const what = lay ? 'Layout' : 'Page';
     const sel = `<vscode-single-select data-f="Into" aria-label="${what}" combobox>${cur ? '' : `<vscode-option value="" selected>Choose a ${what.toLowerCase()}</vscode-option>`}${choices.map(([f, t]) => `<vscode-option value="${esc(f)}" ${f === cur ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`;
     const desc = String(b.settings[intoKey(b)].description || '');
-    const note = mode === 'line' ? '' : lay ? 'The block goes at the end of the layout, so every page that uses it shows the block.'
+    const note = lay ? 'The block goes at the end of the layout, so every page that uses it shows the block.'
       : /after its/i.test(desc) ? 'The block goes after the page’s title.' : /at the end/i.test(desc) ? 'The block goes at the end of the page.' : '';
     const seg = `<div class="seg" role="radiogroup" aria-label="Where it goes"><button role="radio" data-bplace="into" aria-pressed="${mode === 'into'}">${lay ? 'In a layout' : 'In a page'}</button><button role="radio" data-bplace="line" aria-pressed="${mode === 'line'}">At a line</button></div>`;
-    const line = mode === 'line' ? `<div class="f" data-field="${LINE}">${lab('Line')}<vscode-textfield data-f="${LINE}" value="${esc(BV(b)[LINE] ?? '')}" placeholder="12" aria-label="Line" class="num"></vscode-textfield>${under(LINE, 'The block goes above this line.')}</div>` : '';
-    return `<section class="place" aria-label="Where it goes"><h3 class="st">Where it goes</h3>${seg}
-      <div class="f" data-field="Into">${lab(what)}${sel}${under('Into', note)}</div>${line}</section>`;
+    // Page and Line share a row, and Line keeps its room while it isn't shown: switching never moves the page.
+    const line = `<div class="f" data-field="${LINE}">${lab('Line')}<vscode-textfield data-f="${LINE}" value="${esc(BV(b)[LINE] ?? '')}" placeholder="12" aria-label="Line" class="num"></vscode-textfield>${under(LINE, 'The block goes above this line.')}</div>`;
+    return `<section class="place ${mode === 'line' ? 'atline' : ''}" aria-label="Where it goes"><h3 class="st">Where it goes</h3>${seg}
+      <div class="prow"><div class="f" data-field="Into">${lab(what)}${sel}${under('Into', note)}</div>${line}</div></section>`;
   }
 
   /** izzy's warnings from its preview, under the setting they name (Hero's HeadingLevel) by its name or its flag, with
@@ -1532,7 +1960,16 @@
         // At a line, the first time: the last .razor page's cursor, as Insert at Cursor did.
         const t = view?.target;
         if (x.dataset.bplace === 'line' && !String(BV(b)[LINE] ?? '').trim() && t && !forLayout(b)) { BV(b).Into = t.file; BV(b)[LINE] = String(t.line); }
-        again(x.dataset.bplace === 'line' ? `[data-f="${LINE}"]` : `[data-bplace="into"]`);
+        // Switched in place: drawing the page again, or scrolling to the field, moved it (Israel, Dec 26).
+        const place = x.closest('.place'), into = place.querySelector('[data-f="Into"]'), line = place.querySelector(`[data-f="${LINE}"]`);
+        const file = intoOf(b), atLine = x.dataset.bplace === 'line';
+        if (file && ![...into.querySelectorAll('vscode-option')].some((o) => o.value === file)) { again(`[data-bplace="${x.dataset.bplace}"]`); return; }
+        place.classList.toggle('atline', atLine);
+        for (const o of place.querySelectorAll('[data-bplace]')) { o.setAttribute('aria-pressed', String(o === x)); }
+        if (into.value !== file) { into.value = file; }
+        line.value = String(BV(b)[LINE] ?? '');
+        blkRefresh();
+        if (atLine) { (line.shadowRoot?.querySelector('input') || line).focus({ preventScroll: true }); }
       });
     }
     for (const x of document.querySelectorAll('.gate [data-bfree], .card2 [data-bfree]')) { x.addEventListener('click', () => { BV(b)[x.dataset.bfree] = x.dataset.v; again(); }); }
@@ -1854,7 +2291,7 @@
       }
       case 'crudModel': crudModels[m.model] = m.error ? { error: m.error } : { settings: m.settings }; if (E('crud').Model === m.model) { modelPicked(); } if (isCrud(item)) { render(); send(); } break;
       case 'pickModel': E('crud').Model = m.model; modelPicked(); render(); send(); break;
-      case 'app': if (view) { view.app = m.app; if (m.templates) { view.templates = m.templates; } refresh(); } break;
+      case 'app': if (view) { view.app = m.app; if (m.templates) { view.templates = m.templates; } if (m.crud) { view.crud = m.crud; } refresh(); } break;
       case 'item': {
         item = m.item; keep();
         if (isCmp(item)) { cmpDone = null; if (view) { askCmp(item.slice(4)); } render(); cmpSend(); break; }
@@ -1863,7 +2300,7 @@
         render(); send(); break;
       }
       case 'command': commands[K(m.item)] = m.text; if (K(m.item) === K(item) && $('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } break;
-      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); repSettledIn(); if (isCrud(item)) { crudRouteLine(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
+      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); repSettledIn(); if (isCrud(item)) { crudRouteLine(); listLines(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
       case 'preparing': phase[K(m.item)] = 'preparing'; render(); break;
       case 'review': phase[K(m.item)] = { kind: 'review', ...m }; render(); break;
       case 'reviewEnd': if (phase[K(m.item)] === 'discarded') { edits[K(m.item)] = {}; } delete phase[K(m.item)]; render(); send(); break;
@@ -1872,6 +2309,7 @@
         const v = izzyValues(m.item);
         phase[K(m.item)] = { kind: 'applied', what: m.what, created: m.created || [], changed: m.changed || [], values: { ...E(m.item) }, izzy: v, label: label(m.item),
           item: m.item, route: m.item === 'page' ? plainAddress(routeOf()) : isCrud(m.item) && !v.Models ? crudRoute() : tplOf(m.item) ? tplRoute(tplOf(m.item)) : blkOf(m.item) ? blkRoute(blkOf(m.item)) : '',
+          migration: tplOf(m.item)?.migration || '',
           file: blkOf(m.item) ? intoOf(blkOf(m.item)) : undefined, links: blkOf(m.item) ? missingLinks(blkOf(m.item)) : [], one: String(v.Singular || cdef('Singular') || v.Model || ''), plural: String(v.Plural || cdef('Plural') || v.Model || '') };
         // Applied: the next one starts empty; Undo can bring these back.
         edits[K(m.item)] = {};
@@ -1891,7 +2329,7 @@
   });
 
   /** "the page Invoices", "CRUD for Deal". */
-  const label = (i) => (isCrud(i) ? `CRUD for ${andList(picked()) || 'a model'}` : isTpl(i) ? (tplOf(i)?.name || 'a page template') : isBlk(i) ? (blkOf(i)?.name || 'a block') : `the ${i === 'page' ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
+  const label = (i) => (isCrud(i) ? `CRUD for ${sample() ? 'sample customers' : andList(picked()) || 'a model'}` : isTpl(i) ? (tplOf(i)?.name || 'a page template') : isBlk(i) ? (blkOf(i)?.name || 'a block') : `the ${i === 'page' ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
 
   // ------------------------------------------------------------ the page
 
@@ -1910,13 +2348,16 @@
     // The new page is shorter until Elements has drawn its controls, which would clamp the scroll: it keeps the old height a moment.
     const keepH = top ? document.querySelector('.pane')?.scrollHeight ?? 0 : 0;
     const own = scopeOf(item) === 'own', lib = isCmp(item);
-    const lhead = lib && view?.components ? `<div class="lhead">Components <span class="dim">${comps().length}</span></div>`
-      : isBlk(item) && view?.blocks ? `<div class="lhead">Blocks <span class="dim">${listed().length}</span></div>` : '';
+    // The four Catalog lists read the same: the title with its count, the filters, then the items.
+    const n = lib ? view?.components && comps().length : (isBlk(item) ? view?.blocks : view?.templates) && listed().length;
+    const lhead = `<div class="lhead">${lib ? 'Components' : isBlk(item) ? 'Blocks' : 'Pages'}${n ? ` <span class="dim">${n}</span>` : ''}</div>`;
     const info = lib && openCmp() ? cmpInfo[openCmp().id] : undefined;
     app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : own ? 'solo' : ''}">${narrow || own ? '' : `<nav class="list" aria-label="${lib ? 'Components' : 'What to add'}">${lhead}<div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${lib ? (view?.components ? catSelect('listCat') : '') : tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="${lib ? 'Components' : 'What to add'}">${listHtml()}</div></nav>`}
       <div class="pane"><main id="main" class="${(isTpl(item) || isBlk(item)) && settings ? 'wide' : lib ? 'lib' : ''}">${narrow && !own && settings ? (lib ? (view?.components ? cmpPicker() : '') : pick) : ''}${body()}</main>${lib ? (info && info !== 'asking' ? cmpBarHtml() : '') : settings && view?.settings?.[item] ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
+    // The other layouts' pictures, so a pick shows at once.
+    for (const p of Object.values(openBlk()?.layouts || {})) { warmPic(p); }
     warmList();
     const main = $('main');
     if (keepH && main) {
@@ -1958,7 +2399,7 @@
     if (isBlk(item)) { return blkItemsHtml(); }
     const items = shownItems();
     const groups = [...new Set(items.map((x) => x.group))];
-    const html = groups.map((g) => `<div class="grp">${esc(g)}</div>${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${glyph(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}${tplIn(x.id) ? glyph('check', 'inapp') : ''}</button>`).join('')}`).join('');
+    const html = groups.map((g) => `${groups.length > 1 ? `<div class="grp">${esc(g)}</div>` : ''}${items.filter((x) => x.group === g).map((x) => `<button class="item" role="option" data-item="${x.id}" aria-selected="${K(x.id) === K(item) ? x.id === item : false}" title="${esc(x.summary)}">${glyph(x.icon, 'ic')}<span class="name">${esc(x.title)}</span>${tierChip(x.tier)}${tplIn(x.id) ? glyph('check', 'inapp') : ''}</button>`).join('')}`).join('');
     const hidden = listed().length - items.length;
     return html + (hidden ? `<p class="lnone dim">${plural(hidden, 'item', 'items')} hidden by the filter. <button class="link" id="clearFilter">Show All</button></p>` : '');
   }
@@ -1979,7 +2420,7 @@
     const undone = p?.kind === 'undone' ? card(`“Add ${esc(p.label)}” was undone. ${p.created?.length ? `Undo removed ${esc(andList(p.created.map(base)))}.` : ''}`, btn('restore', 'Bring Back the Settings', true), 'discard', 'plain') : '';
     if (view.errors?.[item]) { return head + card(`<b>izzy couldn’t load the settings.</b> ${esc(view.errors[item])}`, btn('output', 'Show izzy’s Output', true), 'error', 'err'); }
     if (!view.settings?.[item]) { return head + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div>`; }
-    if (isCrud(item)) { return `${models().length ? gateHtml() : ''}${head}${undone}<div class="form" data-form>${crudHtml()}</div>`; }
+    if (isCrud(item)) { return `${models().length || sample() ? gateHtml() : ''}${head}${undone}<div class="form" data-form>${crudHtml()}</div>`; }
     if (isTpl(item)) { return `${undone}<div class="tpl">${tplPage(openTpl())}</div>`; }
     if (isBlk(item)) { return `${undone}<div class="tpl blk">${blkPage(openBlk())}</div>`; }
     return `${head}${undone}<div class="form" data-form>${item === 'page' ? pageForm() : razorForm()}</div>`;
@@ -2021,7 +2462,7 @@
     const bad = Object.keys(problems());
     const s = summary[K(item)];
     let html, kind = 'info';
-    if (isCrud(item) && !models().length) { html = 'The app has no models to list yet.'; }
+    if (isCrud(item) && !models().length && !sample()) { html = 'Your app has no models to list yet. Start with sample data, or make a model.'; }
     else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); kind = 'gate'; }
     else if (isTpl(item) && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add this page.'; kind = 'gate'; }
     else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); kind = tplBlocked().includes('to see what will be created') ? 'info' : 'blocked'; }
@@ -2048,21 +2489,24 @@
 
   /** "izzy creates Components/Pages/Invoices.razor at /invoices and adds a link to NavMenu.razor." (no cap(): "izzy" stays lowercase) */
   function makes(s) {
-    const created = s.created || [], changed = s.changed || [];
+    const overSays = (f) => (f.length ? ` Check the review for edits of your own in ${f.length === 1 ? 'that page' : 'those files'}: izzy writes over them.` : '');
+    // CRUD run again: the pages that are there already are replaced, not made.
+    const over = isCrud(item) ? s.conflicts || [] : [];
+    const created = (s.created || []).filter((f) => !over.includes(f)), changed = s.changed || [];
     if (isBlk(item)) { return blkMakes(s); }
-    if (!created.length && !changed.length) { return 'izzy has nothing to change.'; }
+    if (!created.length && !changed.length && !over.length) { return 'izzy has nothing to change.'; }
     const v = izzyValues(item);
     const nav = item === 'page' ? !!v.Nav : isCrud(item) && v.Nav !== false;
     const navFiles = nav ? changed.filter((f) => /nav|layout/i.test(base(f))).slice(0, 1) : [];
     const others = changed.filter((f) => !navFiles.includes(f));
     if (isCrud(item) && v.Models) {
       const pages = created.filter((f) => /\.razor$/i.test(f)).length;
-      return `${plural(v.Models.length, 'model', 'models')}: ${plural(pages, 'page', 'pages')}${navFiles.length ? ` and ${plural(v.Models.length, 'link', 'links')} in ${base(navFiles[0])}` : ''}, ${plural(created.length + changed.length, 'file', 'files')}.`;
+      return `${plural(v.Models.length, 'model', 'models')}: ${plural(pages, 'page', 'pages')}${navFiles.length ? ` and ${plural(v.Models.length, 'link', 'links')} in ${base(navFiles[0])}` : ''}, ${plural(created.length + changed.length + over.length, 'file', 'files')}.${overSays(over)}`;
     }
     let t = created.length ? `creates ${filesText(created)}` : '';
     const at = item === 'page' ? plainAddress(routeOf()) : isCrud(item) ? crudRoute() : openTpl() ? tplRoute(openTpl()) : '';
     if (at && created.length) { t += isCrud(item) && created.length > 1 ? `, at ${at},` : ` at ${at}`; }
-    const tail = [navFiles.length ? `adds a link to ${base(navFiles[0])}` : '', others.length ? `changes ${andList(others.map(base))}` : '', s.packages?.length ? `adds ${andList(s.packages)}` : ''].filter(Boolean);
+    const tail = [over.length ? `replaces ${filesText(over)}` : '', navFiles.length ? `adds a link to ${base(navFiles[0])}` : '', others.length ? `changes ${andList(others.map(base))}` : '', s.packages?.length ? `adds ${andList(s.packages)}` : ''].filter(Boolean);
     if (tail.length) { t += `${t ? ' and ' : ''}${andList(tail)}`; }
     t = `izzy ${t}.`;
     if (isCrud(item) && v.Part) {
@@ -2070,6 +2514,7 @@
       const missing = { List: [`A ${one}’s page`, 'the form'], Details: ['The list', 'the form'], Form: ['The list', `a ${one}’s page`] }[v.Part];
       t += ` ${missing[0]} and ${missing[1]} aren’t made: their links are TODO comments.`;
     }
+    if (over.length) { return t + overSays(over); }
     if (s.conflicts?.length) { t += ` ${andList(s.conflicts.map(base))} already ${s.conflicts.length === 1 ? 'exists' : 'exist'}: the review asks before replacing ${s.conflicts.length === 1 ? 'it' : 'them'}.`; }
     return t;
   }
@@ -2191,7 +2636,7 @@
     if (um) {
       um.className = `fl ${mb ? 'bad' : 'help'}`;
       um.hidden = false;
-      um.innerHTML = mb ? `${icon('error', 'ei')}<span>${esc(mb.text)}</span>` : esc(pickedNote() || MODEL_HELP);
+      um.innerHTML = mb ? `${icon('error', 'ei')}<span>${esc(mb.text)}</span>` : esc(modelHelp());
     }
     barLine();
   }
@@ -2200,18 +2645,18 @@
   function refresh() {
     if (!view?.settings?.[item] || phase[K(item)]?.kind && phase[K(item)].kind !== 'undone') { return; }
     if (isCrud(item)) {
-      send(); crudRouteLine();
+      send(); crudRouteLine(); listLines();
       const ds = $('moreSum'); if (ds) { ds.textContent = detailsSum(); }
       const tm = tabModel();
       const tb = tm && several() && [...document.querySelectorAll('.mtabs [data-tab]')].find((b) => b.dataset.tab === tm);
-      if (tb) { tb.innerHTML = `${esc(tm)}${modelChanged(tm) ? ' <span class="dim">· changed</span>' : ''}`; }
+      if (tb) { tb.innerHTML = `${esc(tm)}${tabMark(tm)}`; }
       const wn = $('wordsNote'); if (wn && tm) { wn.textContent = wordsNote(wordOf(tm, 'Singular'), wordOf(tm, 'Plural')); }
       return;
     }
     if (isBlk(item)) { blkRefresh(); return; }
     const p = problems();
     const notes = {
-      page: { Name: 'Use a C# name, like InvoiceList.', Route: 'Leave it empty and izzy makes it from the name.' },
+      page: { Name: 'Use a C# name, like InvoiceList.', Route: routeNote() },
       razor: { Name: `Used as its tag: <${name() && !p.Name ? name() : 'ContactCard'} />`, Parameters: (E('razor').Parameters || []).length ? '' : 'Parameters are values a page passes in, like Title or Count.' },
     }[item] || {};
     for (const el of document.querySelectorAll('[data-field]')) {
@@ -2275,7 +2720,7 @@
     const t = tplOf(id) || blkOf(id);
     if (!t) { return undefined; }
     const screens = t.screens || [];
-    return screens[Math.min(Number(TV(t.id).Shot || 0), Math.max(0, screens.length - 1))] || t.picture || undefined;
+    return screens[Math.min(Number(TV(t.id).Shot || 0), Math.max(0, screens.length - 1))] || (isBlk(id) && layoutPic(t)) || t.picture || undefined;
   }
   /** Fetches and decodes a picture as the page will draw it (the IDE's theme, 1x or 2x); kept, so it stays decoded. */
   function warmPic(p) {

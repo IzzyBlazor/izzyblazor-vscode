@@ -6,9 +6,10 @@ import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from
 import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
 import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, PolicyUse, appRoles, policyRule, providerName, UserChange, UserList } from './configure';
-import { accessText, pageAccess, pageTitle } from './pages';
+import { deletePage, renamePage } from './pageFiles';
+import { accessText, pageAccess, pageTitle, plainAddress } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, layoutPictures, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, InitApp, ItemDescription, itemWords, Izzy, ListItem, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -192,7 +193,7 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.check.run', (arg?: { project?: ProjectInfo }) => libraryCheck!.run(arg?.project));
   cmd('izzy.check.fixAll', (root?: string) => libraryCheck!.fixAll(typeof root === 'string' ? root : undefined));
   cmd('izzy.audit', (arg?: { project?: ProjectInfo }) => audit.pick(arg?.project));
-  cmd('izzy.auditPage', (uri?: vscode.Uri) => audit.auditFile(uri instanceof vscode.Uri ? uri : undefined));
+  cmd('izzy.auditPage', (arg?: vscode.Uri | { route?: Route }) => arg && 'route' in arg && arg.route ? audit.auditRoute(arg.route) : audit.auditFile(arg instanceof vscode.Uri ? arg : undefined));
   cmd('izzy.audit.rerun', () => audit.rerun());
   cmd('izzy.audit.rerunPage', (node) => audit.rerunPage(node));
   cmd('izzy.audit.clear', () => audit.clear());
@@ -301,6 +302,8 @@ export async function activate(context: vscode.ExtensionContext) {
   };
   cmd('izzy.preview', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   // The Project view's ▶: the same, with the view's own icon (the editor's title bar keeps the preview icon).
+  // The editor menu's, named for the page it opens on.
+  cmd('izzy.previewThis', (arg?: unknown) => preview.show(arg instanceof vscode.Uri ? arg : undefined));
   cmd('izzy.app.preview', () => preview.show());
   cmd('izzy.stopPreview', () => preview.stop());
   // The Pages group's preview button: the row's page, asking for a {parameter} with no value yet.
@@ -316,6 +319,25 @@ export async function activate(context: vscode.ExtensionContext) {
   cmd('izzy.pages.expandAll', () => pages.expandAll());
   cmd('izzy.pages.find', () => pages.findPage());
   cmd('izzy.openPage', (node?: { route?: Route }) => node?.route && preview.openFile(node.route));
+  // A page's right-click menu in the Site Map.
+  type OnPage = { route?: Route; to?: string } | undefined;
+  cmd('izzy.pages.openToSide', async (node: OnPage) => {
+    if (!node?.route) { return; }
+    const at = new vscode.Position(node.route.line, 0);
+    await vscode.window.showTextDocument(node.route.uri, { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Range(at, at) });
+  });
+  // The address so far; the page's name finishes it (add.js, routeOf).
+  cmd('izzy.pages.newUnder', async (node: OnPage) => {
+    const project = node?.route && await pickProject({ requireIzzy: true, uri: node.route.uri });
+    if (project) { await addPage('page', { project }, { Route: `${node!.route!.template.replace(/^\/+|\/+$/g, '')}/`.replace(/^\/$/, '') }); }
+  });
+  cmd('izzy.pages.copyAddress', (node: OnPage) => node?.route && copyText(plainAddress(node.route.template || '/')));
+  cmd('izzy.pages.reveal', (node: OnPage) => node?.route && vscode.commands.executeCommand('revealInExplorer', node.route.uri));
+  cmd('izzy.pages.rename', (node: OnPage) => node?.route && renamePage(node.route, async () => {
+    const project = await pickProject({ requireIzzy: true, uri: node.route!.uri });
+    if (project) { await buildApp(project.root); }
+  }, node.to));
+  cmd('izzy.pages.delete', (node: OnPage) => node?.route && deletePage(node.route));
   const themeEditor = new ThemeEditor(context, izzy, account, componentData, preview, iconLists, tokenHelp);
   context.subscriptions.push(themeEditor);
   themeEditorRef = themeEditor;
@@ -574,8 +596,23 @@ async function collect(desc: ItemDescription, title: string, buildArgs: (v: Valu
  * Dry run → review → apply, again if the files moved under us. Handles the tier exit codes. `refused`: an
  * error of izzy's preview the caller explains itself (true when it did).
  */
+/** `add crud …`, or one of its pages alone: run again, it changes the pages it made. */
+const isCrudRun = (args: string[]) => args[1] === 'crud' || (args[1] === 'page' && ['list', 'details', 'form'].includes(args[2]));
+
+/** izzy's changes with the files they replace as changed files, not new ones: a diff each, and Undo puts them back. */
+async function replacing(cs: ChangeSet, conflicts: string[], root: vscode.Uri): Promise<ChangeSet> {
+  const over = cs.creates.filter((c) => conflicts.includes(c.path) && c.text !== undefined);
+  const inserts = await Promise.all(over.map(async (c) => {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, c.path));
+    return { path: c.path, offset: 0, length: doc.getText().length, text: c.text! };
+  }));
+  return { ...cs, creates: cs.creates.filter((c) => !over.includes(c)), inserts: [...cs.inserts, ...inserts] as ChangeSet['inserts'], conflicts: [] };
+}
+
 async function dryRunAndReview(args: string[], project: ProjectInfo, label: string,
-  { item, build = true, refused, expected, direct, warnings, input, page, more }: { item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
+  { item, build = true, refused, expected, direct, warnings, input, page, more, over }: {
+    /** Files that are there already are replaced, each reviewed as a changed file (CRUD run again for its own pages). */
+    over?: boolean; item?: ListItem; build?: boolean; refused?: (e: unknown) => Promise<boolean>; expected?: RegExp;
     /** What the command's own JSON says beyond izzy's warnings (a pull's `behind`), shown with them. */
     more?: (cs: ChangeSet) => string[];
     /** The page decides (Configure): the review in the page, the diffs beside it (`ReviewOptions.page`). */
@@ -586,10 +623,17 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
     direct?: boolean; warnings?: (w: string[]) => void } = {}): Promise<ReviewResult | undefined> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let cs: ChangeSet;
+    let replaces = false;
     try {
       cs = await vscode.window.withProgress(
         { location: page ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification, title: `Preparing ${label}\u2026`, cancellable: !page },
-        (_p, token) => izzy.dryRun(args, project.root.fsPath, token, input),
+        async (_p, token) => {
+          if (!over) { return izzy.dryRun(args, project.root.fsPath, token, input); }
+          const { conflicts } = await izzy.dryRunOver(args, project.root.fsPath, token);
+          if (!conflicts.length) { return izzy.dryRun(args, project.root.fsPath, token); }
+          replaces = true;
+          return replacing(await izzy.dryRun([...args, '--overwrite'], project.root.fsPath, token), conflicts, project.root);
+        },
       );
     } catch (e) {
       if (refused && await refused(e)) { return undefined; }
@@ -611,7 +655,7 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
       // izzy writes the previewed changes, adds the packages and records the item.
       apply: async (preview, overwrite) => {
         try {
-          await izzy.json<ChangeSet>(applyArgs([...args, ...(overwrite ? ['--overwrite'] : [])], preview), { cwd: project.root.fsPath, input });
+          await izzy.json<ChangeSet>(applyArgs([...args, ...(overwrite || replaces ? ['--overwrite'] : [])], preview), { cwd: project.root.fsPath, input });
           return 'written';
         } catch (e) {
           if (e instanceof CliError && e.code === EXIT_STALE) { return 'stale'; }
@@ -840,20 +884,26 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
   const crudDescs = new Map<string, ItemDescription>();
   const crudArgs = (p: ProjectInfo, v: Record<string, unknown>) => {
     const { Model, Models, Part, ...rest } = v;
+    // The page sends only what differs from what the pages have, which may be izzy's own default: no default is dropped but Mode's.
+    const asSent = (k: string, x: SettingSchema): SettingSchema => (k === 'Mode' ? x : { ...x, default: undefined });
+    // Start with sample data: izzy writes the model itself, so none is named.
+    if (rest.Sample && crudAll) {
+      const props = Object.fromEntries(Object.entries(crudAll.parameters.properties).filter(([k]) => k !== 'Model' && k !== 'Part' && k !== 'Sample').map(([k, x]): [string, SettingSchema] => [k, asSent(k, x)]));
+      return ['add', 'crud', '--sample', ...settingFlags({ ...crudAll, parameters: { ...crudAll.parameters, properties: props } }, rest), '--project', p.csproj.fsPath];
+    }
     // Several models in one run (Pro): the shared settings once, the per-model ones as Model=… (the page writes them so).
     if (Array.isArray(Models) && Models.length > 1 && crudAll) {
       const props = Object.fromEntries(Object.entries(crudAll.parameters.properties).filter(([k]) => k !== 'Model' && k !== 'Part')
-        .map(([k, x]): [string, SettingSchema] => [k, { ...x, default: undefined }]));
+        .map(([k, x]): [string, SettingSchema] => [k, asSent(k, x)]));
       return ['add', 'crud', ...Models.map(String), ...settingFlags({ ...crudAll, parameters: { ...crudAll.parameters, properties: props } }, rest), '--project', p.csproj.fsPath];
     }
     const m = String(Model ?? '');
     const d = crudDescs.get(m);
     const base = d ?? crudAll;
     if (!base || !m) { return ['add', 'crud', '--project', p.csproj.fsPath]; }
-    // Until izzy has described the model, every value is sent, so none is left to another model's default.
     const props = Object.fromEntries(Object.entries(base.parameters.properties)
       .filter(([k]) => k !== 'Model' && k !== 'Part' && !(Part && k === 'Mode'))
-      .map(([k, x]): [string, SettingSchema] => [k, d ? x : { ...x, default: undefined }]));
+      .map(([k, x]): [string, SettingSchema] => [k, asSent(k, x)]));
     const flags = settingFlags({ ...base, parameters: { ...base.parameters, properties: props } }, Part ? Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'Mode')) : rest);
     // One of Pages' pages alone is izzy's `add page list|details|form <Model>`.
     return Part ? ['add', 'page', String(Part).toLowerCase(), m, ...flags, '--project', p.csproj.fsPath] : ['add', 'crud', m, ...flags, '--project', p.csproj.fsPath];
@@ -876,14 +926,15 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
   };
   const described = async (p: ProjectInfo, x: ListItem, kind: 'page' | 'block', into: Map<string, ItemDescription>): Promise<PageTemplate> => {
     const d = await izzy.describe({ id: x.id, kind }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] }
-      & Pick<PageTemplate, 'fits' | 'reason' | 'missing' | 'has' | 'access'>;
+      & Pick<PageTemplate, 'fits' | 'reason' | 'missing' | 'has' | 'access' | 'route' | 'migration'> & { models?: PageTemplate['models'] };
     into.set(x.id, d);
     return {
       id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? x.tier ?? 'account'), docs: d.docs ?? null,
       picture: d.picture ?? null,
+      layouts: kind === 'block' ? layoutPictures(d.picture, d.parameters?.properties?.Layout) : undefined,
       screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, light2x: sc.light2x, dark2x: sc.dark2x, width: sc.width, height: sc.height, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
       requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
-      fits: d.fits, reason: d.reason ?? null, missing: d.missing ?? [], has: d.has ?? null, access: d.access ?? null,
+      fits: d.fits, reason: d.reason ?? null, missing: d.missing ?? [], has: d.has ?? null, access: d.access ?? null, route: d.route ?? null, migration: d.migration ?? null, models: d.models,
     };
   };
   let insertedDoc: vscode.TextDocument | undefined;
@@ -937,10 +988,10 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
       const desc = descs.get(id);
       return ['add', id, ...(desc ? settingFlags(desc, v) : []), '--project', p.csproj.fsPath];
     },
-    dryRun: (p, args, token) => izzy.dryRun(args, p.root.fsPath, token),
+    dryRun: (p, args, token) => (isCrudRun(args) ? izzy.dryRunOver(args, p.root.fsPath, token) : izzy.dryRun(args, p.root.fsPath, token)),
     change: async (p, args, label, page, refused) => {
       const result = await dryRunAndReview(args, p, label, {
-        page, build: false,
+        page, build: false, over: isCrudRun(args),
         // izzy's own sentence goes to the page; a gate or a crash is the IDE's.
         refused: async (e) => {
           if (!(e instanceof CliError) || e.needsAccount || e.needsPro || e.code === -1) { return false; }

@@ -1,5 +1,6 @@
 // The Site Map view (izzy.pages): the app's routed pages named by their titles, arranged by address, with a lock on the ones that
-// need sign-in. A row opens its file (izzy.openPage); its button previews it (izzy.previewPage). The row of the
+// need sign-in. A row opens its file (izzy.openPage); its button previews it (izzy.previewPage), and its right-click menu
+// has everything else, the button's too (Israel, Dec 26). The row of the
 // page you're on is selected as you switch files or click through the Preview, as the Explorer does for files.
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
@@ -259,10 +260,11 @@ export class PagesProvider implements vscode.TreeDataProvider<PageRow>, vscode.D
     md.appendText(`${route.template || '/'}\n\n${vscode.workspace.asRelativePath(route.uri)}, line ${route.line + 1}`);
     const access = row.pages.access.get(routeKey(route)) ?? { kind: 'everyone' };
     md.appendText(`\n\nWho may open it: ${accessText(access)}${'from' in access && access.from ? ` (set for every page in ${vscode.workspace.asRelativePath(access.from).replace(/\/?_Imports\.razor$/, '/')})` : ''}.`);
-    md.appendMarkdown('\n\nClick to open the file. The preview button shows the page; the shield changes who may open it.');
+    md.appendMarkdown('\n\nClick to open the file. Right-click to preview the page, check its accessibility, choose who may open it, and more.');
     t.tooltip = md;
     t.iconPath = new vscode.ThemeIcon(locked ? 'lock' : 'file', new vscode.ThemeColor('icon.foreground'));
-    t.contextValue = 'page';
+    // One at an address with a {parameter} has no New Page Under This One…: izzy's page would lack the parameter (hand-off 73).
+    t.contextValue = route.template.includes('{') ? 'page:parameter' : 'page';
     // Opened in the code's group, not over the Preview (izzy.openPage).
     t.command = { command: 'izzy.openPage', title: 'Open', arguments: [{ route }] };
     t.accessibilityInformation = { label: `${title}, ${route.template || '/'}, ${file}${locked ? ', needs sign-in' : ''}` };

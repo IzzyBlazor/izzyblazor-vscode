@@ -528,3 +528,40 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **(a)** `show page <id> --json`: `migration`, the name izzy suggests for the page's tables ("Notifications", "Notes", "ContactForm", "HelpCenter", "AuditLog"), null with none. The extension finds it with a pattern in `considerations`.
     - **(b)** `route`: where the page goes with its default settings, null for one that has no address (Notes is a section of other pages). The extension keeps a list of ids.
     - **(c)** `show page reports --json` in an app: `models`, the models a report can be made for, each with its date, amount and breakdown choices and izzy's own pick, as `add crud --help --json` gives its `models`. The extension uses CRUD's columns, and learns izzy's pick from the preview's `settings`.
+70. **What CRUD's new list settings can use, as data.** `--views`, `--bulk`, `--board`, `--board-ask`, `--board-card` and `--import` are going on the extension's CRUD page, where people pick instead of typing. `add crud <Model> --help --json`'s `models[].columns` doesn't have what the pickers need (alpha.41).
+    - **(a) A choice's values.** For `kind: "enum"`, add `values: [{ "name": "NoDecision", "label": "No decision" }]` in the enum's order, the label from `[Display]`. izzy already knows them: `--board Stage:Nope` answers "It takes Discovery, Qualified, Proposal, Negotiation, Won, Lost."
+    - **(b) What each column can be used for,** as `searchable` and `filter` do for search and filters: `view` (`"choice"`, `"yesNo"`, `"account"` or null) and `canBeEmpty` (it can be asked for with `:none`), `bulk`, `board`, `boardReason` (text people can write) and `importKey` (`Value` is refused: "can't tell one record from another"), and whether it's `unique`, so the page can pick a good key and know when izzy will warn.
+    - **(c) What an earlier run used.** These settings are "kept for later runs", but the page can't show what's kept. In `models[]`, `made`: the settings the model's pages were made with (`mode`, `views`, `bulk`, `board`, …), null when izzy hasn't made any.
+    - **Why:** without (a) the page would have to read the app's C# itself, or make people type value names.
+    - **Stopgap:** none; the page waits for its design board (`docs/design/crud-lists.md`).
+
+## A new app's first warnings (Dec 26)
+
+71. **A brand-new app starts with warnings about things izzy could have put there.** Checked on alpha.42 with `izzy app --json` and `izzy auth --json` in new apps:
+    - **Every one tried** (starters blazor, docs, site and sidebar; the CRM kit) has `apple-icon-missing` and `description-missing`. The only icon is the IzzyBlazor `favicon.png`, 32 × 32.
+    - **The CRM kit** also has `forwarded-headers`; the sidebar starter with Individual accounts doesn't.
+    - **Asked:** (a) Starters and kits come with the whole icon set, made from the IzzyBlazor mark: `icon.svg`, `favicon.ico` or the 32px PNG, `apple-touch-icon.png` (180px), and the 192 and 512px PNGs with their `manifest.webmanifest`, all linked in App.razor.
+    - (b) `description-missing` stays, but marked as a suggestion rather than something wrong (`"level": "suggestion"` in `warningsDetail`, `"warning"` for the rest). Only the person can write the description, and a made-up one would hide that it's missing.
+    - (c) The CRM kit's Program.cs gets the forwarded headers the sidebar starter has, or the reason it shouldn't is in the warning.
+    - **Why:** Israel (Dec 26) opened Settings on a new app and saw warning icons before changing anything. A warning should mean something needs a look.
+    - **Stopgap:** none.
+
+## A page's address (Dec 26)
+
+72. **Changing a page's address, and what links to a page.** The Site Map's right-click menu now has Rename File… and Delete File…. The rename is VS Code's own: the C# extension updates the class, the tags and the C# that names it, and the `@page` line stays as it was. Nothing changes an address, because to the C# extension it's only text. In a new CRM kit app, 14 files have an address that starts with `deals`: `Href="deals"`, `NavigateTo("deals")`, `$"deals/{id}"`.
+    - **Asked:** (a) `izzy set <file> --route <address> [--from <address>]`, beside `set <file> --access`, with `--dry-run --json` and `--expect` as usual. It changes the `@page` line, the page's nav link and the links to it written as text, in .razor and .cs. `--from` says which address when the page has several. An address another page has is refused, as `add page` does. The file and its class keep their names: the two are separate (Israel, Dec 26).
+    - (b) In its JSON, `unsure: [{ path, line, column, text, reason }]`: the places that may lead to the page and that izzy leaves alone (an address put together in code, a `StartsWith("/settings")`), so the review can list them.
+    - (c) `under: [{ path, from, to }]`: the pages whose addresses start with this one's (`/deals/{Id:int}` when `/deals` moves). They stay unless `--with-pages-under` is given, which moves them and their links too.
+    - (d) `izzy routes <address> --json`: that page alone, with `links: [{ path, line, column, text, sure }]`, so the extension can say what still links to a page before it's deleted. `izzy routes` for a person could show the count.
+    - **Stopgap:** none for the address: the menu doesn't offer it. Delete File… says that any links to the address will stop working, without saying where they are.
+73. **`add page` with a `{parameter}` in its address makes a page that can't open.** `izzy add page --name Zed --route 'deals/{Id:int}/zed'` writes `@page "/deals/{Id:int}/zed"` and no `Id` property. Blazor needs one: it throws "does not have a property matching the name 'Id'" when the page opens. (From Blazor's rules and izzy's `--diff`; not run.)
+    - **Asked:** write a `[Parameter]` for each `{parameter}`, typed by its constraint (`:int` is `int`, none is `string?`, `?` makes it nullable, a catch-all is `string?`).
+    - **Stopgap:** the Site Map's New Page Under This One… isn't offered on a page whose address has a parameter. A route typed by hand still gets there.
+
+## A picture for each layout (Dec 26)
+
+74. **`show block <id> --json` has one picture per block, and the site has one per layout.** Seven blocks have a Layout: Hero, Features, Call to action, Testimonials, FAQ, Sign-up and Footer. The site has a light and a dark picture for each choice (`img/blocks/cta/split.webp`, `split-dark.webp`, 2560 × 1600). izzy's JSON (alpha.42 and alpha.43) gives only `picture`, with `screens` empty, so the page showed the banner while Split was picked.
+    - **Asked:** (a) On the setting, `x-pictures: { "Split": { light, dark, light2x, dark2x, width, height } }`, a picture for each value of the `enum`, in the same shape as `picture`. Any setting that changes the look could have it later (Hero's Media, Empty state's Kind, Pricing's Billing have no pictures today).
+    - (b) `picture` is the default layout's. Hero's is Split now, but `--layout` defaults to Centered.
+    - (c) 1× files (1280 × 800) beside the 2× ones, as `picture` has.
+    - **Stopgap:** the extension builds the addresses from `picture` and the layout's name (`layoutPictures` in `addPage.ts`), and falls back to `picture` when one doesn't load.
