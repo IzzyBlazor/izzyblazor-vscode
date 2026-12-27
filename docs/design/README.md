@@ -19,4 +19,4 @@ Every screen gets a design pass before it's built or reworked (Israel, Dec 4): a
 | 8 | Appearance: Theme, Colors, Icons |  | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y | Built (alpha.164 to 172) |
 | 8a | The Preview's toolbar |  | https://claude.ai/artifact/JHNbSv86HWFhMivDTTxdst | Built (alpha.62) |
 | 9 | Roles and access: Preview as, Accounts, editing policies, removing a way to sign in, Check as | `access.md` | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y | Built (alpha.208 to 231, 242) |
-| 10 | Form fields on every page: marking required ones, placeholders, where a problem is said |  |  | Not started; after 2a |
+| 10 | Form fields on every page: marking required ones, placeholders, where a problem is said | `form-fields.md` |  | Spec written Dec 27, no board yet |

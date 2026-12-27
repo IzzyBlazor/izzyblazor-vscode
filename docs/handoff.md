@@ -572,3 +572,12 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Asked:** on each of `tokens`, `darkFrom: "light"` when `dark` is what izzy would work out from `light` today, else `"given"`. Comparing the two is enough: nothing needs to be kept in theme.css. The same for the text on it, `onFrom: "color" | "given"`.
     - **Why:** the tab took a dark color that differs from the light one as given, so a lifted one showed as Custom, and a new light color kept the old dark one.
     - **Stopgap:** the extension previews `color add auto-check --light <color> --dry-run --json` once for each light color and compares (`AutoDarks` in `appColors.ts`).
+
+## Required settings (Dec 27)
+
+76. **Settings a command can't do without aren't in its schema's `required`.** Checked on alpha.43: `required` is there for the ways to sign in (`ClientId`, `TenantId`, `Authority`), `color add` and `policy add`'s Name. It's missing where izzy itself refuses: `add page` and `add razor` without `--name`, `add page reports` without a model or `--sample`, `policy add` with nobody let in.
+    - **Asked:** (a) `Name` in `required` for `add page --help --json` and `add razor --help --json`.
+    - (b) `x-one-of: [["Role", "Authenticated", "Claim"]]` on `policy add`, and `[["Model", "Sample"]]` on Reports: at least one of each list is needed.
+    - (c) `email add smtp` and `database add|set`: which settings have to be filled in for it to work, even though izzy writes the change without them. For email that's Host and From. For a database it depends on the kind, as `x-providers` does now: `x-required-for: ["sqlserver", "postgres"]` on Host and Name, `["sqlite"]` on File.
+    - **Why:** the form-field pass (`docs/design/form-fields.md`) marks required fields on every page, and the other two IDEs will need the same list.
+    - **Stopgap:** the extension keeps its own list.

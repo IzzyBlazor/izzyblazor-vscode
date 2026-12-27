@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to IzzyBlazor for VS Code. The extension needs the `izzy` tool, 0.1.0-alpha.42 or later.
+All notable changes to IzzyBlazor for VS Code. The extension needs the `izzy` tool, 0.1.0-alpha.43 or later.
 
 ## Unreleased: first release
 
