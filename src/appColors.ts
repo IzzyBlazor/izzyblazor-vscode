@@ -1,66 +1,71 @@
-// The app's own colors as the Appearance page's Colors tab lists them, read from the app's files: the CSS variables
-// `izzy color add` writes in wwwroot/theme.css (`--ib-color-promo: light-dark(#c2410c, #fb923c)` and its
-// `--ib-color-on-promo`), and the Accent and Color members its C# declares (`Accent.Token("promo")`).
-// Reading only: every change goes through izzy. TODO(cli): hand-off 31 (`izzy list tokens --json`) replaces this.
+// The app's own colors, for the Appearance page's Colors tab: izzy's `color --json` (the CSS variables in
+// wwwroot/theme.css and the Accent and Color members in the app's C#), and which dark colors are izzy's own (Auto).
 // No vscode here, so it can be checked on its own.
+import type { ChangeSet, Izzy } from './cli';
 
 export interface SchemeColors { light: string; dark: string; }
 
+/** One of `izzy color --json`'s tokens. */
 export interface AppColor {
   /** As izzy takes it: `promo`. */
   name: string;
+  variable: string;
   light: string;
   dark: string;
-  /** The text on it, when theme.css sets `--ib-color-on-<name>`. */
-  on?: SchemeColors;
-  /** Where theme.css declares it, 1-based. */
-  line: number;
+  /** The text on it (`--ib-color-on-<name>`); null when the app doesn't set one. */
+  on: SchemeColors | null;
   /** What pages write: `Accent.Promo`, `Color.Promo`, from the app's C#. */
   members: { write: string; path: string; line: number }[];
+  /** How many places in the app use it. */
+  uses: number;
+  /** The dark color is the one izzy makes from the light one. Left out until izzy has said (`AutoDarks`). */
+  auto?: boolean;
 }
 
-const NAME = '[a-z][a-z0-9]*(?:-[a-z0-9]+)*';
-const COLOR = '#[0-9a-fA-F]{3,8}|rgba?\\([^)]*\\)|hsla?\\([^)]*\\)|[a-z]+';
+type Runner = Pick<Izzy, 'json'>;
 
-/** `light-dark(a, b)` or a single color, as light and dark. Undefined for anything else (another variable, say). */
-export function schemeColors(value: string): SchemeColors | undefined {
-  const v = value.trim();
-  const pair = new RegExp(`^light-dark\\(\\s*(${COLOR})\\s*,\\s*(${COLOR})\\s*\\)$`).exec(v);
-  if (pair) { return { light: pair[1], dark: pair[2] }; }
-  return new RegExp(`^(?:${COLOR})$`).test(v) && !/^(?:inherit|initial|unset|revert|var)$/.test(v) ? { light: v, dark: v } : undefined;
+/** The app's colors, in theme.css's order. */
+export async function readAppColors(izzy: Runner, csproj: string, cwd: string): Promise<AppColor[]> {
+  return (await izzy.json<{ tokens: AppColor[] }>(['color', '--project', csproj], { cwd, quiet: true })).tokens;
 }
 
 /**
- * The app's colors in a stylesheet: each `--ib-color-<name>` that isn't one of the library's (`library`: `primary`,
- * `on-primary`, …), with its `on-` color beside it rather than as a color of its own.
+ * The dark color izzy makes from a light one, asked once per light color: `color add` on a name the app doesn't have,
+ * previewed and never written. TODO(cli): hand-off 75 (`darkFrom` in `color --json`) replaces this.
  */
-export function colorsInCss(css: string, library: Set<string>): Omit<AppColor, 'members'>[] {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
-  const found = new Map<string, { value: SchemeColors; line: number }>();
-  for (const m of text.matchAll(new RegExp(`--ib-color-(${NAME})\\s*:\\s*([^;}]+)`, 'g'))) {
-    const value = schemeColors(m[2]);
-    if (!value || found.has(m[1])) { continue; }
-    found.set(m[1], { value, line: text.slice(0, m.index).split('\n').length });
+export class AutoDarks {
+  private readonly darks = new Map<string, string>();
+
+  /** Each color with `auto` where izzy's answer for its light color is known. */
+  mark(colors: AppColor[]): AppColor[] {
+    return colors.map((c) => {
+      const dark = this.darks.get(c.light?.toLowerCase());
+      return dark === undefined ? c : { ...c, auto: dark === c.dark?.toLowerCase() };
+    });
   }
-  const out: Omit<AppColor, 'members'>[] = [];
-  for (const [name, { value, line }] of found) {
-    if (library.has(name)) { continue; }
-    if (name.startsWith('on-') && found.has(name.slice(3)) && !library.has(name.slice(3))) { continue; }
-    const on = found.get(`on-${name}`)?.value;
-    out.push({ name, ...value, ...(on ? { on } : {}), line });
+
+  /** Asks izzy about the light colors not known yet, three at a time; true when there were any. */
+  async learn(izzy: Runner, colors: AppColor[], csproj: string, cwd: string): Promise<boolean> {
+    const left = [...new Set(colors.map((c) => c.light?.toLowerCase()).filter((l) => l && !this.darks.has(l)))];
+    if (!left.length) { return false; }
+    let name = 'auto-check';
+    while (colors.some((c) => c.name === name)) { name += '-x'; }
+    const next = async () => {
+      for (let light = left.shift(); light; light = left.shift()) {
+        // Without an answer, the light color itself: what izzy makes when it already shows in dark mode.
+        let dark = light;
+        try {
+          const cs = await izzy.json<ChangeSet>(['color', 'add', name, '--light', light, '--dry-run', '--project', csproj], { cwd, quiet: true, probe: true });
+          dark = darkIn(cs.inserts?.map((i) => i.text).join('\n') ?? '', name) ?? darkIn(cs.creates?.map((f) => f.text ?? '').join('\n') ?? '', name) ?? light;
+        } catch { /* a color izzy can't work from, such as rgb(…) */ }
+        this.darks.set(light, dark);
+      }
+    };
+    await Promise.all([next(), next(), next()]);
+    return true;
   }
-  return out;
 }
 
-/** The Accent and Color members a C# file declares for the app's colors: name → where, in the file's order. */
-export function membersInCs(cs: string): { name: string; type: 'Accent' | 'Color'; member: string; line: number }[] {
-  const out: { name: string; type: 'Accent' | 'Color'; member: string; line: number }[] = [];
-  const re = new RegExp(`\\b(Accent|Color)\\s+(\\w+)\\s*=>\\s*(?:Accent|Color)\\s*\\.\\s*Token\\s*\\(\\s*"(${NAME})"\\s*\\)`, 'g');
-  for (const m of cs.matchAll(re)) {
-    out.push({ name: m[3], type: m[1] as 'Accent' | 'Color', member: m[2], line: cs.slice(0, m.index).split('\n').length });
-  }
-  return out;
-}
-
-/** The Pascal-case member izzy makes for a name: `sale-green` → `SaleGreen`. */
-export const memberName = (name: string) => name.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
+/** The dark color of `--ib-color-<name>: light-dark(<light>, <dark>)` in what izzy would write. */
+export const darkIn = (css: string, name: string): string | undefined =>
+  new RegExp(`--ib-color-${name}:\\s*light-dark\\([^,]+,\\s*(#[0-9a-f]{3,8})\\s*\\)`, 'i').exec(css)?.[1].toLowerCase();

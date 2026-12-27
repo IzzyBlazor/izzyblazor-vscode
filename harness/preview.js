@@ -54,7 +54,7 @@ const boot = `<style id="vars"></style><script>
 </script>`;
 html = html.replace('<head>', '<head>' + boot);
 const all = { me: cases('me'), as: cases('as'), policy: cases('policy'), refused: cases('refused'), unknown: cases('unknown'), needs: cases('needs'), nologin: cases('me') };
-const personas = { type: 'personas', app: info.project.name, list: info.personas.map((x) => ({ as: x.as, short: personaShort(x), name: x.name, user: x.user, roles: x.roles, claims: x.claims, source: x.source })) };
+const personas = { type: 'personas', accounts: !!info.accounts, app: info.project.name, list: info.personas.map((x) => ({ as: x.as, short: personaShort(x), name: x.name, user: x.user, roles: x.roles, claims: x.claims, source: x.source })) };
 personas.list.push({ as: 'persona:Support agent', short: 'Support agent', name: 'Support agent', user: null, roles: ['Viewer'], claims: { Region: 'EU' }, source: 'custom' });
 const after = `<script>setTimeout(() => {
   const c = ${JSON.stringify(all)}[q.get('case') || 'me'];

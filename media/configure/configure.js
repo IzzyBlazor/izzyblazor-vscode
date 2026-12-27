@@ -106,9 +106,13 @@
       case 'personas': {
         // Drawn again only when the list changed: izzy reads it again after each change in the app, maybe while someone types.
         const was = ppl.data ? JSON.stringify([ppl.data.error, ppl.data.installed, ppl.data.personas, peopleRoles()]) : null;
+        const had = !!ppl.data?.accounts;
         ppl.data = m;
+        // The accounts' rows get their Preview As once izzy says the app takes accounts (not while a row or the form is open).
+        if (tab === 'auth' && had !== !!m.accounts && !accts.open && !accts.add) { redrawAccounts(document.activeElement?.id === 'acctFilter' ? 'acctFilter' : undefined); }
         if ($('peopleState')) { $('peopleState').textContent = peopleState(); }
-        if (tab === 'auth' && way === 'people' && !reviewing.auth && was !== JSON.stringify([m.error, m.installed, m.personas, peopleRoles()])) { redrawPeople(); }
+        if (tab === 'auth' && way === 'people' && !reviewing.auth && had !== !!m.accounts) { render(); }
+        else if (tab === 'auth' && way === 'people' && !reviewing.auth && was !== JSON.stringify([m.error, m.installed, m.personas, peopleRoles()])) { redrawPeople(); }
         // A policy's Preview as buttons: only their row, so a field being edited keeps its focus.
         if (tab === 'policies' && $('pAs')) { const p = (view.policies?.policies || []).find((x) => x.name === policy); if (p) { $('pAs').innerHTML = policyAsHtml(p); wirePolicyAs(); } }
         break;
@@ -868,7 +872,8 @@
   function acctRow(x, u) {
     if (accts.open === x.email) { return `<tr class="open"><td colspan="3"><b>${esc(x.email)}</b>${changeHtml(x, u)}</td></tr>`; }
     const unconfirmed = x.confirmed ? '' : '<span class="pro acct">Not confirmed</span>';
-    const acts = [`<button class="link" data-acctroles="${esc(x.email)}">Change Roles</button>`, x.confirmed ? '' : `<button class="link" data-acctconfirm="${esc(x.email)}">Confirm Email</button>`].filter(Boolean).join(' · ');
+    // The Preview as this account, when the app's izzy takes accounts (izzy's `accounts`), confirmed or not.
+    const acts = [ppl.data?.accounts ? `<button class="link" data-pas="user:${esc(x.email)}">Preview As</button>` : '', `<button class="link" data-acctroles="${esc(x.email)}">Change Roles</button>`, x.confirmed ? '' : `<button class="link" data-acctconfirm="${esc(x.email)}">Confirm Email</button>`].filter(Boolean).join(' · ');
     return `<tr><td>${esc(x.email)}${unconfirmed}</td><td>${roleChips(x.roles || [])}</td><td class="acts">${acts}</td></tr>`;
   }
 
@@ -930,6 +935,7 @@
     // Email: kept as typed, and only the line and the button follow (a redraw would move the caret).
     $('addEmail')?.addEventListener('input', (e) => { const t = typed(e); setTimeout(() => { accts.add.email = String(t.value ?? ''); addPersonBar(); }); });
     for (const b of box.querySelectorAll('[data-acctroles]')) { b.addEventListener('click', () => openAcct(b.dataset.acctroles, false)); }
+    for (const b of box.querySelectorAll('[data-pas]')) { b.addEventListener('click', () => host.postMessage({ type: 'previewAs', as: b.dataset.pas })); }
     for (const b of box.querySelectorAll('[data-acctconfirm]')) { b.addEventListener('click', () => openAcct(b.dataset.acctconfirm, true)); }
     $('acctCancel')?.addEventListener('click', () => { accts.open = null; redrawAccounts(); });
     $('acctDone')?.addEventListener('click', () => { accts.result = null; redrawAccounts(); });
@@ -1032,7 +1038,7 @@
   const personValues = () => ({ name: ppl.form.name.trim(), roles: ppl.form.roles, claims: ppl.form.claims.filter((c) => c.type.trim()), user: ppl.form.user.trim() });
 
   function peopleHtml() {
-    return `<h2 class="title">People to preview as</h2><p class="sub">izzy gives you a person for each role and each policy, with nothing to set up. Add your own for anyone else, such as someone with a claim.</p>`
+    return `<h2 class="title">People to preview as</h2><p class="sub">izzy gives you a person for each role and each policy, with nothing to set up. Add your own for anyone else, such as someone with a claim.${ppl.data?.accounts ? ' To preview as one of your app’s accounts, go to <button class="link" data-way="individual">Individual accounts</button> and choose <b>Preview As</b> beside the account.' : ''}</p>`
       + `<section id="people" aria-label="People to preview as">${peopleBody()}</section>`;
   }
 

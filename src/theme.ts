@@ -6,7 +6,7 @@
 // is being picked, the change is shown on the page first: in the sample, the <head> `izzy theme vars` gives
 // (exactly what IzzyTheme will write); in the app, data-ib-* attributes the preview relay's page script puts
 // on <html>.
-import { readAppColors } from './appColorFiles';
+import { AppColor, AutoDarks, readAppColors } from './appColors';
 import { ContrastFail, contrastChecks } from './contrast';
 import { lastChangeLabel, undoLastChange } from './review';
 import { COLOR_GROUPS, COLORS_CSS, COLORS_HTML, COLORS_JS } from './colorsTab';
@@ -620,17 +620,30 @@ export class ThemeEditor implements vscode.Disposable {
 
   /** The Colors tab's list: the app's own colors (read from its files) and the library's, by group. */
   private async sendColors() {
+    const round = ++this.colorsRound;
     const project = this.project;
     if (!project || !this.attached) { return; }
     const tokens = await this.colorSource?.libraryTokens(project).catch(() => []) ?? [];
     const library = await this.colorSource?.libraryColors(project).catch(() => new Set<string>()) ?? new Set<string>();
-    const own = await readAppColors(project, library);
+    const csproj = project.csproj.fsPath, cwd = project.root.fsPath;
+    let own: AppColor[] | undefined;
+    try { own = await readAppColors(this.izzy, csproj, cwd); } catch (e) {
+      this.izzy.log.warn(`Appearance: izzy couldn’t read the app’s colors: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    // A newer read is on its way, or another app is shown: its answer is the one to draw.
+    const old = () => round !== this.colorsRound || this.project !== project;
+    if (old()) { return; }
     const groups = COLOR_GROUPS.map((name) => ({
       name,
       colors: tokens.filter((t) => t.public && t.type === 'color' && t.group === name).map((t) => ({ name: t.name, description: t.description })),
     })).filter((g) => g.colors.length);
-    this.post({ type: 'colors', own, groups, library: [...library] });
+    const post = () => this.post({ type: 'colors', own: this.autoDarks.mark(own ?? []), failed: !own, groups, library: [...library] });
+    post();
+    // Which dark colors are izzy's own (Auto) follows: a run of izzy for each light color not asked about yet.
+    if (own?.length) { void this.autoDarks.learn(this.izzy, own, csproj, cwd).then((more) => { if (more && !old()) { post(); } }); }
   }
+  private colorsRound = 0;
+  private readonly autoDarks = new AutoDarks();
 
   /** theme.css and the app's C# change (izzy wrote a color, or the person did): read the colors again. */
   private watchColors(project: ProjectInfo) {
@@ -701,8 +714,8 @@ export class ThemeEditor implements vscode.Disposable {
       // The page is listening now: anything sent before this was lost, the sample's <head> too.
       this.lastSrc = undefined;
       this.headKey = undefined;
-      await this.sendColors();
-      if (this.pendingTab) { this.post({ type: 'tab', ...this.pendingTab }); }
+      // The colors take an izzy run: the theme doesn't wait for them, only the tab asked for (a new color's row needs them).
+      void this.sendColors().then(() => { if (this.pendingTab) { this.post({ type: 'tab', ...this.pendingTab }); } });
       await this.refresh();
       await this.sendSrc(true);
       if (this.view === 'app') { void this.ensureApp(); }

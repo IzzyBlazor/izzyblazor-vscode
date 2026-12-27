@@ -12,6 +12,7 @@ import { copyText, COPY_FEEDBACK_JS } from './copy';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CliError, Izzy, jsonIn, Persona, PreviewInfo } from './cli';
 import { pageAccess, accessText } from './pages';
+import { pickAccount } from './people';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { pickProject, ProjectInfo } from './project';
@@ -847,7 +848,7 @@ export class Audit implements vscode.Disposable {
     const info = await this.readPeople(project);
     if (!info) { return; }
     const current = this.checkingAs(project)?.as ?? 'me';
-    type Pick = vscode.QuickPickItem & { who?: Who | 'everyone' | 'add' };
+    type Pick = vscode.QuickPickItem & { who?: Who | 'everyone' | 'add' | 'account' };
     const items: Pick[] = [];
     for (const [source, title] of [['builtin', 'Built-in'], ['derived', 'Roles'], ['policy', 'Policies · someone who has it'], ['custom', 'Your own']] as const) {
       const list = info.personas.filter((p) => p.source === source);
@@ -859,6 +860,7 @@ export class Audit implements vscode.Disposable {
       }
     }
     items.push({ label: '', kind: vscode.QuickPickItemKind.Separator },
+      ...(info.accounts ? [{ label: '$(account) An Account…', description: 'One of your app’s accounts', who: 'account' as const }] : []),
       { label: '$(organization) Each Role', description: 'Each page once as each role, one after another', who: 'everyone' },
       { label: '$(add) Add a Person to Check As…', who: 'add' });
     const pick = await vscode.window.showQuickPick(items, { title: 'Check Accessibility As', placeHolder: 'Who should the audit open pages as?' });
@@ -870,7 +872,13 @@ export class Audit implements vscode.Disposable {
       await this.checkEveryone(paths, project);
       return;
     }
-    const who = pick.who.as === 'me' ? undefined : pick.who;
+    let picked: Who;
+    if (pick.who === 'account') {
+      const p = await pickAccount(this.izzy, project, 'Check Accessibility As an Account', current);
+      if (!p) { return; }
+      picked = whoOf(p);
+    } else { picked = pick.who; }
+    const who = picked.as === 'me' ? undefined : picked;
     if (who && !(await this.canCheckAs(project, info))) { return; }
     await this.setCheckingAs(project, who);
     if (paths.length && !this.lastRun?.site) { await this.start(project, paths, false, undefined, { as: who ?? null }); }

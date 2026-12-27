@@ -33,6 +33,7 @@ import { LibraryCheck } from './check';
 import { TokenHelp } from './tokens';
 import { askColorRename, ColorActions, isNewColor, newColorArgs, openUse, refusalUses, removeColorArgs, renameColorArgs } from './colors';
 import { reportText, runChecks, showSetupCheck } from './doctor';
+import { pickAccount } from './people';
 import { Preview } from './preview';
 import { ThemeEditor } from './theme';
 import { copyText } from './copy';
@@ -297,6 +298,7 @@ export async function activate(context: vscode.ExtensionContext) {
     info: (project) => izzy.json<PreviewInfo>(['preview', '--project', project.csproj.fsPath], { cwd: project.root.fsPath }),
     install: async (project) => (await dryRunAndReview(['preview', 'add', '--project', project.csproj.fsPath], project, 'izzy’s preview piece', { build: false })) === 'applied',
     addSignIn: (project) => { void configurePage('auth', project); },
+    pickAccount: (project, current) => pickAccount(izzy, project, 'Preview As an Account', current),
     addPersona: (project) => { void configurePage('auth', project, 'people'); },
     checkEveryone: (project, page) => { void audit.checkEveryone([page], project); },
   };

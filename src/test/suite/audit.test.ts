@@ -56,5 +56,12 @@ suite('Accessibility audit and sign-in', () => {
     assert.match(String(row.contextValue), /:report$/, 'The page’s row should offer its report.');
     const reports = fs.readdirSync(file('.izzy/audit')).map((d) => file(`.izzy/audit/${d}/report.html`)).filter((f) => fs.existsSync(f));
     assert.ok(reports.length, 'The run should have written report.html.');
+
+    // Check As › An Account…: the page checked again as the account picked.
+    if (!info.accounts) { return; }
+    answer([/^Check Accessibility As$/, '$(account) An Account…'], [/^Check Accessibility As an Account$/, '$(blank) taylor@example.com']);
+    await vscode.commands.executeCommand('izzy.audit.checkAs');
+    await shownMessage(/^The audit found (no|\d+) problems? on \/ as taylor@example\.com\./, 300_000);
+    assert.ok(izzyRuns.filter((a) => a[0] === 'audit').pop()!.join(' ').includes('--as user:taylor@example.com'), shownText());
   });
 });

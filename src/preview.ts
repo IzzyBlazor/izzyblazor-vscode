@@ -7,6 +7,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Persona, PreviewInfo, resolveEnv } from './cli';
+import { ACCOUNT, accountPersona } from './people';
 import { tabIcon } from './icons';
 import { BASE_CSS, elementsHead, elementsOptions } from './elements';
 import { fillRoute, findRoutes, matchRoute, Route, routesIn } from './audit';
@@ -26,6 +27,8 @@ export interface PreviewHost {
   install(project: ProjectInfo): Promise<boolean>;
   /** The app has no sign-in: Settings › Sign-in. */
   addSignIn(project: ProjectInfo): void;
+  /** Preview As an Account…: one of the app's accounts, picked from izzy's list of them. */
+  pickAccount(project: ProjectInfo, current?: string): Promise<Persona | undefined>;
   /** Add a Person to Preview As…: Settings › Sign-in › People to preview as. */
   addPersona(project: ProjectInfo): void;
   /** Check Accessibility as Each Role: the accessibility audit of the page shown, once as each role. */
@@ -358,6 +361,20 @@ export class Preview implements vscode.Disposable {
 
   // ── Preview as (izzy preview) ──
 
+  /** Who `as` is: one of izzy's people, or an account when the app takes them (the app refuses one it doesn't have). */
+  private person(as: string): Persona | undefined {
+    const info = this.info?.info;
+    return info?.personas.find((x) => x.as === as) ?? (info?.accounts && as.startsWith(ACCOUNT) ? accountPersona(as.slice(ACCOUNT.length)) : undefined);
+  }
+
+  /** The person menu's Preview As an Account…. */
+  private async pickAccount() {
+    const project = this.project;
+    if (!project || !this.host) { return; }
+    const p = await this.host.pickAccount(project, this.who.want?.as);
+    if (p && this.project === project) { await this.previewAs(p.as, p); }
+  }
+
   /** The headers the relay sends the app: none as Me, or after the app refused the persona (the page is shown as Me). */
   private headers() {
     const p = this.who.want, info = this.info?.info;
@@ -389,7 +406,7 @@ export class Preview implements vscode.Disposable {
     const as = this.context.workspaceState.get<Record<string, string>>(LAST_AS, {})[project.root.fsPath];
     if (!as) { return; }
     try { if (this.info?.root !== project.root.fsPath) { this.info = { root: project.root.fsPath, info: await this.host.info(project) }; } } catch { return; }
-    const p = this.info.info.personas.find((x) => x.as === as);
+    const p = this.person(as);
     if (!p || !this.info.info.installed || this.who.want || this.project !== project) { return; }
     this.who = { want: p };
     this.log(`Preview: showing the app as ${personaShort(p)} again, the person picked last.`);
@@ -429,6 +446,7 @@ export class Preview implements vscode.Disposable {
         : 'The Preview can’t tell who this page is shown as. The app didn’t say. It may not be running in Development, or its IzzyBlazor is older than alpha.34.'] };
     }
     if (p.as === 'signed-out') { return { kind: 'as', label: short, text: ['Previewing as ', 'a visitor who isn’t signed in', '. Your own account isn’t used.'] }; }
+    if (p.source === 'account') { return { kind: 'as', label: short, text: ['Previewing as ', short, '. Your own account isn’t used.'] }; }
     return { kind: 'as', label: short, text: [`Previewing as ${p.source === 'policy' ? 'someone with ' : ''}`, short,
       `${p.user ? ` (acts as ${p.user})` : ' (a made-up person)'}. Your own account isn’t used.`] };
   }
@@ -485,9 +503,11 @@ export class Preview implements vscode.Disposable {
   private postPersonas() {
     const info = this.info?.info;
     if (!info) { return; }
-    void this.panel?.webview.postMessage({ type: 'personas', app: this.project?.name ?? info.project.name, current: this.who.refused ? 'me' : this.who.want?.as ?? 'me',
+    // The account shown is in the menu while it's the one picked; the others are behind Preview As an Account….
+    const want = this.who.want, list = want?.source === 'account' ? [...info.personas, want] : info.personas;
+    void this.panel?.webview.postMessage({ type: 'personas', accounts: !!info.accounts, app: this.project?.name ?? info.project.name, current: this.who.refused ? 'me' : this.who.want?.as ?? 'me',
       noLogin: !!info.warningsDetail?.some((w) => w.id === 'preview-no-login'),
-      list: info.personas.map((p) => ({ as: p.as, short: personaShort(p), name: p.name, user: p.user, roles: p.roles, claims: p.claims, source: p.source })) });
+      list: list.map((p) => ({ as: p.as, short: personaShort(p), name: p.name, user: p.user, roles: p.roles, claims: p.claims, source: p.source })) });
   }
 
   /**
@@ -518,9 +538,9 @@ export class Preview implements vscode.Disposable {
   }
 
   /** Show the app as `as` (izzy's header value). In an app without izzy's preview piece, the card asking to add it. */
-  async previewAs(as: string) {
+  async previewAs(as: string, picked?: Persona) {
     if (as === 'me') { this.backToMe(); return; }
-    const p = this.info?.info.personas.find((x) => x.as === as);
+    const p = picked ?? this.person(as);
     if (!p) { return; }
     if (!this.info!.info.installed) { this.needs = p; void this.update(); return; }
     this.needs = undefined;
@@ -711,6 +731,7 @@ export class Preview implements vscode.Disposable {
       if (m.type === 'install') { void this.installPiece(); }
       if (m.type === 'notNow') { this.needs = undefined; void this.update(); }
       if (m.type === 'addSignIn' && this.project) { this.host?.addSignIn(this.project); }
+      if (m.type === 'pickAccount') { void this.pickAccount(); }
       if (m.type === 'addPersona' && this.project) { this.host?.addPersona(this.project); }
       if (m.type === 'checkEveryone' && this.project) { this.host?.checkEveryone(this.project, this.path.split('#')[0] || '/'); }
     });
@@ -954,6 +975,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
     if (p.as === 'me') return 'As you’re signed in now';
     if (p.as === 'signed-out') return 'A visitor';
     if (p.source === 'derived') return p.user ? 'Acts as ' + p.user : 'A made-up person';
+    if (p.source === 'account') return p.roles.join(', ') || 'One of your app’s accounts';
     if (p.source === 'policy') return [p.name !== p.short ? p.name : '', p.roles.join(', ')].filter(Boolean).join(' · ');
     const claims = Object.entries(p.claims || {}).map(([k, v]) => 'claim ' + k + '=' + v);
     return [p.roles.join(', '), ...claims].filter(Boolean).join(' + ') + (p.user ? ' · ' + p.user : '') || 'A made-up person';
@@ -962,7 +984,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   const lineHtml = (p, line) => p.source === 'policy' && p.name !== p.short && p.roles.length
     ? '<span class="d split"><span class="dl">' + esc(p.name) + '</span><span class="dr">&nbsp;· ' + esc(p.roles.join(', ')) + '</span></span>'
     : '<span class="d">' + esc(line) + '</span>';
-  const GROUPS = [['builtin', 'Built-in'], ['derived', 'Roles'], ['policy', 'Policies · someone who has it'], ['custom', 'Your own']];
+  const GROUPS = [['builtin', 'Built-in'], ['derived', 'Roles'], ['policy', 'Policies · someone who has it'], ['custom', 'Your own'], ['account', 'Account']];
   const drawPersonas = () => {
     const had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.as : undefined;
     if (!personas) { pmenu.innerHTML = '<div class="note">Reading who you can preview as…</div>'; return; }
@@ -985,7 +1007,9 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
         }
       }
       // Your own people are made on Settings › Sign-in (the board's A10).
-      h += '<div class="msep" role="separator"></div><button type="button" role="menuitem" data-msg="addPersona"><span class="ck"></span><span class="lines"><span class="n">Add a Person to Preview As…</span></span></button>'
+      h += '<div class="msep" role="separator"></div>'
+        + (personas.accounts ? '<button type="button" role="menuitem" data-msg="pickAccount"><span class="ck"></span><span class="lines"><span class="n">Preview As an Account…</span></span></button>' : '')
+        + '<button type="button" role="menuitem" data-msg="addPersona"><span class="ck"></span><span class="lines"><span class="n">Add a Person to Preview As…</span></span></button>'
         + '<button type="button" role="menuitem" data-msg="checkEveryone" title="Check this page’s accessibility once as each role."><span class="ck"></span><span class="lines"><span class="n">Check Accessibility as Each Role</span></span></button>';
       pmenu.innerHTML = h;
     }

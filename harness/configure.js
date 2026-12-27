@@ -75,7 +75,7 @@ function page(q) {
  // Accounts: &users=none (an empty database) or &users=error (izzy can't open it); else SuperCRM's three.
  if(m.type==='users')setTimeout(()=>post(${JSON.stringify(q.get('users') === 'error' || q.has('dbmissing') ? { type: 'users', error: "izzy couldn't open the accounts' database: Data/app.db isn't there. The app makes it the first time it runs (in Data/Setup.cs), or izzy database update makes it now, with its tables." } : { type: 'users', roles: [{ name: 'Admin' }, { name: 'Manager' }, { name: 'Viewer' }], users: q.get('users') === 'none' ? [] : [{ email: 'alex@northstar.example', confirmed: true, roles: ['Manager'] }, { email: 'jamie@northstar.example', confirmed: true, roles: ['Admin'] }, { email: 'taylor@northstar.example', confirmed: false, roles: ['Viewer'] }] })}),100);
  // People to preview as: SuperCRM's izzy people (&people=none: none of your own), the command from personaArgs.
- if(m.type==='personas')setTimeout(()=>post(${JSON.stringify({ type: 'personas', installed: !q.has('nopiece'), personas: [
+ if(m.type==='personas')setTimeout(()=>post(${JSON.stringify({ type: 'personas', installed: !q.has('nopiece'), accounts: !q.has('noaccounts'), personas: [
    { name: 'Me', as: 'me', roles: [], claims: {}, user: null, source: 'builtin' }, { name: 'Signed out', as: 'signed-out', roles: [], claims: {}, user: null, source: 'builtin' },
    ...[['Admin', 'jamie'], ['Manager', 'alex'], ['Viewer', 'taylor']].map(([r, u]) => ({ name: r, as: 'role:' + r, roles: [r], claims: {}, user: u + '@northstar.example', source: 'derived' })),
    ...(auth.policies || []).map((p) => ({ name: p.description || p.name, as: 'policy:' + p.name, roles: p.roles || [], claims: {}, user: 'jamie@northstar.example', source: 'policy' })),

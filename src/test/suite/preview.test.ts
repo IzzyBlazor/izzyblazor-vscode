@@ -7,7 +7,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as vscode from 'vscode';
 import { findProjects } from '../../project';
-import { answer, differences, extension, file, izzyRuns, read, reset, shownText } from './helpers';
+import { answer, differences, extension, file, izzyRuns, read, reset, shown, shownText } from './helpers';
 
 /** The stand-in app: answers each page as `mode` says, and keeps the preview headers of every request. */
 function standIn() {
@@ -28,9 +28,10 @@ interface PreviewInside {
   loadPersonas(): Promise<void>;
   previewAs(as: string): Promise<void>;
   installPiece(): Promise<void>;
+  pickAccount(): Promise<void>;
   whoView(): Who;
   needs: { as: string } | undefined;
-  info: { info: { installed: boolean; personas: { as: string; user: string | null }[] } } | undefined;
+  info: { info: { installed: boolean; accounts?: boolean; personas: { as: string; user: string | null }[] } } | undefined;
   relay: { relay: { url: string } } | undefined;
   who: { want?: unknown };
   backToMe(): void;
@@ -181,6 +182,45 @@ suite('Preview as', () => {
     inside.backToMe();
     await inside.restoreWho();
     assert.strictEqual(inside.who.want, undefined, 'Back to Me is kept too');
+  });
+
+  test('Preview As an Account…: izzy’s accounts, the one picked sent as user:<email>, kept for the app, refused when it’s gone', async function () {
+    this.timeout(120_000);
+    const { preview } = await extension();
+    const inside = preview as unknown as PreviewInside;
+    const project = (await findProjects()).find((p) => p.name === 'SuperCRM')!;
+    fs.mkdirSync(file('obj/izzy'), { recursive: true });
+    fs.writeFileSync(file('obj/izzy/preview-token'), 'file-token\n');
+    preview.attach(project, `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`);
+    await vscode.commands.executeCommand('izzy.preview', vscode.Uri.file(file('Components/Pages/Reports.razor')));
+    await inside.loadPersonas();
+    if (!inside.info?.info.installed) { this.skip(); return; } // the app needs izzy's preview piece
+    assert.strictEqual(inside.info.info.accounts, true, 'izzy says the app takes accounts');
+    app.set('say');
+
+    // Dismissed: nobody is picked.
+    await inside.pickAccount();
+    assert.strictEqual(inside.whoView().kind, 'me');
+    // izzy's accounts, by email, unticked: Taylor, whose email isn't confirmed, can be picked like the others.
+    answer([/^Preview As an Account$/, '$(blank) taylor@example.com']);
+    await inside.pickAccount();
+    assert.deepStrictEqual(shown.filter((s) => s.kind === 'quickPick').pop()?.buttons, ['alex', 'jamie', 'taylor'].map((n) => `$(blank) ${n}@example.com`), shownText());
+    assert.deepStrictEqual(await page(inside), { as: 'user:taylor@example.com', token: 'file-token' });
+    assert.strictEqual(inside.whoView().kind, 'as');
+    assert.strictEqual(inside.whoView().text!.join(''), 'Previewing as taylor@example.com. Your own account isn’t used.');
+
+    // Kept for the app, though izzy's list doesn't name accounts.
+    inside.who = {};
+    await inside.restoreWho();
+    assert.strictEqual((inside.who.want as { as?: string } | undefined)?.as, 'user:taylor@example.com');
+
+    // Settings › Sign-in › Accounts' Preview As; an account that's gone is the app's to refuse.
+    await preview.showAs(project, 'user:gone@example.com');
+    app.set('refuse');
+    await page(inside);
+    assert.strictEqual(inside.whoView().kind, 'refused');
+    app.set('say');
+    inside.backToMe();
   });
 
   test('a policy’s Preview as buttons: its first page, as someone it lets in, then as someone it keeps out', async function () {

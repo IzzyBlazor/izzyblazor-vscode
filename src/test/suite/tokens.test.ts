@@ -7,8 +7,7 @@ import { choiceEntries, ChoiceEntry } from '../../inspector';
 import { iconPicks, iconValue } from '../../iconList';
 import { colorNameError, colorOnLine, hexError, refusalUses } from '../../colors';
 import { CliError } from '../../cli';
-import { colorsInCss, membersInCs } from '../../appColors';
-import { readAppColors } from '../../appColorFiles';
+import { AutoDarks, darkIn, readAppColors } from '../../appColors';
 import { pickProject } from '../../project';
 import { lastChangeLabel, undoLastChange } from '../../review';
 import { answer, APP, CSPROJ, differences, extension, file, izzyRuns, read, reset, shown, shownMessage, shownText, wait } from './helpers';
@@ -306,21 +305,28 @@ suite('Rename and Remove Color', () => {
     assert.ok(!/promo/i.test(after['Theme/AppTokens.cs'] ?? '') && !/promo/.test(after['wwwroot/theme.css'] ?? ''), `${JSON.stringify(after)}\n${shownText()}`);
   });
   test('the Colors tab reads the app’s colors, and adds, changes and renames them at once with Undo', async function () {
-    const library = new Set(['primary', 'on-primary', 'danger']);
-    const css = ':root {\n  /* --ib-color-old: #000; */\n  --ib-color-primary: #123456;\n  --ib-color-promo: light-dark(#c2410c, #fb923c);\n  --ib-color-on-promo: light-dark(#ffffff, #1c0a00);\n  --ib-color-flat: #0e7490;\n  --ib-color-ref: var(--ib-color-primary);\n}\n';
-    assert.deepStrictEqual(colorsInCss(css, library), [
-      { name: 'promo', light: '#c2410c', dark: '#fb923c', on: { light: '#ffffff', dark: '#1c0a00' }, line: 4 },
-      { name: 'flat', light: '#0e7490', dark: '#0e7490', line: 6 },
-    ]);
-    assert.deepStrictEqual(membersInCs('    extension(Accent)\n    {\n        public static Accent SaleGreen => Accent.Token("sale-green");\n'),
-      [{ name: 'sale-green', type: 'Accent', member: 'SaleGreen', line: 3 }]);
-
+    const { izzy } = await extension();
     withPromo();
     const project = await pickProject({ requireIzzy: true, uri: vscode.Uri.file(file(PAGE)), quiet: true });
     assert.ok(project);
-    const own = await readAppColors(project, library);
+    const colors = () => readAppColors(izzy, project.csproj.fsPath, project.root.fsPath);
+    const own = await colors();
     assert.deepStrictEqual(own.map((c) => [c.name, c.light, c.dark, c.members.map((m) => `${m.write} ${m.path}:${m.line}`)]),
       [['promo', '#c2410c', '#fb923c', ['Accent.Promo Theme/AppTokens.cs:9', 'Color.Promo Theme/AppTokens.cs:17']]]);
+    assert.strictEqual(own[0].uses, 1, 'the page uses it once');
+
+    // Which darks are izzy's own: unknown until asked, then Auto for one made without --dark (lifted to show in dark mode).
+    assert.strictEqual(darkIn('  --ib-color-a: light-dark(#7a1a1a, #A84640);\n', 'a'), '#a84640');
+    await izzy.json(['color', 'add', 'brick', '--light', '#7a1a1a', '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
+    const autos = new AutoDarks(), all = await colors(), before = snapshot();
+    assert.ok(autos.mark(all).every((c) => c.auto === undefined));
+    assert.strictEqual(await autos.learn(izzy, all, project.csproj.fsPath, project.root.fsPath), true);
+    const brick = autos.mark(all).find((c) => c.name === 'brick')!;
+    assert.ok(brick.auto && brick.dark !== brick.light, `izzy made brick's dark color, and lifted it: ${JSON.stringify(brick)}`);
+    assert.strictEqual(autos.mark([{ ...brick, dark: '#123456' }])[0].auto, false, 'another dark color is Custom');
+    assert.strictEqual(await autos.learn(izzy, all, project.csproj.fsPath, project.root.fsPath), false, 'asked once');
+    assert.deepStrictEqual(snapshot(), before, 'asking writes nothing');
+    await izzy.json(['color', 'remove', 'brick', '--project', project.csproj.fsPath], { cwd: project.root.fsPath });
 
     // The Colors tab writes at once (direct): no diffs and no prompts, and Undo Last Change takes each back.
     type Outcome = { result?: string; warnings?: string[]; error?: string };
@@ -337,7 +343,7 @@ suite('Rename and Remove Color', () => {
     }
     const renamed = await vscode.commands.executeCommand<Outcome>('izzy.renameColor', { name: 'sale', to: 'sale-green', project, direct: true });
     assert.strictEqual(renamed?.result, 'applied', JSON.stringify(renamed));
-    assert.deepStrictEqual((await readAppColors(project, library)).map((c) => c.name).sort(), ['plan-gold', 'promo', 'sale-green']);
+    assert.deepStrictEqual((await colors()).map((c) => c.name).sort(), ['plan-gold', 'promo', 'sale-green']);
     // A name izzy refuses comes back to the tab, not as a popup.
     const refused = await vscode.commands.executeCommand<Outcome>('izzy.renameColor', { name: 'promo', to: 'plan-gold', project, direct: true });
     assert.match(refused?.error ?? '', /already has/, JSON.stringify(refused));
@@ -345,6 +351,6 @@ suite('Rename and Remove Color', () => {
     assert.ok(!shown.some((m) => /Apply\?$|^Before you review/.test(m.message)), `Nothing asked to review: ${shownText()}`);
     assert.strictEqual(lastChangeLabel(), 'the rename of sale to sale-green');
     await undoLastChange(false);
-    assert.deepStrictEqual((await readAppColors(project, library)).map((c) => c.name).sort(), ['plan-gold', 'promo', 'sale']);
+    assert.deepStrictEqual((await colors()).map((c) => c.name).sort(), ['plan-gold', 'promo', 'sale']);
   });
 });

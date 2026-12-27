@@ -565,3 +565,10 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - (b) `picture` is the default layout's. Hero's is Split now, but `--layout` defaults to Centered.
     - (c) 1× files (1280 × 800) beside the 2× ones, as `picture` has.
     - **Stopgap:** the extension builds the addresses from `picture` and the layout's name (`layoutPictures` in `addPage.ts`), and falls back to `picture` when one doesn't load.
+
+## Colors (Dec 27)
+
+75. **`color --json` doesn't say whether a color's dark one was given or worked out.** `color add` without `--dark` works it out from the light color, and lifts it when it wouldn't show on the dark surface (`#7a1a1a` gives `#a84640`). In `izzy color --json` both kinds are only `dark: "#…"`. The Appearance page's Colors tab shows Auto or Custom, and leaves out `--dark` for Auto when the light color changes, so it has to know which.
+    - **Asked:** on each of `tokens`, `darkFrom: "light"` when `dark` is what izzy would work out from `light` today, else `"given"`. Comparing the two is enough: nothing needs to be kept in theme.css. The same for the text on it, `onFrom: "color" | "given"`.
+    - **Why:** the tab took a dark color that differs from the light one as given, so a lifted one showed as Custom, and a new light color kept the old dark one.
+    - **Stopgap:** the extension previews `color add auto-check --light <color> --dry-run --json` once for each light color and compares (`AutoDarks` in `appColors.ts`).

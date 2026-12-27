@@ -122,13 +122,17 @@ export const COLORS_JS = String.raw`
   const member = (n) => n.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
   const fresh = () => ({ name: '', light: '#0e7490', dark: '' });
   const ownOf = (name) => colorData && colorData.own.find((x) => x.name === name);
-  // A dark color the same as the light one is izzy's own (Auto): made from the light color.
-  const darkOf = (c) => (full(c.dark) && full(c.dark) !== full(c.light) ? full(c.dark) : '');
+  // The dark color a person picked; '' when it's izzy's own (Auto), made from the light one. Until izzy has said which
+  // (c.auto), it counts as picked, so a change to the light color keeps it.
+  const darkOf = (c) => (c.auto ? '' : full(c.dark) || '');
+  const darkWord = (c) => (c.auto === undefined ? '…' : c.auto ? 'Auto' : 'Custom');
+  // The dark half while the picker is open: the one picked, else izzy's own for the light color as it was saved.
+  const popDark = (p, c) => p.dark || (c && full(p.light) === full(c.light) ? full(c.dark) : '');
   const pairHtml = (light, dark, tag, attrs) => '<' + tag + ' class="pair2"' + (attrs || '') + '><i style="background:' + escH(full(light) || '#000') + '"></i><i style="background:' + escH(full(dark || light) || '#000') + '"></i></' + tag + '>';
   // The text on a color: the lower of its light and dark contrast, both in the tooltip.
   const ratioHtml = (c) => {
     if (!c.on) return '<span class="cnote">—</span>';
-    const r = ['light', 'dark'].map((s) => { const f = rgbOf(s === 'light' ? c.light : (darkOf(c) || c.light)), t = rgbOf(c.on[s]); return f && t ? ratio(f, t) : null; });
+    const r = ['light', 'dark'].map((s) => { const f = rgbOf(s === 'light' ? c.light : (c.dark || c.light)), t = rgbOf(c.on[s]); return f && t ? ratio(f, t) : null; });
     if (r.some((x) => x === null)) return '<span class="cnote">—</span>';
     const low = Math.min(r[0], r[1]), ok = low >= 4.5 - 0.005, fmt = (x) => x.toFixed(x < 10 ? 1 : 0) + ':1';
     return '<span class="ratio" title="Text on this color is ' + fmt(r[0]) + ' in light and ' + fmt(r[1]) + ' in dark. Text needs at least 4.5:1."><span class="codicon ' + (ok ? 'codicon-pass ok' : 'codicon-warning no') + '" aria-hidden="true"></span>' + fmt(low) + (ok ? '' : ' <span class="cnote">needs 4.5:1</span>') + '</span>';
@@ -148,19 +152,23 @@ export const COLORS_JS = String.raw`
     const box = document.getElementById('own');
     if (!colorData) return;
     const own = colorData.own;
+    if (colorData.failed) {
+      box.innerHTML = '<div class="csec"><b>Your colors</b></div><p class="cnote">izzy couldn’t read your app’s colors. The IzzyBlazor log has the details.</p>';
+      return;
+    }
     if (!own.length && !adding) {
       box.innerHTML = '<div class="csec"><b>Your colors</b></div><div class="cempty"><span class="t"><b>You have no colors of your own yet.</b> Add one for anything IzzyBlazor’s colors don’t cover, like a stage or a category.</span><vscode-button icon="add" data-cmsg="add">Add Color</vscode-button></div>';
       return;
     }
     let rows = '';
     for (const c of own) {
-      const isBusy = busy === c.name, dark = darkOf(c);
+      const isBusy = busy === c.name;
       const nameCell = renaming === c.name
         ? '<vscode-textfield id="renameField" value="' + escH(c.name) + '" aria-label="New name for ' + escH(c.name) + '"></vscode-textfield>'
         : escH(c.name);
       const cpick = pop && pop.key === c.name ? pop : null;
-      const val = '<span class="cval">' + pairHtml(cpick ? cpick.light : c.light, cpick ? cpick.dark : dark, 'button', ' data-cpick="' + escH(c.name) + '" aria-haspopup="dialog" title="Change ' + escH(c.name) + '’s colors" aria-label="' + escH(c.name) + ': light ' + escH(full(c.light)) + ', dark ' + (dark ? escH(dark) + ' (custom)' : 'made from light') + '"')
-        + '<code>' + escH(full(c.light)) + '</code><span class="dk">dark: ' + (dark ? 'Custom' : 'Auto') + '</span></span>';
+      const val = '<span class="cval">' + pairHtml(cpick ? cpick.light : c.light, cpick ? popDark(cpick, c) : c.dark, 'button', ' data-cpick="' + escH(c.name) + '" aria-haspopup="dialog" title="Change ' + escH(c.name) + '’s colors" aria-label="' + escH(c.name) + ': light ' + escH(full(c.light)) + ', dark ' + escH(full(c.dark) || '') + (c.auto ? ' (made from light)' : '') + '"')
+        + '<code>' + escH(full(c.light)) + '</code><span class="dk" title="Dark mode uses ' + escH(full(c.dark) || '') + (c.auto ? ', which izzy makes from the light color' : '') + '.">dark: ' + (cpick ? (cpick.dark ? 'Custom' : 'Auto') : darkWord(c)) + '</span></span>';
       rows += '<tr data-row="' + escH(c.name) + '"' + (isBusy ? ' class="busy"' : '') + '><td class="nm">' + nameCell + '</td><td>' + val + '</td><td>' + (isBusy ? '<span class="cnote">Saving…</span>' : ratioHtml(c)) + '</td>'
         + '<td><button class="usechip" data-cmenu="' + escH(c.name) + '" data-copyonly="1" aria-haspopup="menu" aria-expanded="false" title="Copy how pages use it"><code>' + escH(useAs(c)) + '</code><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button></td>'
         + '<td class="more"><button class="mbtn" data-cmenu="' + escH(c.name) + '" aria-haspopup="menu" aria-expanded="false" aria-label="More for ' + escH(c.name) + '" title="More for ' + escH(c.name) + '"><span class="codicon codicon-ellipsis" aria-hidden="true"></span></button></td></tr>';
@@ -259,7 +267,7 @@ export const COLORS_JS = String.raw`
   const paintRow = () => {
     const b = document.querySelector('[data-cpick="' + CSS.escape(pop.key) + '"]');
     if (!b) return;
-    const i = b.querySelectorAll('i'); i[0].style.background = full(pop.light) || '#000'; i[1].style.background = full(pop.dark || pop.light) || '#000';
+    const i = b.querySelectorAll('i'); i[0].style.background = full(pop.light) || '#000'; i[1].style.background = full(popDark(pop, ownOf(pop.key)) || pop.light) || '#000';
     const code = b.parentElement.querySelector('code'); if (code) code.textContent = full(pop.light) || '';
     const dk = b.parentElement.querySelector('.dk'); if (dk) dk.textContent = 'dark: ' + (pop.dark ? 'Custom' : 'Auto');
   };

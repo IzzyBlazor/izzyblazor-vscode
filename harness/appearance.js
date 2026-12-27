@@ -29,8 +29,8 @@ const toRgb = (v) => { const m = /^#([0-9a-f]{6})$/i.exec(v || ''); return m ? [
 const lib = { light: {}, dark: {} };
 for (const g of groups) for (const c of g.colors) { const x = list.tokens.find((y) => y.name === c.name); lib.light[c.name] = toRgb(x.light); lib.dark[c.name] = toRgb(x.dark); }
 const own = process.argv[5] === 'empty' ? [] : [
-  { name: 'promo', light: '#c2410c', dark: '#fb923c', on: { light: '#ffffff', dark: '#1c0a00' }, line: 2, members: [{ write: 'Accent.Promo', path: 'Theme/AppTokens.cs', line: 9 }, { write: 'Color.Promo', path: 'Theme/AppTokens.cs', line: 17 }] },
-  { name: 'sale-green', light: '#15803d', dark: '#4ade80', on: { light: '#ffffff', dark: '#052e16' }, line: 4, members: [{ write: 'Accent.SaleGreen', path: 'Theme/AppTokens.cs', line: 10 }] },
+  { name: 'promo', auto: false, light: '#c2410c', dark: '#fb923c', on: { light: '#ffffff', dark: '#1c0a00' }, line: 2, members: [{ write: 'Accent.Promo', path: 'Theme/AppTokens.cs', line: 9 }, { write: 'Color.Promo', path: 'Theme/AppTokens.cs', line: 17 }] },
+  { name: 'sale-green', auto: true, light: '#15803d', dark: '#4ade80', on: { light: '#ffffff', dark: '#052e16' }, line: 4, members: [{ write: 'Accent.SaleGreen', path: 'Theme/AppTokens.cs', line: 10 }] },
 ];
 
 const ed = Object.create(ThemeEditor.prototype);
