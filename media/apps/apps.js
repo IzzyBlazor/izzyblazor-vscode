@@ -140,6 +140,11 @@
     if (/^\d/.test(t)) { t = NUM[t[0]] + t.slice(1); }
     return CSHARP.test(t) ? t : 'MyApp';
   }
+  /** An example name for the app picked: a kit by what it is (AcmeHelpDesk); a starter's name says how it's laid out, so AcmeApp but for the two that say what it's for. */
+  function exampleName() {
+    const it = itemOf();
+    return suggest(`Acme ${it?.kind === 'kit' ? it.name : { docs: 'Docs', site: 'Site' }[it?.id] || 'App'}`);
+  }
   function problems() {
     const p = {};
     const n = nameOf();
@@ -280,7 +285,7 @@
   function whereHtml() {
     const help = whereHelp();
     return `${sec(1, 'Where it goes', 'Checked here, before izzy runs.')}
-      <div class="f${mod('Name') ? ' mod' : ''}" data-field="Name">${lab('Name', 'The project and its namespace take this name.')}<vscode-textfield data-f="Name" value="${esc(E().Name ?? '')}" placeholder="e.g. SuperCrm" aria-label="Name"></vscode-textfield>${under('Name', 'The project and its namespace take this name.')}</div>
+      <div class="f${mod('Name') ? ' mod' : ''}" data-field="Name">${lab('Name', 'The project and its namespace take this name.')}<vscode-textfield data-f="Name" value="${esc(E().Name ?? '')}" placeholder="e.g. ${esc(exampleName())}" aria-label="Name"></vscode-textfield>${under('Name', 'The project and its namespace take this name.')}</div>
       <div class="f" data-field="Location">${lab('Location')}<div class="withbtn"><vscode-textfield data-f="Location" class="mono" value="${esc(locationOf())}" aria-label="Location"></vscode-textfield><vscode-button secondary id="browse">Browse…</vscode-button></div>${under('Location', help)}</div>`;
   }
   function howHtml() {
