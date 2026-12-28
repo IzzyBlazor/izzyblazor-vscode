@@ -35,7 +35,7 @@ suite('Catalog › Apps', () => {
   let where: string;
   suiteSetup(async function () { this.timeout(300_000); await extension(); });
   setup(() => { posted.length = 0; izzyRuns.length = 0; where = fs.mkdtempSync(path.join(os.tmpdir(), 'izzy-apps-')); });
-  teardown(() => { closeApps(); fs.rmSync(where, { recursive: true, force: true }); });
+  teardown(() => { closeApps(); fs.rmSync(where, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); });
 
   test('a starter’s settings, izzy’s command and preview, the folder check, writing it and stopping before the restore', async () => {
     await vscode.commands.executeCommand('izzy.newApp');
@@ -100,6 +100,22 @@ suite('Catalog › Apps', () => {
     assert.strictEqual(stale.files, 1, `exit 6: ${JSON.stringify(stale)}`);
     assert.deepStrictEqual(fs.readdirSync(path.join(where, 'Moved')), ['Program.cs']);
     assert.strictEqual(fs.readFileSync(path.join(where, 'Moved', 'Program.cs'), 'utf8'), '// mine');
+  });
+
+  test('a kit whose tables izzy leaves to dotnet ef: Create App adds the migration, and the database has them', async function () {
+    this.timeout(240_000);
+    await vscode.commands.executeCommand('izzy.newApp', { id: 'helpdesk', kind: 'kit', name: 'Help desk' });
+    await until(() => lastOf<Detail>('detail', (m) => m.id === 'helpdesk' && !!m.detail));
+    const { sum } = await preview({ id: 'helpdesk', name: 'Desk1', location: where, settings: {} });
+    assert.ok(!sum.error, sum.error);
+    await fromAppsPage({ type: 'create', id: 'helpdesk', name: 'Desk1', location: where, settings: {} });
+    const made = await until(() => lastOf<{ db?: { ok: boolean; applied: string[] }; dbFailed?: string; failed?: string; error?: string; migrate?: string }>('created'), 200_000);
+    assert.ok(made.db?.ok, `the database was made: ${JSON.stringify(made)}`);
+    assert.strictEqual(made.migrate, undefined, 'nothing is left to run by hand');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(where, 'Desk1', 'Data', 'app.db'), { readOnly: true });
+    try { assert.ok(db.prepare("select name from sqlite_master where name = 'DeskSettings'").get(), 'the app’s own tables are there'); } finally { db.close(); }
   });
 
   test('an app kit: its own settings, sign-in fixed', async () => {
