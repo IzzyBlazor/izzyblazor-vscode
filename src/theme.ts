@@ -23,7 +23,7 @@ import { ComponentData, insertIcon, onDidChangeInsertTarget, razorCursor } from 
 import { BASE_CSS, elementsHead, iconPicker, elementsOptions } from './elements';
 import { IconLists } from './iconList';
 import { tabIcon } from './icons';
-import { LiveTheme, Preview } from './preview';
+import { LiveTheme, openOutside, Preview } from './preview';
 import { pickProject, ProjectInfo } from './project';
 import { SampleServer, startSampleServer } from './themeSample';
 import { ALL_SUGGESTIONS, AppFonts, FONT_FIELDS, FONT_JS, FontField, findAppFonts, fontStatus, googleHref, parseStack, splitStack, suggestionsFor } from './themeFonts';
@@ -743,6 +743,7 @@ export class ThemeEditor implements vscode.Disposable {
       void this.context.globalState.update('izzy.theme.swatches', { ...this.context.globalState.get('izzy.theme.swatches', {}), ...m.probes });
       return;
     }
+    if (m.type === 'external' && m.value) { openOutside(m.value); return; }
     if (m.type === 'signin') { void vscode.commands.executeCommand('izzy.signIn'); return; }
     if (m.type === 'start') { this.started = true; void this.preview.start(this.uri).then(() => this.sendSrc(true)); return; }
     if (m.type === 'openFile' && this.uri) { void vscode.window.showTextDocument(this.uri, { viewColumn: vscode.ViewColumn.Beside }); return; }
@@ -1307,6 +1308,7 @@ ${iconPicker(webview, nonce)}
   for (const f of Object.values(frames)) f.addEventListener('load', () => setTimeout(() => send(f.dataset.scheme), 150));
   window.addEventListener('message', (e) => {
     const d = e.data;
+    if (d && d.izzy === 'external' && (e.source === frames.light.contentWindow || e.source === frames.dark.contentWindow)) { vscode.postMessage({ type: 'external', value: d.url }); return; }
     if (d && d.izzy === 'measured' && (e.source === frames.light.contentWindow || e.source === frames.dark.contentWindow)) {
       if (d.error) { console.warn(d.error); return; }
       results[d.scheme] = d.pairs;

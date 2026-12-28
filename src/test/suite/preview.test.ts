@@ -40,6 +40,36 @@ interface PreviewInside {
   path: string;
 }
 
+suite('Preview links', () => {
+  test('a link that leaves the app opens in the browser, and the app’s own links stay in the Preview', async function () {
+    this.timeout(60_000);
+    // The page clicks its own links once it's in the Preview's frame: first the ones that leave, then one of the app's.
+    const server = http.createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(req.url === '/inside' ? '<html><head></head><body>Inside</body></html>'
+        : `<html><head></head><body><a id="a" href="https://example.com/docs"><b>Docs</b></a><a id="b" target="_blank" href="https://example.com/new">New</a>
+          <a id="c" href="mailto:help@example.com">Mail</a><a id="d" href="https://example.com/own">Own</a><a id="e" href="/inside">Inside</a>
+          <script>document.getElementById('d').addEventListener('click', (e) => e.preventDefault());
+          addEventListener('load', () => setTimeout(() => { document.querySelector('#a b').click(); for (const i of 'bcde') document.getElementById(i).click(); }, 300));</script></body></html>`);
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const { preview } = await extension();
+    const env = vscode.env as { openExternal: typeof vscode.env.openExternal };
+    const real = env.openExternal, opened: string[] = [];
+    env.openExternal = async (u) => { opened.push(u.toString(true)); return true; };
+    try {
+      const project = (await findProjects()).find((p) => p.name === 'SuperCRM');
+      assert.ok(project, 'SuperCRM found');
+      preview.attach(project, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+      await vscode.commands.executeCommand('izzy.preview', vscode.Uri.file(file('Components/Pages/Reports.razor')));
+      const inside = preview as unknown as { path: string };
+      for (let i = 0; i < 200 && inside.path !== '/inside'; i++) { await new Promise((r) => setTimeout(r, 100)); }
+      assert.strictEqual(inside.path, '/inside', `the app’s own link moved the Preview; opened: ${opened.join(', ')}`);
+      assert.deepStrictEqual(opened, ['https://example.com/docs', 'https://example.com/new', 'mailto:help@example.com']);
+    } finally { env.openExternal = real; preview.stop(); server.close(); await reset(); }
+  });
+});
+
 suite('Preview as', () => {
   const app = standIn();
   suiteSetup(async function () {

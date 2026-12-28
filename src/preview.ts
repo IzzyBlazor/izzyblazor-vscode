@@ -719,6 +719,7 @@ export class Preview implements vscode.Disposable {
       if (m.type === 'follow') { this.follow = !!m.value; }
       const url = this.run?.url ?? this.attached?.url;
       if (m.type === 'browser' && url) { void vscode.env.openExternal(vscode.Uri.parse(url + this.path)); }
+      if (m.type === 'external' && typeof m.value === 'string') { openOutside(m.value); }
       if (m.type === 'terminal') { this.run?.showTerminal(); }
       if (m.type === 'start') { void this.show(); }
       if (m.type === 'stop') { this.stop(); }
@@ -1090,6 +1091,7 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   window.addEventListener('message', (e) => {
     if (e.source !== frame.contentWindow || !e.data || !e.data.izzy) return;
     if (e.data.izzy === 'reloading') answered = true;
+    if (e.data.izzy === 'external') vscode.postMessage({ type: 'external', value: e.data.url });
     if (e.data.izzy === 'location') {
       frameAt = frameOrigin() + e.data.path;
       sendTheme();
@@ -1161,4 +1163,9 @@ ${elementsHead(webview, nonce, { frame: 'http: https:' })}
   });
 </script></body></html>`;
   }
+}
+
+/** A link in a framed page that leaves the app: web, mail and phone addresses open outside VS Code, nothing else does. */
+export function openOutside(url: string) {
+  if (/^(https?|mailto|tel):/i.test(url)) { void vscode.env.openExternal(vscode.Uri.parse(url)); }
 }

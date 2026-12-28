@@ -188,6 +188,20 @@ export const PAGE_SCRIPT = `(() => {
       }, 60);
     }
   });
+  // A link that leaves the app opens in the browser: most sites refuse to load in a frame, which left it blank.
+  // On window, after the page's own handlers, so a link the app handles itself stays the app's.
+  const leave = (e) => {
+    if (e.defaultPrevented || e.button > 1) return;
+    const a = e.composedPath().find((n) => n.localName === 'a' && n.getAttribute('href'));
+    if (!a) return;
+    let to;
+    try { to = new URL(a.getAttribute('href'), document.baseURI); } catch { return; }
+    if (!['http:', 'https:', 'mailto:', 'tel:'].includes(to.protocol) || to.origin === location.origin) return;
+    e.preventDefault();
+    window.parent.postMessage({ izzy: 'external', url: to.href }, '*');
+  };
+  addEventListener('click', leave);
+  addEventListener('auxclick', leave);
   let last = '';
   const report = () => { const at = here(); if (at !== last) { last = at; window.parent.postMessage({ izzy: 'location', path: at }, '*'); } };
   addEventListener('load', () => { restore(); report(); });
