@@ -99,7 +99,7 @@ export interface AppsHost {
 /**
  * A migration izzy leaves to the person: a kit whose tables aren't in the migrations it writes (Admin, Help desk,
  * Requests) says "dotnet ef migrations add <name> --output-dir <dir>" at the end, and the app stops as it starts
- * without them. Read from that line until izzy gives it as data or writes the migration itself (hand-off 77).
+ * without them. Read from that line until izzy gives it as data or writes the migration itself (IzzyBlazor/izzyblazor issue 8).
  */
 export interface KitMigration { name: string; dir: string }
 export function migrationIn(line: string): KitMigration | undefined {

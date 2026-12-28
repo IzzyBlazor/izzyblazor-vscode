@@ -588,11 +588,6 @@ The extension is moving Edit Theme into an **Appearance** page with tabs: **Them
     - **Stopgap:** the extension keeps its own list.
     - **Answered in alpha.44** (`schema.required`): `required`, `x-one-of` and `x-required-for`. The stopgap is gone.
 
-## App kits (Dec 28)
+## Later requests (from Dec 28)
 
-77. **A new Admin, Help desk or Requests app stops as it starts, because izzy writes no migration for its tables.** Checked on alpha.44: these kits write only `00000000000000_CreateIdentitySchema`, and `new kit` ends with "Then, in the app's folder: dotnet ef migrations add HelpDesk --output-dir Data/Migrations, then dotnet ef database update." (`AdminPages`, `Requests` for the others). `izzy database update` right after says "Nothing to apply". Help desk then stops in `Data/Setup.cs` with "no such table: DeskSettings". The CRM kit has no such step: it writes `00000000000000_InitialSchema` with everything.
-    - **Asked:** (a) These three kits write their migration as the CRM kit does, so a new app starts with `izzy database update` alone.
-    - (b) If a kit can't: `migration: { "name": "HelpDesk", "dir": "Data/Migrations" }` in `new … --dry-run --json` and in `show kit <id> --json`, as `show page` has `migration`. Today only the printed text says it.
-    - (c) `izzy database update` and `database check` say when the models have changes no migration has (EF Core's `HasPendingModelChanges`), with the command to add one, instead of "Nothing to apply".
-    - **Why:** Create App ran `izzy database update`, which answered `ok`, so the page said the app was ready.
-    - **Stopgap:** the extension reads the name and folder from izzy's printed line (`migrationIn` in `appsPage.ts`) and runs `dotnet tool restore` and that `dotnet ef` command before `izzy database update`.
+New requests are issues on https://github.com/IzzyBlazor/izzyblazor/issues, not items here. The first is issue 8: the Admin, Help desk and Requests kits have no migration for their own tables.
