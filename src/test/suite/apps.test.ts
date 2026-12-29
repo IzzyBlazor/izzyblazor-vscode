@@ -102,16 +102,15 @@ suite('Catalog › Apps', () => {
     assert.strictEqual(fs.readFileSync(path.join(where, 'Moved', 'Program.cs'), 'utf8'), '// mine');
   });
 
-  test('a kit whose tables izzy leaves to dotnet ef: Create App adds the migration, and the database has them', async function () {
+  test('a kit with tables of its own: Create App makes the database with them', async function () {
     this.timeout(240_000);
     await vscode.commands.executeCommand('izzy.newApp', { id: 'helpdesk', kind: 'kit', name: 'Help desk' });
     await until(() => lastOf<Detail>('detail', (m) => m.id === 'helpdesk' && !!m.detail));
     const { sum } = await preview({ id: 'helpdesk', name: 'Desk1', location: where, settings: {} });
     assert.ok(!sum.error, sum.error);
     await fromAppsPage({ type: 'create', id: 'helpdesk', name: 'Desk1', location: where, settings: {} });
-    const made = await until(() => lastOf<{ db?: { ok: boolean; applied: string[] }; dbFailed?: string; failed?: string; error?: string; migrate?: string }>('created'), 200_000);
+    const made = await until(() => lastOf<{ db?: { ok: boolean; applied: string[] }; dbFailed?: string; failed?: string; error?: string }>('created'), 200_000);
     assert.ok(made.db?.ok, `the database was made: ${JSON.stringify(made)}`);
-    assert.strictEqual(made.migrate, undefined, 'nothing is left to run by hand');
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(path.join(where, 'Desk1', 'Data', 'app.db'), { readOnly: true });

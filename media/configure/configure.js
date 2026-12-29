@@ -573,6 +573,8 @@
       st = shead(keeps) + sbanner('err', `<b>The database didn’t answer.</b> ${esc(c?.error?.message || chk.error || '')}`, checkBtn('Check Again', true));
     } else if (chk && pending.length) {
       st = shead(keeps) + sbanner('warn', `<b>The database answered, but ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</b> Its tables aren’t all there yet.`, checkBtn('Check Again', true));
+    } else if (chk && c?.migrations?.modelChanges) {
+      st = shead(keeps) + sbanner('warn', '<b>The database answered, but your models have changes that aren’t in a migration yet.</b>', checkBtn('Check Again', true));
     } else if (chk) {
       st = shead(keeps, `The database answers. izzy checked it ${ago(chk.at)}.`, checkBtn('Check the Connection', true));
     } else {
@@ -600,6 +602,7 @@
         ? `<div class="card warn" role="alert"><div class="head">${icon('warning')}Connected${c.database ? ` to ${esc(c.database)}` : ''}. ${plural(pending.length, 'migration isn’t', 'migrations aren’t')} applied.</div>
             <div>Apply ${esc(andList(pending.map(name)))} to make ${pending.length === 1 ? 'its' : 'their'} tables: run this in the app’s folder.${extra}</div>
             <div class="cmdline" style="margin-top:6px"><code class="cmd">izzy database update</code><vscode-icon name="copy" action-icon data-copytext="izzy database update" label="Copy the command" title="Copy the command"></vscode-icon></div></div>`
+        : mm.modelChanges ? `<div class="card warn"><div class="head">${icon('warning')}Connected, but a migration is missing</div>${esc(mm.modelChangesNote || '')}${extra}</div>`
         : `<div class="card ok"><div class="head">${icon('pass')}Connected</div>${(mm.applied || []).length ? (mm.applied.length === 1 ? 'The migration is applied.' : `All ${mm.applied.length} migrations are applied.`) : 'There are no migrations to apply.'}${c.serverVersion ? ` The server is version ${esc(c.serverVersion)}.` : ''}${extra}</div>`;
     } else if (chk) {
       card = `<div class="card err"><div class="head">${icon('error')}Couldn’t open the database</div>${esc(c?.error?.message || chk.error || '')}</div>`;
@@ -611,7 +614,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="kindLabel" style="margin-left:0">${p.Provider.enum.map((k, i) => `<button role="radio" data-kind="${k}" aria-checked="${k === picked}" aria-pressed="${k === picked}">${esc(p.Provider['x-enum-titles']?.[i] || KINDS[k] || k)}</button>`).join('')}</div></div>`;
     // What another kind does to the data and the migrations, before anything else.
     const moving = set && picked !== d.provider
-      ? `<p class="note warnnote">${icon('info')}<span>Your data stays in ${esc(where || kind)}: izzy doesn’t move it. ${m && m.ids.length ? (m.fromStarter ? `izzy makes the starter’s migrations again for ${esc(KINDS[picked])}.` : `Your migrations were made for ${esc(kind)}, so izzy leaves them: make new ones for ${esc(KINDS[picked])} afterwards.`) : ''}</span></p>` : '';
+      ? `<p class="note warnnote">${icon('info')}<span>Your data stays in ${esc(where || kind)}. The review has the izzy command that copies it. ${m && m.ids.length ? (m.fromStarter ? `izzy makes the starter’s migrations again for ${esc(KINDS[picked])}.` : `Your migrations were made for ${esc(kind)}, so izzy replaces them with one for ${esc(KINDS[picked])}, made from your models. The review lists the files that change, and anything in your old migrations that your models can’t make again.`) : ''}</span></p>` : '';
     // Settings of another kind of database are left out, and said so.
     const left0 = set && picked !== d.provider && !useString && (picked === 'sqlite' || d.provider === 'sqlite')
       ? `<p class="help dim kindnote">${picked === 'sqlite' ? 'The server’s settings are hidden because SQLite keeps its data in a file.' : 'File is hidden because only SQLite uses it.'}</p>` : '';

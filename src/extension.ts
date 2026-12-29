@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { Account, handleCliError, hasPro, labelsPro, isSignedIn, showGate } from './account';
 import { CatalogProvider, RecentComponents, searchCatalog, setHavePro, tierLabel } from './catalog';
 import { loadCapabilities } from './capabilities';
-import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, policyArgs, PolicyUse, appRoles, policyRule, providerName, UserChange, UserList } from './configure';
+import { appArgs, AppState, openingArea, SettingsArea, SettingsAreaId, settingsAreas, AuthState, authForm, behindText, checkText, CONFIG_IDS, isSetUp, ConfigCheck, ConfigId, ConfigState, DatabaseState, DbTables, EmailState, formFor, newMigrationsArgs, policyArgs, PolicyUse, appRoles, policyRule, providerName, UserChange, UserList } from './configure';
 import { deletePage, renamePage } from './pageFiles';
 import { addressArgs, askAddress, askUnder, linksTo, showPlaces, unsureNotes } from './pageAddress';
 import { accessText, pageAccess, pageTitle, plainAddress } from './pages';
@@ -1292,7 +1292,8 @@ async function configurePage(tab?: ConfigTab, project?: ProjectInfo, way?: strin
       // Sign-in: `auth add <way>` with that way's settings, as its form would send them.
       const form = id === 'auth' ? authForm(state as AuthState, way ?? 'individual') : formFor(id as 'email' | 'database', state as EmailState | DatabaseState);
       const secret = secretArgs(form.desc, v);
-      return { args: [...form.words, ...settingFlags(form.desc, v as Values), ...secret.args, '--project', p.csproj.fsPath], input: secret.input, hide: secret.hide, label: id === 'auth' ? form.label : undefined };
+      return { args: [...form.words, ...settingFlags(form.desc, v as Values), ...secret.args,
+        ...(id === 'database' ? newMigrationsArgs(state as DatabaseState, v) : []), '--project', p.csproj.fsPath], input: secret.input, hide: secret.hide, label: id === 'auth' ? form.label : undefined };
     },
     change: async (p, args, label, input, page, refused) => {
       const result = await dryRunAndReview(args, p, label, {

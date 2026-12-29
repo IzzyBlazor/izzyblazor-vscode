@@ -5,7 +5,7 @@ import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import { hasPro, labelsPro } from '../../account';
 import { tierLabel } from '../../catalog';
-import { behindText, policyArgs, pullArgs } from '../../configure';
+import { behindText, checkText, DatabaseState, newMigrationsArgs, policyArgs, pullArgs } from '../../configure';
 import { pageAccess } from '../../pages';
 import { findProjects } from '../../project';
 import { iconKind, closeConfigure, ConfigureView, fromPage, posted } from '../../configurePage';
@@ -346,7 +346,7 @@ suite('Configure', () => {
     posted.length = 0;
     await fromPage({ type: 'command', tab: 'database', values: { Provider: 'postgres', Host: 'localhost', Name: 'crm' } });
     const cmd = posted.find((m) => (m as { type: string }).type === 'command') as { text: string } | undefined;
-    assert.match(cmd?.text ?? '', /izzy database set --provider postgres --host localhost --name crm$/);
+    assert.match(cmd?.text ?? '', /izzy database set --provider postgres --host localhost --name crm --new-migrations$/, 'the CRM kit has migrations of its own');
     // A connection string is hidden in the shown command.
     posted.length = 0;
     await fromPage({ type: 'command', tab: 'database', values: { ConnectionString: 'Data Source=Data/other.db' } });
@@ -362,6 +362,34 @@ suite('Configure', () => {
     await done;
     assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
     closeConfigure();
+  });
+
+  test('Another kind of database: the app’s own migrations replaced, listed in the review, and nothing written on Discard', async function () {
+    this.timeout(240_000);
+    await vscode.commands.executeCommand('izzy.configure', { id: 'database' });
+    await until(() => lastState());
+    posted.length = 0;
+    const done = fromPage({ type: 'review', tab: 'database', values: { Provider: 'postgres', Host: 'localhost', Name: 'crm', User: 'postgres' } });
+    // izzy makes the new migration in a copy of the app, which it builds.
+    const r = await until(() => posted.find((m) => ['review', 'refused'].includes((m as { type: string }).type)) as PageReviewMsg | undefined, 200_000);
+    assert.ok(r.files, `izzy refused: ${JSON.stringify(r)}`);
+    assert.ok(r.files.some((f) => /Migrations\/\d+_InitialCreate\.cs$/.test(f.path)), JSON.stringify(r.files));
+    assert.ok(r.files.some((f) => (f.kind as string) === 'deleted' && /Migrations\/0+_\w+\.cs$/.test(f.path)), 'the old migrations are listed as deleted');
+    assert.ok(JSON.stringify(r).includes('izzy database copy'), 'the review has the command that copies the data');
+    await fromPage({ type: 'decide', apply: false });
+    await done;
+    assert.deepStrictEqual(differences(), [], 'Discard writes nothing.');
+    closeConfigure();
+  });
+
+  test('izzy is asked to replace migrations only when they’re the app’s own and another kind’s', () => {
+    const d = (fromStarter: boolean, ids = ['1_A']) => ({ provider: 'sqlite', migrations: { folder: 'Data/Migrations', ids, provider: 'sqlite', fromStarter } }) as unknown as DatabaseState;
+    assert.deepStrictEqual(newMigrationsArgs(d(false), { Provider: 'postgres' }), ['--new-migrations']);
+    assert.deepStrictEqual(newMigrationsArgs(d(true), { Provider: 'postgres' }), [], 'izzy replaces the starter’s by itself');
+    assert.deepStrictEqual(newMigrationsArgs(d(false, []), { Provider: 'postgres' }), []);
+    assert.deepStrictEqual(newMigrationsArgs(d(false), { File: 'Data/other.db' }), []);
+    const checked = checkText('database', { ok: true, migrations: { applied: ['1_A'], pending: [], notInApp: [], modelChanges: true, modelChangesNote: 'Add one.' } });
+    assert.ok(!checked.ok && checked.text.endsWith('Add one.'), checked.text);
   });
 
   test('Sign-in’s forwarded headers: the fix reviewed in the page, applied, then undone', async function () {

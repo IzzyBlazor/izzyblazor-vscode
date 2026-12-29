@@ -460,8 +460,6 @@
     return `<h3 class="next">Open it</h3><div class="ways">${ways.map(([how, t, d], i) => `<div class="way"><vscode-button ${i ? 'secondary' : ''} data-open="${how}">${t}</vscode-button><span class="dim">${esc(d)}</span></div>`).join('')}</div>
       <p class="help">When it opens, Get Started shows the first steps: Preview with Hot Reload, then Settings and Appearance.</p>`;
   }
-  /** What's left to do by hand when a kit's own tables have no migration yet: the app stops as it starts without them. */
-  const migrateText = () => (making.migrate ? ` The app won’t start until its database tables are made. To make them, open a terminal in the app’s folder and run <code>${esc(making.migrate)}</code>, then <code>izzy database update</code>.` : '');
   function createdHtml() {
     const { dbText, authText } = phrases(making);
     const failed = making.failed, cancelled = making.kind === 'cancelled' && making.skipped !== 'database';
@@ -472,7 +470,7 @@
       const why = cancelled ? `You stopped before ${making.skipped === 'build' ? 'the build' : 'restoring packages'}. The folder is usable: restore and build it here or after opening it.`
         : failed === 'restore' ? 'The folder is usable, but packages didn’t restore. This is usually the network or a NuGet source. Fix it, then restore again here or after opening the app.'
           : 'The folder is usable, but the app didn’t build. The output has the errors; open the app to fix them.';
-      h += card(esc(why) + migrateText(), btn('restoreAgain', failed === 'build' ? 'Build Again' : cancelled ? 'Restore and Build' : 'Restore Again', true) + btn('output', 'Show Log', true), 'warning', 'warn');
+      h += card(esc(why), btn('restoreAgain', failed === 'build' ? 'Build Again' : cancelled ? 'Restore and Build' : 'Restore Again', true) + btn('output', 'Show Log', true), 'warning', 'warn');
       h += outHtml(false);
     } else {
       const db = making.steps.database?.state === 'done' ? making.steps.database.db : null;
@@ -491,11 +489,11 @@
   /** The database step didn't finish: the app is ready, only its database isn't made (failed, cancelled or skipped). */
   function dbHtml() {
     if (making.dbFailed !== undefined && !making.dbSkipped) {
-      return card(`<b>The app is ready, but izzy couldn’t make its database.</b> ${making.dbFailed ? `${esc(making.dbFrom || 'izzy')} said: “${esc(making.dbFailed)}”` : 'The log has the details.'} Fix the problem and choose Try Again, or choose Skip and make ${making.migrate ? 'the database later' : 'it later from Settings › Database once the app is open'}.${migrateText()}`,
+      return card(`<b>The app is ready, but izzy couldn’t make its database.</b> ${making.dbFailed ? `izzy said: “${esc(making.dbFailed)}”` : 'The log has the details.'} Fix the problem and choose Try Again, or choose Skip and make it later from Settings › Database once the app is open.`,
         btn('dbAgain', 'Try Again', true) + btn('output', 'Show Log', true) + btn('dbSkip', 'Skip', true), 'warning', 'warn');
     }
     if (making.dbFailed !== undefined || making.skipped === 'database') {
-      return `<p class="help dbline">${making.migrate ? `izzy didn’t make the database.${migrateText()}` : `You ${making.skipped === 'database' ? 'cancelled' : 'skipped'} making the database. Once the app is open, Settings › Database has Make It Now.`}</p>`;
+      return `<p class="help dbline">You ${making.skipped === 'database' ? 'cancelled' : 'skipped'} making the database. Once the app is open, Settings › Database has Make It Now.</p>`;
     }
     return '';
   }
@@ -800,8 +798,8 @@
         break;
       }
       case 'cancelling': break;
-      case 'created': if (making) { Object.assign(making, { kind: 'created', failed: m.failed, error: m.error, files: m.files, dbFailed: m.dbFailed, dbFrom: m.dbFrom, migrate: m.migrate, dbSkipped: false, skipped: undefined }); if (m.failed) { const st = making.steps; for (const k of stepKeys().slice(1)) { if (!st[k] || st[k].state === 'waiting') { st[k] = { state: 'skipped' }; } } } item = making.id; render(); } break;
-      case 'cancelled': if (making) { Object.assign(making, { kind: 'cancelled', skipped: m.skipped, files: m.files, migrate: m.migrate }); const st = making.steps; for (const k of stepKeys().slice(1)) { if (!st[k] || st[k].state === 'running') { st[k] = { state: 'skipped' }; } } item = making.id; render(); } break;
+      case 'created': if (making) { Object.assign(making, { kind: 'created', failed: m.failed, error: m.error, files: m.files, dbFailed: m.dbFailed, dbSkipped: false, skipped: undefined }); if (m.failed) { const st = making.steps; for (const k of stepKeys().slice(1)) { if (!st[k] || st[k].state === 'waiting') { st[k] = { state: 'skipped' }; } } } item = making.id; render(); } break;
+      case 'cancelled': if (making) { Object.assign(making, { kind: 'cancelled', skipped: m.skipped, files: m.files }); const st = making.steps; for (const k of stepKeys().slice(1)) { if (!st[k] || st[k].state === 'running') { st[k] = { state: 'skipped' }; } } item = making.id; render(); } break;
       case 'stale': notice = { kind: 'stale', id: making?.id || item, target: m.target, files: m.files }; making = null; delete summary[item]; render(); send(); break;
       case 'refused': notice = { kind: 'refused', id: making?.id || item, message: m.message, written: m.written, target: m.target }; making = null; render(); send(); break;
     }

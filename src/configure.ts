@@ -30,7 +30,9 @@ export interface ConfigCheck {
   error?: { kind: string; message: string; field?: string; migratesOnStart?: boolean } | null;
   serverVersion?: string;
   database?: string;
-  migrations?: { applied: string[]; pending: string[]; notInApp: string[] };
+  migrations?: { applied: string[]; pending: string[]; notInApp: string[];
+    /** The models have changes no migration has; null when izzy couldn't compare them (not restored, doesn't build). */
+    modelChanges?: boolean | null; modelChangesNote?: string | null };
 }
 
 /** `izzy email --json`. `provider` null: the app sends no email. Its settings' defaults are the app's values. */
@@ -53,7 +55,9 @@ export interface DatabaseState {
   context: { name: string; path: string; line: number } | null;
   package: { id: string; version: string } | null;
   connection: { name: string; value: string; source: string; fields: Record<string, unknown> } | null;
-  migrations: { folder: string; ids: string[]; provider: string } | null;
+  migrations: { folder: string; ids: string[]; provider: string;
+    /** Only the starter's: izzy puts the new provider's in their place by itself. */
+    fromStarter?: boolean } | null;
   settings: Schema;
   warnings: string[];
   warningsDetail?: WarningDetail[];
@@ -597,6 +601,15 @@ export function behindText(behind: { model: string; added?: string[]; removed?: 
   return out;
 }
 
+/**
+ * `--new-migrations` when the app changes to another provider and has migrations of its own: izzy refuses the switch
+ * without it, since they can't make the new database's tables. The review shows what it deletes and makes.
+ */
+export function newMigrationsArgs(d: DatabaseState, v: Record<string, unknown>): string[] {
+  const m = d.migrations;
+  return d.provider && v.Provider && v.Provider !== d.provider && m?.ids.length && !m.fromStarter && m.provider !== v.Provider ? ['--new-migrations'] : [];
+}
+
 /** What a check found, as one sentence and whether it passed. */
 export function checkText(id: ConfigId, c: ConfigCheck | undefined, refusal?: string): { ok: boolean; text: string } {
   if (!c) { return { ok: false, text: refusal ?? `izzy couldn’t check the ${id}.` }; }
@@ -604,9 +617,9 @@ export function checkText(id: ConfigId, c: ConfigCheck | undefined, refusal?: st
   if (id === 'email') { return { ok: true, text: 'The SMTP server answered and the sign-in worked. Nothing was sent.' }; }
   const pending = c.migrations?.pending ?? [];
   return {
-    ok: pending.length === 0,
+    ok: pending.length === 0 && !c.migrations?.modelChanges,
     text: `The database answered${c.serverVersion ? ` (version ${c.serverVersion})` : ''}. ${pending.length
       ? `${pending.length} ${pending.length === 1 ? 'migration isn’t' : 'migrations aren’t'} applied yet: ${pending.join(', ')}.`
-      : 'Every migration is applied.'}`,
+      : 'Every migration is applied.'}${c.migrations?.modelChanges ? ` ${c.migrations.modelChangesNote ?? ''}` : ''}`,
   };
 }

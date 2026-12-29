@@ -96,25 +96,6 @@ export interface AppsHost {
   created: (target: string, name: string) => void;
 }
 
-/**
- * A migration izzy leaves to the person: a kit whose tables aren't in the migrations it writes (Admin, Help desk,
- * Requests) says "dotnet ef migrations add <name> --output-dir <dir>" at the end, and the app stops as it starts
- * without them. Read from that line until izzy gives it as data or writes the migration itself (IzzyBlazor/izzyblazor issue 8).
- */
-export interface KitMigration { name: string; dir: string }
-export function migrationIn(line: string): KitMigration | undefined {
-  const m = /\bdotnet ef migrations add (\w+) --output-dir (\w[\w./-]*)/.exec(line);
-  return m ? { name: m[1], dir: m[2] } : undefined;
-}
-const migrationArgs = (m: KitMigration) => ['ef', 'migrations', 'add', m.name, '--output-dir', m.dir];
-/** The command still to run in the new app, or undefined once its migration is there. */
-function stillToMigrate(target: string, m: KitMigration | undefined): string | undefined {
-  if (!m) { return undefined; }
-  let files: string[] = [];
-  try { files = fs.readdirSync(path.join(target, m.dir)); } catch { /* no folder yet */ }
-  return files.some((f) => f.endsWith(`_${m.name}.cs`)) ? undefined : `dotnet ${migrationArgs(m).join(' ')}`;
-}
-
 let panel: vscode.WebviewPanel | undefined;
 let media: vscode.Uri | undefined;
 let current: {
@@ -124,9 +105,9 @@ let current: {
   /** The last preview, for writing exactly what it showed: its key (the values), its arguments and izzy's answer. */
   last?: { key: string; args: string[]; cs: ChangeSet };
   /** Making an app: Cancel stops after the current step. */
-  making?: { target: string; name: string; cancel: boolean; migration?: KitMigration; token: vscode.CancellationTokenSource; files: number; database: boolean; step?: AppStep };
+  making?: { target: string; name: string; cancel: boolean; token: vscode.CancellationTokenSource; files: number; database: boolean; step?: AppStep };
   /** The app made, for Open it, Restore Again and the database step again. `database`: it has one (migrations in izzy's preview). */
-  made?: { target: string; name: string; files: number; database: boolean; migration?: KitMigration };
+  made?: { target: string; name: string; files: number; database: boolean };
 } | undefined;
 
 /** Every message posted to the page (the tests). */
@@ -289,8 +270,8 @@ async function onMessage(m: AppsMessage) {
       post({ type: 'cancelling' });
       return;
     }
-    case 'restoreAgain': if (c.made) { await afterWrite(c, c.made.target, c.made.name, c.made.files, c.made.database, undefined, c.made.migration); } return;
-    case 'databaseAgain': if (c.made && !c.making) { await afterWrite(c, c.made.target, c.made.name, c.made.files, true, ['database'], c.made.migration); } return;
+    case 'restoreAgain': if (c.made) { await afterWrite(c, c.made.target, c.made.name, c.made.files, c.made.database); } return;
+    case 'databaseAgain': if (c.made && !c.making) { await afterWrite(c, c.made.target, c.made.name, c.made.files, true, ['database']); } return;
     case 'open': {
       if (!c.made) { return; }
       const uri = vscode.Uri.file(c.made.target);
@@ -336,10 +317,7 @@ async function create(c: NonNullable<typeof current>, m: Extract<AppsMessage, { 
     const write = [...last.args.filter((a) => a !== '--json')];
     for (const [k, v] of Object.entries(last.cs.generated ?? {})) { write.push(`--${k}`, String(v)); }
     if (last.cs.hash) { write.push('--expect', last.cs.hash); }
-    const r = await c.host.write(write, cwd, token.token, (line) => {
-      if (c.making) { c.making.migration ??= migrationIn(line); }
-      post({ type: 'line', step: 'write', text: line });
-    });
+    const r = await c.host.write(write, cwd, token.token, (line) => post({ type: 'line', step: 'write', text: line }));
     if (r.code === EXIT_STALE) {
       c.making = undefined; c.last = undefined;
       post({ type: 'stale', target, files: filesIn(target) });
@@ -353,7 +331,7 @@ async function create(c: NonNullable<typeof current>, m: Extract<AppsMessage, { 
     }
     post({ type: 'step', step: 'write', state: 'done', ms: Date.now() - started, files });
     c.host.created(target, m.name);
-    await afterWrite(c, target, m.name, files, database, undefined, c.making.migration);
+    await afterWrite(c, target, m.name, files, database);
   } catch (e) {
     c.making = undefined;
     post({ type: 'refused', message: e instanceof Error ? e.message : String(e), written: false, target });
@@ -361,50 +339,29 @@ async function create(c: NonNullable<typeof current>, m: Extract<AppsMessage, { 
 }
 
 /**
- * Restore, then build, then (an app with a database) the migration izzy asks for, if any, and `izzy database update`; each a step with its lines. Cancel stops
+ * Restore, then build, then (an app with a database) `izzy database update`; each a step with its lines. Cancel stops
  * after the step that's running, or stops izzy's update. A failed database step leaves the app ready: only its database isn't made.
  */
-async function afterWrite(c: NonNullable<typeof current>, target: string, name: string, files: number, database: boolean, only?: AppStep[], migration?: KitMigration) {
+async function afterWrite(c: NonNullable<typeof current>, target: string, name: string, files: number, database: boolean, only?: AppStep[]) {
   const token = c.making?.token && !c.making.token.token.isCancellationRequested ? c.making.token : new vscode.CancellationTokenSource();
   c.making ??= { target, name, cancel: false, token, files, database };
-  c.made = { target, name, files, database, migration };
-  const migrate = () => stillToMigrate(target, migration);
+  c.made = { target, name, files, database };
   const steps: [AppStep, string[]][] = ([['restore', ['restore']], ['build', ['build', '--no-restore']], ...(database ? [['database', []]] : [])] as [AppStep, string[]][])
     .filter(([s]) => !only || only.includes(s));
   for (const [step, args] of steps) {
     if (c.making?.cancel) {
       c.making = undefined;
-      post({ type: 'cancelled', target, name, files, skipped: step, migrate: migrate() });
+      post({ type: 'cancelled', target, name, files, skipped: step });
       return;
     }
     post({ type: 'step', step, state: 'running' });
     if (c.making) { c.making.step = step; }
     const started = Date.now();
     if (step === 'database') {
-      if (migration && migrate()) {
-        const lines: string[] = [];
-        const onLine = (text: string) => { lines.push(text.trim()); post({ type: 'line', step, text }); };
-        // dotnet ef is in the app's tool manifest; without a manifest, the computer's own is used.
-        await dotnet(['tool', 'restore'], target, token.token, onLine, c.host.log);
-        if (!token.token.isCancellationRequested) { onLine(migrate()!); }
-        const r = token.token.isCancellationRequested ? { code: -1, error: undefined } : await dotnet(migrationArgs(migration), target, token.token, onLine, c.host.log);
-        if (token.token.isCancellationRequested || c.making?.cancel) {
-          c.making = undefined;
-          post({ type: 'cancelled', target, name, files, skipped: 'database', migrate: migrate() });
-          return;
-        }
-        if (r.code !== 0) {
-          c.making = undefined;
-          const error = r.error ?? lines[lines.length - 1] ?? '';
-          post({ type: 'step', step, state: 'failed', ms: Date.now() - started, error });
-          post({ type: 'created', target, name, files, dbFailed: error, dbFrom: 'dotnet ef', migrate: migrate(), open: c.view.open });
-          return;
-        }
-      }
       const r = await c.host.databaseUpdate(target, token.token, (text) => post({ type: 'line', step, text }));
       if (r.cancelled || c.making?.cancel) {
         c.making = undefined;
-        post({ type: 'cancelled', target, name, files, skipped: 'database', migrate: migrate() });
+        post({ type: 'cancelled', target, name, files, skipped: 'database' });
         return;
       }
       c.making = undefined;
@@ -421,7 +378,7 @@ async function afterWrite(c: NonNullable<typeof current>, target: string, name: 
     if (r.code !== 0) {
       c.making = undefined;
       post({ type: 'step', step, state: 'failed', ms: Date.now() - started, error: r.error });
-      post({ type: 'created', target, name, files, failed: step, error: r.error, migrate: migrate(), open: c.view.open });
+      post({ type: 'created', target, name, files, failed: step, error: r.error, open: c.view.open });
       return;
     }
     post({ type: 'step', step, state: 'done', ms: Date.now() - started });

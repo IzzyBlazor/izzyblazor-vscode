@@ -123,7 +123,7 @@ export type PageMessage =
   | { type: 'pull'; pull: PullChoice; command?: boolean; copy?: boolean };
 
 /** What a fix changes, for Undo Last Change and the page's "Changed …" line; else izzy's own label. */
-const FIX_LABELS: Record<string, string> = { 'forwarded-headers': 'the forwarded headers', 'authentication-order': 'the sign-in order', 'page-titles': 'the page titles' };
+const FIX_LABELS: Record<string, string> = { 'forwarded-headers': 'the forwarded headers', 'authentication-order': 'the sign-in order', 'page-titles': 'the page titles', 'migrations-other-provider': 'the new migration' };
 
 /** What the extension does for the page: izzy and the IDE. extension.ts fills it in. */
 export interface ConfigureHost {
