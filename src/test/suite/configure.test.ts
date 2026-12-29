@@ -463,7 +463,8 @@ suite('Configure', () => {
     const read = async () => {
       posted.length = 0;
       await fromPage({ type: 'users' });
-      return posted.find((m) => (m as { type: string }).type === 'users') as Users;
+      // The last one: the page reads the list again after each change too, and an older answer of its may come first.
+      return posted.filter((m) => (m as { type: string }).type === 'users').pop() as Users;
     };
     const u = await read();
     // The sample team (Taylor's email may be confirmed already in Israel's SuperCRM: it was on Dec 6).

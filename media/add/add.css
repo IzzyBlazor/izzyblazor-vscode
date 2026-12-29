@@ -268,7 +268,7 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .tpl .another { margin-top: 6px; }
 
 /* Blocks: the picture as wide as a template's, the settings at a form's width; a text and its link side by side. */
-.blk .form { max-width: 720px; }
+.blk .form, .form.narrow { max-width: 720px; }
 .blk .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
 .narrow .blk .pair { grid-template-columns: minmax(0, 1fr); }
 /* Where it goes: a section of its own, under the shared h3's divider, its heading and switch in line with the fields. */

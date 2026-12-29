@@ -136,7 +136,7 @@ suite('Set Up IzzyBlazor', () => {
     // Undo puts the app back as it was.
     await fromSetupPage({ type: 'undo' });
     await until(() => lastOf<{ done: boolean }>('undone'));
-    assert.deepStrictEqual(Object.keys(snapshot(OLD)).sort(), Object.keys(before).sort(), 'the files are as they were');
+    assert.deepStrictEqual(Object.keys(snapshot(OLD)).sort(), Object.keys(before).sort(), `the files are as they were. Shown:\n${shownText()}`);
     for (const [rel, t] of Object.entries(before)) { assert.strictEqual(fs.readFileSync(path.join(OLD, rel), 'utf8'), t, rel); }
   });
 });

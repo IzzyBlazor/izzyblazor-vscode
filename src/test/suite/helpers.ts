@@ -143,7 +143,7 @@ export async function reset() {
   const now = walk(APP);
   for (const f of now.files) {
     const p = path.join(PRISTINE, f);
-    if (!fs.existsSync(p)) { fs.rmSync(path.join(APP, f), { force: true }); }
+    if (!fs.existsSync(p)) { fs.rmSync(path.join(APP, f), { force: true, recursive: true, maxRetries: 10, retryDelay: 200 }); }
   }
   for (const d of now.dirs.sort((a, b) => b.length - a.length)) { if (!fs.existsSync(path.join(PRISTINE, d))) { fs.rmSync(path.join(APP, d), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } }
   for (const f of walk(PRISTINE).files) {

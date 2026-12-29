@@ -10,7 +10,7 @@ import { deletePage, renamePage } from './pageFiles';
 import { addressArgs, askAddress, askUnder, linksTo, showPlaces, unsureNotes } from './pageAddress';
 import { accessText, pageAccess, pageTitle, plainAddress } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isLay, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, InitApp, ItemDescription, itemWords, Izzy, LinkPlace, ListItem, markRequired, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -682,6 +682,7 @@ async function dryRunAndReview(args: string[], project: ProjectInfo, label: stri
 /** The Add page's item for a catalog item: a block, a page template, or the blank page, component and CRUD. */
 function addItemOf(item: ListItem): AddItemId | undefined {
   if (item.kind === 'block' || item.kind === 'section') { return `blk:${item.id}`; }
+  if (item.kind === 'layout') { return `lay:${item.id}`; }
   if (item.kind !== 'page') { return undefined; }
   return item.id === 'page' ? 'page' : item.id === 'razor' ? 'razor' : item.id === 'crud' ? 'crudGrid' : `tpl:${item.id}`;
 }
@@ -926,6 +927,8 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     const d = tplDescs.get(id);
     return ['add', 'page', id, ...(Model ? [String(Model)] : []), ...(d ? settingFlags(d, rest) : []), ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
   };
+  // Page layouts: izzy's descriptions, by id, for their flags.
+  const layDescs = new Map<string, ItemDescription>();
   // Blocks: izzy's descriptions, by id; the place is `--into <file>`, or `--at <file>:<line>` with a line (blockPlace).
   const blkDescs = new Map<string, ItemDescription>();
   const blockArgs = (p: ProjectInfo, id: string, { Overwrite, ...v }: Record<string, unknown>) => {
@@ -935,7 +938,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
       // Footer, in a layout that has a footer already.
       ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
   };
-  const described = async (p: ProjectInfo, x: ListItem, kind: 'page' | 'block', into: Map<string, ItemDescription>): Promise<PageTemplate> => {
+  const described = async (p: ProjectInfo, x: ListItem, kind: 'page' | 'layout' | 'block', into: Map<string, ItemDescription>): Promise<PageTemplate> => {
     const d = await izzy.describe({ id: x.id, kind }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] }
       & Pick<PageTemplate, 'fits' | 'reason' | 'missing' | 'has' | 'access' | 'route' | 'migration'> & { models?: PageTemplate['models'] };
     into.set(x.id, d);
@@ -943,7 +946,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
       id: x.id, name: d.name ?? x.name, summary: d.summary ?? x.summary ?? '', tags: d.tags ?? [], tier: String(d.tier ?? x.tier ?? 'account'), docs: d.docs ?? null,
       picture: d.picture ?? null,
       screens: (d.screens ?? []).map((sc) => ({ light: sc.light, dark: sc.dark, light2x: sc.light2x, dark2x: sc.dark2x, width: sc.width, height: sc.height, thumb: sc.thumbnail, thumbDark: sc.thumbnailDark, caption: sc.caption ?? '' })),
-      requires: d.requires ?? [], considerations: d.considerations ?? [], settings: d.parameters?.properties ?? {},
+      requires: d.requires ?? [], considerations: d.considerations ?? [], settings: kind === 'layout' ? markRequired(JSON.parse(JSON.stringify(d))).parameters.properties : d.parameters?.properties ?? {},
       fits: d.fits, reason: d.reason ?? null, missing: d.missing ?? [], has: d.has ?? null, access: d.access ?? null, route: d.route ?? null, migration: d.migration ?? null, models: d.models,
     };
   };
@@ -956,6 +959,10 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
       const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
       const ids = all.filter((x) => x.kind === 'page' && !['page', 'razor', 'crud'].includes(x.id));
       return Promise.all(ids.map((x) => described(p, x, 'page', tplDescs)));
+    },
+    layouts: async (p) => {
+      const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
+      return Promise.all(all.filter((x) => x.kind === 'layout').map((x) => described(p, x, 'layout', layDescs)));
     },
     blocks: async (p) => {
       const all = await izzy.kept<ListItem[]>(['list'], p.root.fsPath);
@@ -994,6 +1001,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     args: (p, id, v) => {
       if (isCrud(id)) { return crudArgs(p, v); }
       if (isTpl(id)) { return templateArgs(p, { ...v, Template: id.slice(4) }); }
+      if (isLay(id)) { const d = layDescs.get(id.slice(4)); return ['add', 'layout', id.slice(4), ...(d ? settingFlags(d, v) : []), '--project', p.csproj.fsPath]; }
       if (isBlk(id)) { return blockArgs(p, id.slice(4), v); }
       const desc = descs.get(id);
       return ['add', id, ...(desc ? settingFlags(desc, v) : []), '--project', p.csproj.fsPath];

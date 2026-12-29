@@ -7,6 +7,7 @@ const KIND_GROUPS: { label: string; kinds: Kind[]; icon: string }[] = [
   { label: 'Starters', kinds: ['starter'], icon: 'rocket' },
   { label: 'App kits', kinds: ['kit'], icon: 'package' },
   { label: 'Pages', kinds: ['page'], icon: 'file' },
+  { label: 'Page layouts', kinds: ['layout'], icon: 'layout' },
   { label: 'Blocks', kinds: ['block', 'section'], icon: 'layout' },
   { label: 'Components', kinds: ['component'], icon: 'code' },
 ];

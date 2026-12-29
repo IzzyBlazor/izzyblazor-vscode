@@ -3,7 +3,7 @@
 Build Blazor apps with [IzzyBlazor](https://izzyblazor.com) without leaving the editor.
 
 - **Set up** your app's database, sign-in, email, policies, name and icons on one Settings page.
-- **Add** pages, components, CRUD pages for your models, page templates and blocks, and review every change before it's written.
+- **Add** pages, components, CRUD pages for your models, page templates, page layouts and blocks, and review every change before it's written.
 - **Browse** every component, block, page and starter, with pictures and the full API.
 - **Change** a component's options in a Properties panel beside your code, and reshape markup.
 - **Preview** the page you're editing at phone, tablet and desktop sizes, reloading as you save.
@@ -16,7 +16,7 @@ Changes to your files are shown for review before they're written, and every cha
 ## Requirements
 
 - **.NET 10 SDK** or later.
-- **The `izzy` tool, 0.1.0-alpha.47 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
+- **The `izzy` tool, 0.1.0-alpha.48 or later.** If it's missing or older, the extension offers to install or update it. To install it yourself:
 
   ```
   dotnet tool install -g IzzyBlazor.Cli --prerelease
@@ -74,11 +74,11 @@ izzy's MCP server is registered with VS Code, so agent mode can use IzzyBlazor's
 
 The bar at the bottom says what izzy will make and shows its command. Its button (**Add Page…**, **Add Component…** and so on, or Ctrl+Enter) shows the review in the page, with each file as a diff beside it. Nothing is written until you choose **Apply**. Afterwards the page offers **Undo**, **Build the App** and what to do next. **Undo Last Change** stays in the Project view until your next change.
 
-**From the catalog:** **Catalog › Pages** adds the pages an app has once (Users and roles, Access denied, a Legal page and more), and **Catalog › Blocks** adds ready-made sections such as a hero or pricing to a page or layout. **Catalog › Components** inserts a component's tag at a line, at once, and Ctrl+Z takes it back.
+**From the catalog:** **Catalog › Pages** adds the pages an app has once (Users and roles, Access denied, a Legal page and more) and page layouts to build in (dashboards, records, a list beside its detail), and **Catalog › Blocks** adds ready-made sections such as a hero or pricing to a page or layout. **Catalog › Components** inserts a component's tag at a line, at once, and Ctrl+Z takes it back.
 
 **At the cursor:** **Ctrl+Alt+I** (Cmd+Alt+I on Mac), or right-click › **IzzyBlazor** › **Insert a Component or Block Here…**, searches every component and block.
 
-*Blocks, CRUD Data Grid and most page templates need a free account. Pro block layouts, CRUD Pages and the admin pages need Pro.*
+*Page layouts, blocks, CRUD Data Grid and most page templates need a free account. Pro block layouts, CRUD Pages and the admin pages need Pro.*
 
 ---
 

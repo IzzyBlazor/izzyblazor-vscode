@@ -17,12 +17,14 @@ import { ComponentPlace } from './components';
 import { PageReview, ReviewPage } from './review';
 
 /** The items the page adds, in the order of its list. Each of izzy's page templates is an item of its own,
- *  `tpl:<id>` (Users and roles, Audit log, Legal page…), listed under Pages after New Blank Page; each block too,
+ *  `tpl:<id>` (Users and roles, Audit log, Legal page…), each of its page layouts `lay:<id>` (Dashboard overview, Record
+ *  tabs…; New Blank Page's settings), both listed by Catalog › Pages; each block too,
  *  `blk:<id>` (Hero, Pricing, Footer…), under Blocks at the end. The library's components are `cmp:<id>`: Catalog ›
  *  Components lists them itself (`AddView.components`), by izzy's categories. */
-export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages' | `tpl:${string}` | `blk:${string}` | `cmp:${string}`;
+export type AddItemId = 'page' | 'razor' | 'crudGrid' | 'crudPages' | `tpl:${string}` | `lay:${string}` | `blk:${string}` | `cmp:${string}`;
 export const isCrud = (id: AddItemId) => id === 'crudGrid' || id === 'crudPages';
 export const isTpl = (id: string): id is `tpl:${string}` => id.startsWith('tpl:');
+export const isLay = (id: string): id is `lay:${string}` => id.startsWith('lay:');
 export const isBlk = (id: string): id is `blk:${string}` => id.startsWith('blk:');
 export const isCmp = (id: string): id is `cmp:${string}` => id.startsWith('cmp:');
 
@@ -63,11 +65,12 @@ export const blockOrder = (blocks: PageTemplate[]) => [...blocks].sort((a, b) =>
 
 const tierOf = (t: PageTemplate) => (t.tier === 'pro' ? 'pro' as const : t.tier === 'account' ? 'account' as const : undefined);
 
-/** The list: New Blank Page, then izzy's templates, then the rest, then izzy's blocks. */
-export function addItems(templates: PageTemplate[] = [], blocks: PageTemplate[] = []): AddItem[] {
-  const tpl = templates.map((t): AddItem => ({ id: `tpl:${t.id}`, title: t.name, summary: t.summary, group: 'Pages', icon: TPL_ICONS[t.id] ?? 'file', tier: tierOf(t), tags: t.tags }));
+/** The list: New Blank Page, then izzy's templates and page layouts, then the rest, then izzy's blocks. */
+export function addItems(templates: PageTemplate[] = [], blocks: PageTemplate[] = [], layouts: PageTemplate[] = []): AddItem[] {
+  const tpl = templates.map((t): AddItem => ({ id: `tpl:${t.id}`, title: t.name, summary: t.summary, group: 'Page templates', icon: TPL_ICONS[t.id] ?? 'file', tier: tierOf(t), tags: t.tags }));
+  const lay = layouts.map((t): AddItem => ({ id: `lay:${t.id}`, title: t.name, summary: t.summary, group: 'Page layouts', icon: 'layout', tier: tierOf(t), tags: t.tags }));
   const blk = blockOrder(blocks).map((b): AddItem => ({ id: `blk:${b.id}`, title: b.name, summary: b.summary, group: 'Blocks', icon: 'layout', tier: tierOf(b), tags: b.tags }));
-  return [ADD_ITEMS[0], ...tpl, ...ADD_ITEMS.slice(1), ...blk];
+  return [ADD_ITEMS[0], ...tpl, ...lay, ...ADD_ITEMS.slice(1), ...blk];
 }
 
 /** CRUD: izzy's models (`add crud --help --json`'s `models`, with their columns) and its settings for no model in particular. */
@@ -143,11 +146,12 @@ export interface AddView {
   items: AddItem[];
   /** izzy's settings for each item, as it gives them (`parameters.properties`), with the app's models as types. */
   settings: Partial<Record<AddItemId, Record<string, SettingSchema>>>;
-  /** `templates`, `blocks`: izzy couldn't list its page templates or blocks. */
-  errors: Partial<Record<AddItemId | 'templates' | 'blocks' | 'components', string>>;
+  /** `templates`, `layouts`, `blocks`: izzy couldn't list its page templates, page layouts or blocks. */
+  errors: Partial<Record<AddItemId | 'templates' | 'layouts' | 'blocks' | 'components', string>>;
   app?: AddApp;
   crud?: AddCrud;
   templates?: PageTemplate[];
+  layouts?: PageTemplate[];
   blocks?: PageTemplate[];
   /** Signed in (CRUD needs a free account) and Pro: what the gates say. */
   /** pro: Pro features open (a Pro plan or the preview); label: they're labeled "Pro" (anything but a Pro plan); preview: the Pro preview. */
@@ -221,6 +225,8 @@ export interface AddHost {
   crudModel: (project: ProjectInfo, model: string) => Promise<Record<string, SettingSchema>>;
   /** izzy's page templates (`list --json`'s pages but page, razor and crud), each described. */
   templates: (project: ProjectInfo, again?: boolean) => Promise<PageTemplate[]>;
+  /** izzy's page layouts, each described (`show layout <id> --json`). */
+  layouts: (project: ProjectInfo) => Promise<PageTemplate[]>;
   /** izzy's blocks (`list --json`'s blocks), each described (`show block <id> --json`). */
   blocks: (project: ProjectInfo) => Promise<PageTemplate[]>;
   configure: (project: ProjectInfo, tab: 'email' | 'auth' | 'database') => Promise<void>;
@@ -292,15 +298,15 @@ let lastItem: AddItemId = 'page';
 export const lastAddItem = () => lastItem;
 /** Each kind's last item: Project › Add › CRUD… opens on the CRUD item last used. */
 const lastOfKind: Record<string, AddItemId> = {};
-export const kindOf = (i: AddItemId) => (i === 'page' ? 'page' : isTpl(i) ? 'template' : i === 'razor' ? 'component' : isBlk(i) ? 'block' : isCmp(i) ? 'library' : 'crud');
+export const kindOf = (i: AddItemId) => (i === 'page' ? 'page' : isTpl(i) || isLay(i) ? 'template' : i === 'razor' ? 'component' : isBlk(i) ? 'block' : isCmp(i) ? 'library' : 'crud');
 /** `tpl:` alone is the first page template, once izzy has listed them. */
 export const lastAddItemOf = (kind: 'page' | 'component' | 'crud' | 'block' | 'template' | 'library'): AddItemId => lastOfKind[kind] ?? ({ page: 'page', component: 'razor', crud: 'crudGrid', block: 'blk:hero', template: 'tpl:', library: 'cmp:button' } as const)[kind];
 /**
  * Which items the page lists beside the one shown (Israel, Dec 5): your own (New Blank Page, New Component, CRUD) open
- * with no list, since the Project row is the list; Catalog › Pages lists the page templates, Catalog › Blocks the blocks,
+ * with no list, since the Project row is the list; Catalog › Pages lists the page templates and layouts, Catalog › Blocks the blocks,
  * Catalog › Components the library's components.
  */
-export const scopeOf = (i: AddItemId): 'own' | 'pages' | 'blocks' | 'components' => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : isCmp(i) ? 'components' : 'own');
+export const scopeOf = (i: AddItemId): 'own' | 'pages' | 'blocks' | 'components' => (isTpl(i) || isLay(i) ? 'pages' : isBlk(i) ? 'blocks' : isCmp(i) ? 'components' : 'own');
 /** The tab's title: "Add · SuperCRM", "Catalog · Pages", "Catalog · Blocks", "Catalog · Components". */
 export const addTitle = (i: AddItemId, app: string) => ({ own: `Add · ${app}`, pages: 'Catalog · Pages', blocks: 'Catalog · Blocks', components: 'Catalog · Components' })[scopeOf(i)];
 
@@ -346,12 +352,14 @@ async function load() {
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
   let crud: AddCrud | undefined;
   let templates: PageTemplate[] | undefined;
+  let layouts: PageTemplate[] | undefined;
   let blocks: PageTemplate[] | undefined;
   let library: ComponentInfo[] | undefined;
   const [app] = await Promise.all([
     c.host.app(c.project).catch(() => undefined),
     c.host.components(c.project).then((x) => { library = x; }, (e) => { errors.components = why(e); }),
     c.host.templates(c.project).then((x) => { templates = x; for (const t of x) { settings[`tpl:${t.id}`] = t.settings; } }, (e) => { errors.templates = why(e); }),
+    c.host.layouts(c.project).then((x) => { layouts = x; for (const t of x) { settings[`lay:${t.id}`] = t.settings; } }, (e) => { errors.layouts = why(e); }),
     c.host.blocks(c.project).then((x) => { blocks = blockOrder(x); for (const b of x) { settings[`blk:${b.id}`] = b.settings; } }, (e) => { errors.blocks = why(e); }),
     ...ADD_ITEMS.filter((i) => !isCrud(i.id)).map(async (i) => {
       try { settings[i.id] = await c.host.describe(c.project, i.id); } catch (e) { errors[i.id] = why(e); }
@@ -361,7 +369,7 @@ async function load() {
   if (current !== c) { return; }
   if (crud) { settings.crudGrid = settings.crudPages = crud.settings; }
   c.library = library;
-  c.view = { ...c.view, items: addItems(templates, blocks), settings, errors, app, crud, templates, blocks, account: c.host.account(), tables: c.host.tables(c.project),
+  c.view = { ...c.view, items: addItems(templates, blocks, layouts), settings, errors, app, crud, templates, layouts, blocks, account: c.host.account(), tables: c.host.tables(c.project),
     components: library?.map(({ id, name, tag, category, summary, tier }) => ({ id, name, tag, category, summary, tier })), recent: c.host.recent(), target: c.host.cursor(c.project) };
   post({ type: 'state', view: c.view });
   // Catalog › Pages the first time: izzy's first page template.
@@ -388,7 +396,7 @@ async function appChanged(c: NonNullable<typeof current>) {
 export const addLabel = (id: AddItemId, values: Record<string, unknown>, templates?: PageTemplate[], blocks?: PageTemplate[]) => (isCrud(id) ? `CRUD for ${values.Sample ? 'sample customers' : Array.isArray(values.Models) ? values.Models.join(', ') : String(values.Model ?? '')}`
   : isTpl(id) ? (templates?.find((t) => `tpl:${t.id}` === id)?.name ?? id.slice(4))
   : isBlk(id) ? (blocks?.find((b) => `blk:${b.id}` === id)?.name ?? id.slice(4))
-  : `the ${id === 'page' ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`);
+  : `the ${id === 'page' || isLay(id) ? 'page' : 'component'} ${String(values.Name ?? '').trim()}`);
 
 async function onMessage(m: AddMessage) {
   const c = current;

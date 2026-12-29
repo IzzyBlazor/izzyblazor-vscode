@@ -6,10 +6,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 24, izzy 0.1.0-alpha.47) ----
+// ---- The contract as built (contract 24, izzy 0.1.0-alpha.48) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
-export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
+export type Kind = 'starter' | 'kit' | 'page' | 'layout' | 'block' | 'section' | 'recipe' | 'component';
 
 /** Light and dark versions of a picture, as full izzyblazor.com addresses: `light`/`dark` the 1× files,
  *  `light2x`/`dark2x` the 2×, `width`/`height` the size to show it at in CSS pixels (contract 5, hand-off 54, 57). */
@@ -329,7 +329,7 @@ export class CliError extends Error {
 }
 
 /** The oldest izzy this extension works with: the latest release (contract 24). */
-export const MIN_CLI = '0.1.0-alpha.47';
+export const MIN_CLI = '0.1.0-alpha.48';
 
 // ---- Running it ----
 

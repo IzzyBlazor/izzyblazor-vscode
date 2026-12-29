@@ -120,7 +120,7 @@ suite('Add page', () => {
     // The list: New Blank Page, then each template under Pages with its tags and its own settings, then the rest.
     const listed = view.items.map((x) => x.id);
     assert.deepStrictEqual(listed.slice(0, ids.length + 1), ['page', ...ids.map((x) => `tpl:${x}`)], listed.join(', '));
-    assert.ok(view.items.filter((x) => x.id.startsWith('tpl:')).every((x) => x.group === 'Pages' && x.tags?.length), JSON.stringify(view.items));
+    assert.ok(view.items.filter((x) => x.id.startsWith('tpl:')).every((x) => x.group === 'Page templates' && x.tags?.length), JSON.stringify(view.items));
     assert.ok(view.settings['tpl:legal']?.Route, 'Legal’s settings are its item’s.');
     assert.ok(['users', 'roles', 'audit-log', 'access-denied', 'legal', 'maintenance'].every((x) => ids.includes(x)), `izzy’s page templates: ${ids.join(', ')}`);
     assert.ok(!ids.includes('page') && !ids.includes('razor') && !ids.includes('crud'), 'Not the blank page, the component or CRUD.');
@@ -276,6 +276,37 @@ suite('Add page', () => {
     posted.length = 0;
     await vscode.commands.executeCommand('izzy.catalog', { kind: 'pages' });
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'tpl:legal');
+  });
+
+  test('Page layouts: a group in Catalog › Pages with New Blank Page’s settings, izzy’s tier, the command, applied with --expect and undone', async () => {
+    await vscode.commands.executeCommand('izzy.newPage');
+    await fromAddPage({ type: 'item', item: 'lay:record-tabs' });
+    assert.strictEqual(addPanelTitle(), 'Catalog · Pages');
+    const view = await ready('lay:record-tabs');
+    const lays = view.items.filter((x) => x.id.startsWith('lay:'));
+    assert.ok(lays.length >= 11 && lays.every((x) => x.group === 'Page layouts' && x.tags?.length), JSON.stringify(lays));
+    // Free or a free account: izzy says which, and the page asks to sign in from that.
+    assert.ok(view.layouts!.every((x) => (x.tier === 'free' ? undefined : x.tier) === lays.find((y) => y.id === `lay:${x.id}`)?.tier), JSON.stringify(lays));
+    assert.deepStrictEqual(lays.map((x) => x.id), view.layouts!.map((x) => `lay:${x.id}`));
+    assert.ok(view.layouts!.every((x) => x.picture?.light && x.picture.width && x.docs && x.summary), JSON.stringify(view.layouts!.map((x) => [x.id, x.picture])));
+    // The form is New Blank Page's: a setting izzy adds to one only would be missing from it.
+    for (const x of lays) { assert.deepStrictEqual(Object.keys(view.settings[x.id]!).sort(), Object.keys(view.settings.page!).sort(), x.id); }
+    assert.ok(view.settings['lay:record-tabs']!.Name['x-required'], 'Name is required.');
+
+    await wait(500);
+    posted.length = 0;
+    const values = { Name: 'OrderRecord', Title: 'Order', Description: 'One order', Nav: true };
+    await fromAddPage({ type: 'values', item: 'lay:record-tabs', values, preview: true });
+    assert.match(lastOf<{ text: string }>('command')?.text ?? '', /izzy add layout record-tabs --name OrderRecord --title Order --description ('|")One order('|") --nav( true)?$/);
+    const sum = await until(() => lastOf<{ created?: string[]; error?: string }>('summary'));
+    assert.ok(sum.created?.includes('Components/Pages/OrderRecord.razor'), JSON.stringify(sum));
+    izzyRuns.length = 0;
+    await review('lay:record-tabs', values, true);
+    assert.ok(izzyRuns.some((a) => a[0] === 'add' && a[1] === 'layout' && a[2] === 'record-tabs' && a.includes('--expect')), izzyRuns.map((a) => a.join(' ')).join('\n'));
+    const page = read('Components/Pages/OrderRecord.razor') ?? '';
+    assert.ok(/<Tabs/.test(page) && /Title="Order" Description="One order"/.test(page) && /<Skeleton/.test(page), page);
+    await fromAddPage({ type: 'undo' });
+    assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
   });
 
   test('Catalog › Components: izzy’s list and a component’s API, Where it goes from the cursor, @code refused, Insert into the editor, Recent', async () => {

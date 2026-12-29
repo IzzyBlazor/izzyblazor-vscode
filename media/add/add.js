@@ -62,24 +62,30 @@
   // ------------------------------------------------------------ New Blank Page and New Component
 
   const izzyOf = (i) => view?.settings?.[i] || {};
+  /** izzy's page layouts (`add layout <id>`), each an item of its own: a template's page with New Blank Page's form. */
+  const isLay = (i) => String(i).startsWith('lay:');
+  const layOf = (i) => (isLay(i) ? (view?.layouts || []).find((t) => t.id === String(i).slice(4)) : undefined);
+  /** An item with New Blank Page's settings, and the one whose settings are shown. */
+  const isPage = (i) => i === 'page' || isLay(i);
+  const pg = () => (isLay(item) ? item : 'page');
   const name = () => (isCrud(item) ? sample() ? 'Customer' : String(C().Model ?? '') : isTpl(item) || isBlk(item) ? item : String(E(item).Name ?? '').trim());
   const typeParams = () => (E('razor').TypeParam ? ['TItem'] : []);
   /** The page's address as izzy will make it: the one typed, else from the name. */
   const routeOf = () => {
-    const typed = String(E('page').Route ?? '').trim();
-    const n = String(E('page').Name ?? '').trim();
+    const typed = String(E(pg()).Route ?? '').trim();
+    const n = String(E(pg()).Name ?? '').trim();
     if (under1()) { return n ? '/' + typed.replace(/^\/+/, '') + kebabRoute(n) : ''; }
     return typed ? '/' + typed.replace(/^\/+/, '') : n ? '/' + kebabRoute(n) : '';
   };
   /** The address typed ends with / ("deals/", as the Site Map's New Page Under This One… starts it): the name finishes it. */
-  const under1 = () => /[^/\s]\/+$/.test(String(E('page').Route ?? '').trim());
+  const under1 = () => /[^/\s]\/+$/.test(String(E(pg()).Route ?? '').trim());
   /** izzy's address for the name, when none is typed. */
-  const autoRoute = () => { const n = String(E('page').Name ?? '').trim(); return n ? '/' + kebabRoute(n) : ''; };
+  const autoRoute = () => { const n = String(E(pg()).Name ?? '').trim(); return n ? '/' + kebabRoute(n) : ''; };
   /** izzy's title for each name, from its preview (its own words: "Order history 2 FA"), so its rule isn't copied here. */
   const titles = {};
-  const autoTitle = () => titles[String(E('page').Name ?? '').trim()] || '';
+  const autoTitle = () => titles[String(E(pg()).Name ?? '').trim()] || '';
   const PAGE_NOTES = { Title: 'The heading, the browser tab and the navigation link all show the title.', Description: 'The page shows the description under its title.' };
-  const routeNote = () => (!under1() ? (String(E('page').Route ?? '').trim() ? 'You typed this address. Empty the field to use izzy’s.' : autoRoute() ? 'This address comes from the name. Type to replace it.' : 'The address will come from the name.') : routeOf() ? `The page will be at ${routeOf()}.` : 'The page’s name finishes the address.');
+  const routeNote = () => (!under1() ? (String(E(pg()).Route ?? '').trim() ? 'You typed this address. Empty the field to use izzy’s.' : autoRoute() ? 'This address comes from the name. Type to replace it.' : 'The address will come from the name.') : routeOf() ? `The page will be at ${routeOf()}.` : 'The page’s name finishes the address.');
   const defaultLayout = () => view?.app?.defaultLayout || '';
   const showLayout = () => (view?.app?.layouts?.length || 0) > 1;
   const showAccess = () => !!view?.app?.signIn;
@@ -88,8 +94,8 @@
   function valueOf(i, n) {
     const s = izzyOf(i)[n] || {};
     if (n in E(i)) { return E(i)[n]; }
-    if (i === 'page' && n === 'Nav') { return !!view?.app?.nav; }
-    if (i === 'page' && n === 'Layout') { return defaultLayout(); }
+    if (isPage(i) && n === 'Nav') { return !!view?.app?.nav; }
+    if (isPage(i) && n === 'Layout') { return defaultLayout(); }
     return s.type === 'array' ? [] : s.default ?? '';
   }
 
@@ -111,7 +117,7 @@
       if (n === 'Layout') { if (v && v !== defaultLayout()) { out[n] = v; } continue; }
       if (s.type === 'boolean') { if (v === true || v === 'true') { out[n] = true; } continue; }
       const t = String(v ?? '').trim();
-      if (n === 'Route' && i === 'page' && under1()) { if (routeOf()) { out[n] = routeOf().slice(1); } continue; }
+      if (n === 'Route' && isPage(i) && under1()) { if (routeOf()) { out[n] = routeOf().slice(1); } continue; }
       if (t && t !== String(s.default ?? '')) { out[n] = n === 'Route' ? t.replace(/^\/+/, '') : t; }
     }
     return out;
@@ -133,8 +139,8 @@
     }
     const folder = String(E(item).Folder ?? '').trim();
     if (folder && (/^([A-Za-z]:|[\\/])/.test(folder) || /(^|[\\/])\.\.([\\/]|$)/.test(folder))) { p.Folder = { text: 'Choose a folder inside the app.' }; }
-    if (item === 'page') {
-      const typed = String(E('page').Route ?? '').trim();
+    if (isPage(item)) {
+      const typed = String(E(pg()).Route ?? '').trim();
       if (/\s/.test(typed)) { p.Route = { text: 'An address has no spaces.' }; }
       const at = routeOf();
       const taken = at && takenBy(at);
@@ -170,11 +176,11 @@
         ...(intoKey(b) && placeMode(b) === 'line' ? [{ name: LINE, label: 'Line', empty: !String(BV(b)[LINE] ?? '').trim(), say: 'Enter the line the block goes above.' }] : [])];
     }
     return Object.entries(izzyOf(item)).filter(([, s]) => s['x-required']).map(([n, s]) => ({ name: n, label: s.title || n, empty: !String(valueOf(item, n) ?? '').trim(),
-      say: n === 'Name' ? `Give the ${item === 'page' ? 'page' : 'component'} a name.` : `Enter a value for ${s.title || n}.` }));
+      say: n === 'Name' ? `Give the ${isPage(item) ? 'page' : 'component'} a name.` : `Enter a value for ${s.title || n}.` }));
   }
   /** A field's label as the page shows it. */
   const labelOf = (n) => document.querySelector(`[data-field="${CSS.escape(n)}"] .lab .ln`)?.textContent || LIST_NAMES[n] || LABELS[n] || n;
-  const ready = () => !required().some((x) => x.empty) && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady()) && (!isTpl(item) || tplReady()) && (!isBlk(item) || blkReady());
+  const ready = () => !required().some((x) => x.empty) && !Object.keys(problems()).length && !view?.errors?.[item] && !!view?.settings?.[item] && (!isCrud(item) || crudReady()) && (!isTpl(item) || tplReady()) && (!isBlk(item) || blkReady()) && !layGate(layOf(item));
 
   /** The Add button waits for izzy's preview of the values shown (Israel, Dec 6: it turned on, then izzy refused the address
    * and it turned off again). ready() is the page's own checks, enough to ask izzy. */
@@ -211,10 +217,10 @@
   const isOn = (v) => v === true || v === 'true';
 
   /** The navigation file izzy's preview changes for the link, once it has said. */
-  const navFile = () => { const s = summary.page; return s && typeof s === 'object' && !s.error ? (s.changed || [])[0] : ''; };
+  const navFile = () => { const s = summary[pg()]; return s && typeof s === 'object' && !s.error ? (s.changed || [])[0] : ''; };
 
   function pageForm() {
-    const i = 'page', s = izzyOf(i);
+    const i = pg(), s = izzyOf(i);
     const mode = valueOf(i, 'Mode');
     const modeHtml = s.Mode ? `<div class="f" data-field="Mode">${lab('Render mode')}${select('Mode', 'Render mode', (s.Mode.enum || []).map((x, k) => [x, (s.Mode['x-enum-titles'] || [])[k] || x]), mode)}${under('Mode', mode === s.Mode.default ? 'This is the app’s default.' : '')}</div>` : '';
     const layouts = view.app?.layouts || [];
@@ -1475,6 +1481,18 @@
     return h;
   }
 
+  /** What stops a page layout before izzy runs, from izzy's own tier for it: free ones need nothing. */
+  const layGate = (t) => (!t || t.tier === 'free' ? '' : !signedIn() ? 'account' : tplPro(t) && !isPro() ? 'pro' : '');
+  /** A page layout's page: as a template's, with New Blank Page's form. */
+  function layPage(t) {
+    const gate = layGate(t);
+    const top = gate === 'account' ? card('<b>Page layouts need a free IzzyBlazor account.</b> Sign in once, in the browser. Nothing is added before that.', btn('signIn', 'Sign In…') + btn('signUp', 'Create a Free Account…', true))
+      : gate ? card(`<b>${esc(t.name)} is in IzzyBlazor Pro.</b> You can look at the picture and the docs here. Adding it needs Pro.`, btn('getPro', 'Get Pro…')) : '';
+    return `${top}<div class="thd"><h2 class="title">${esc(t.name)}</h2>${tierChip(t.tier)}${t.docs ? `<button class="link" data-docs="${esc(t.docs)}">Docs ↗</button>` : ''}</div>
+      <p class="sub dim">${esc(t.summary)}</p><p class="help">The gray blocks in the picture are where your content goes.</p>
+      ${shotHtml(t)}<div class="form narrow ${gate ? 'dimmed' : ''}" data-form>${pageForm()}</div>`;
+  }
+
   /** A picture as izzy gives it: its 1× and 2× files (the browser picks the one for the display, VS Code's zoom and
    *  Windows' scaling included) and the size to show it at, so it's sharp and the page keeps its place while it loads. */
   const srcAttrs = (p, file, file2x) => `src="${esc(file)}"${file2x ? ` srcset="${esc(file)} 1x, ${esc(file2x)} 2x"` : ''}${p.width && p.height ? ` width="${p.width}" height="${p.height}"` : ''}`;
@@ -1635,7 +1653,7 @@
   const tplReady = () => !!openTpl() && !tplGate(openTpl()) && !tplBlocked();
 
   function wireTemplates() {
-    if (!isTpl(item) && !isBlk(item) && !isCmp(item)) { return; }
+    if (!isTpl(item) && !isLay(item) && !isBlk(item) && !isCmp(item)) { return; }
     const t = openTpl() || openBlk() || { id: String(item).slice(4), screens: [] };
     for (const b of document.querySelectorAll('[data-tmode]')) { b.addEventListener('click', () => { TV('users').Mode = b.dataset.tmode; again(`[data-tmode="${b.dataset.tmode}"]`); }); }
     // A thumbnail swaps the picture in place: drawing the page again reloaded every image, and it flickered (Israel).
@@ -2347,7 +2365,7 @@
         render(); send(); break;
       }
       case 'command': commands[K(m.item)] = m.text; if (K(m.item) === K(item) && $('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } break;
-      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); repSettledIn(); if (item === 'page') { titleFollows(); } if (isCrud(item)) { crudRouteLine(); listLines(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
+      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); repSettledIn(); if (isPage(item)) { titleFollows(); } if (isCrud(item)) { crudRouteLine(); listLines(); } const nn = $('navNote'); if (nn && isPage(item) && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
       case 'preparing': phase[K(m.item)] = 'preparing'; render(); break;
       case 'review': phase[K(m.item)] = { kind: 'review', ...m }; render(); break;
       case 'reviewEnd': if (phase[K(m.item)] === 'discarded') { edits[K(m.item)] = {}; IzzyFields.forget(K(m.item)); } delete phase[K(m.item)]; render(); send(); break;
@@ -2355,7 +2373,7 @@
       case 'applied': {
         const v = izzyValues(m.item);
         phase[K(m.item)] = { kind: 'applied', what: m.what, created: m.created || [], changed: m.changed || [], values: { ...E(m.item) }, izzy: v, label: label(m.item),
-          item: m.item, route: m.item === 'page' ? plainAddress(routeOf()) : isCrud(m.item) && !v.Models ? crudRoute() : tplOf(m.item) ? tplRoute(tplOf(m.item)) : blkOf(m.item) ? blkRoute(blkOf(m.item)) : '',
+          item: m.item, route: isPage(m.item) ? plainAddress(routeOf()) : isCrud(m.item) && !v.Models ? crudRoute() : tplOf(m.item) ? tplRoute(tplOf(m.item)) : blkOf(m.item) ? blkRoute(blkOf(m.item)) : '',
           migration: tplOf(m.item)?.migration || '',
           file: blkOf(m.item) ? intoOf(blkOf(m.item)) : undefined, links: blkOf(m.item) ? missingLinks(blkOf(m.item)) : [], one: String(v.Singular || cdef('Singular') || v.Model || ''), plural: String(v.Plural || cdef('Plural') || v.Model || '') };
         // Applied: the next one starts empty; Undo can bring these back.
@@ -2376,7 +2394,7 @@
   });
 
   /** "the page Invoices", "CRUD for Deal". */
-  const label = (i) => (isCrud(i) ? `CRUD for ${sample() ? 'sample customers' : andList(picked()) || 'a model'}` : isTpl(i) ? (tplOf(i)?.name || 'a page template') : isBlk(i) ? (blkOf(i)?.name || 'a block') : `the ${i === 'page' ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
+  const label = (i) => (isCrud(i) ? `CRUD for ${sample() ? 'sample customers' : andList(picked()) || 'a model'}` : isTpl(i) ? (tplOf(i)?.name || 'a page template') : isBlk(i) ? (blkOf(i)?.name || 'a block') : `the ${isPage(i) ? 'page' : 'component'} ${String(E(i).Name ?? '').trim()}`);
 
   // ------------------------------------------------------------ the page
 
@@ -2400,7 +2418,7 @@
     const lhead = `<div class="lhead">${lib ? 'Components' : isBlk(item) ? 'Blocks' : 'Pages'}${n ? ` <span class="dim">${n}</span>` : ''}</div>`;
     const info = lib && openCmp() ? cmpInfo[openCmp().id] : undefined;
     app.innerHTML = `<div class="addcols ${narrow ? 'narrow' : own ? 'solo' : ''}">${narrow || own ? '' : `<nav class="list" aria-label="${lib ? 'Components' : 'What to add'}">${lhead}<div class="lfilters"><vscode-textfield id="listFilter" placeholder="Filter by name" aria-label="Filter by name" value="${esc(listFilter)}"></vscode-textfield>${lib ? (view?.components ? catSelect('listCat') : '') : tagSelect('listTag')}</div><div id="items" role="listbox" aria-label="${lib ? 'Components' : 'What to add'}">${listHtml()}</div></nav>`}
-      <div class="pane"><main id="main" class="${(isTpl(item) || isBlk(item)) && settings ? 'wide' : lib ? 'lib' : ''}">${narrow && !own && settings ? (lib ? (view?.components ? cmpPicker() : '') : pick) : ''}${body()}</main>${lib ? (info && info !== 'asking' ? cmpBarHtml() : '') : settings && view?.settings?.[item] ? barHtml() : ''}</div></div>`;
+      <div class="pane"><main id="main" class="${(isTpl(item) || isLay(item) || isBlk(item)) && settings ? 'wide' : lib ? 'lib' : ''}">${narrow && !own && settings ? (lib ? (view?.components ? cmpPicker() : '') : pick) : ''}${body()}</main>${lib ? (info && info !== 'asking' ? cmpBarHtml() : '') : settings && view?.settings?.[item] ? barHtml() : ''}</div></div>`;
     const pane = document.querySelector('.pane'), side = document.querySelector('.list');
     drawnAt = where;
     // The other layouts' pictures, so a pick shows at once.
@@ -2420,7 +2438,7 @@
    * Which items are listed beside the one shown (Israel, Dec 5): your own (New Blank Page, New Component, CRUD) have
    * no list, since Project › Add's row is the list; Catalog › Pages lists the page templates, Catalog › Blocks the blocks.
    */
-  const scopeOf = (i) => (isTpl(i) ? 'pages' : isBlk(i) ? 'blocks' : isCmp(i) ? 'components' : 'own');
+  const scopeOf = (i) => (isTpl(i) || isLay(i) ? 'pages' : isBlk(i) ? 'blocks' : isCmp(i) ? 'components' : 'own');
   const listed = () => (scopeOf(item) === 'own' ? [] : (view?.items || []).filter((x) => scopeOf(x.id) === scopeOf(item)));
   /** izzy's tags on the list's items, by name. */
   const allTags = () => [...new Set(listed().flatMap((x) => x.tags || []))].sort((a, b) => a.localeCompare(b));
@@ -2469,6 +2487,7 @@
     if (!view.settings?.[item]) { return head + `<div class="loading"><vscode-progress-ring></vscode-progress-ring><span>Asking izzy for the settings…</span></div>`; }
     if (isCrud(item)) { return `${models().length || sample() ? gateHtml() : ''}${head}${undone}<div class="form" data-form>${crudHtml()}</div>`; }
     if (isTpl(item)) { return `${undone}<div class="tpl">${tplPage(openTpl())}</div>`; }
+    if (isLay(item)) { return `${undone}<div class="tpl">${layPage(layOf(item))}</div>`; }
     if (isBlk(item)) { return `${undone}<div class="tpl blk">${blkPage(openBlk())}</div>`; }
     return `${head}${undone}<div class="form" data-form>${item === 'page' ? pageForm() : razorForm()}</div>`;
   }
@@ -2513,6 +2532,7 @@
     if (isCrud(item) && !models().length && !sample()) { html = 'Your app has no models to list yet. Start with sample data, or make a model.'; }
     else if (isCrud(item) && gates().length) { html = esc(gates()[0].bar); kind = 'gate'; }
     else if (isTpl(item) && tplGate(openTpl())) { html = tplGate(openTpl()) === 'pro' ? `${esc(openTpl().name)} needs Pro.` : 'Sign in to add this page.'; kind = 'gate'; }
+    else if (layGate(layOf(item))) { html = layGate(layOf(item)) === 'pro' ? `${esc(layOf(item).name)} needs Pro.` : 'Sign in to add this page.'; kind = 'gate'; }
     else if (isTpl(item) && tplBlocked()) { html = esc(tplBlocked()); kind = repStart() ? 'info' : 'blocked'; }
     else if (isBlk(item) && blkGate(openBlk())) { const g = blkGate(openBlk()); html = g === 'account' ? 'Sign in to add this block.' : g === 'pro' ? `${esc(openBlk().name)} needs Pro.` : `Your ${esc(String(blkProPick(openBlk())[1].title || 'setting').toLowerCase())} choice needs Pro.`; kind = 'gate'; }
     else if (fields) { html = fields.html; kind = fields.error ? 'error' : 'info'; }
@@ -2545,7 +2565,7 @@
     if (isBlk(item)) { return blkMakes(s); }
     if (!created.length && !changed.length && !over.length) { return 'izzy has nothing to change.'; }
     const v = izzyValues(item);
-    const nav = item === 'page' ? !!v.Nav : isCrud(item) && v.Nav !== false;
+    const nav = isPage(item) ? !!v.Nav : isCrud(item) && v.Nav !== false;
     const navFiles = nav ? changed.filter((f) => /nav|layout/i.test(base(f))).slice(0, 1) : [];
     const others = changed.filter((f) => !navFiles.includes(f));
     if (isCrud(item) && v.Models) {
@@ -2553,7 +2573,7 @@
       return `${plural(v.Models.length, 'model', 'models')}: ${plural(pages, 'page', 'pages')}${navFiles.length ? ` and ${plural(v.Models.length, 'link', 'links')} in ${base(navFiles[0])}` : ''}, ${plural(created.length + changed.length + over.length, 'file', 'files')}.${overSays(over)}`;
     }
     let t = created.length ? `creates ${filesText(created)}` : '';
-    const at = item === 'page' ? plainAddress(routeOf()) : isCrud(item) ? crudRoute() : openTpl() ? tplRoute(openTpl()) : '';
+    const at = isPage(item) ? plainAddress(routeOf()) : isCrud(item) ? crudRoute() : openTpl() ? tplRoute(openTpl()) : '';
     if (at && created.length) { t += isCrud(item) && created.length > 1 ? `, at ${at},` : ` at ${at}`; }
     const tail = [over.length ? `replaces ${filesText(over)}` : '', navFiles.length ? `adds a link to ${base(navFiles[0])}` : '', others.length ? `changes ${andList(others.map(base))}` : '', s.packages?.length ? `adds ${andList(s.packages)}` : ''].filter(Boolean);
     if (tail.length) { t += `${t ? ' and ' : ''}${andList(tail)}`; }
@@ -2574,9 +2594,10 @@
     if (isTpl(i)) { const t = tplOf(i); return t ? `${t.name}${tplRoute(t) ? ` at ${tplRoute(t)}` : ''}. ${t.summary}` : ''; }
     if (isBlk(i)) { const b = blkOf(i); if (!b) { return ''; } const line = placeMode(b) === 'line' ? String(BV(b)[LINE] ?? '').trim() : ''; return `${b.name} ${line ? `above line ${line} of` : 'in'} ${base(intoOf(b))}. ${b.summary}`; }
     const v = izzyValues(i);
-    if (i === 'page') {
+    if (isPage(i)) {
       const who = v.Access === 'Everyone' ? ' that everyone may open' : v.Access === 'Authenticated' ? ' that anyone signed in may open' : v.Access ? ` that people who have ${v.Access} may open` : '';
-      return `A page at ${plainAddress(routeOf())}${who}${v.Nav ? ', with a link in the navigation' : ''}.`;
+      const lay = layOf(i);
+      return `A page at ${plainAddress(routeOf())}${lay ? `, made from ${lay.name}` : ''}${lay && who ? ',' : ''}${who}${v.Nav ? ', with a link in the navigation' : ''}.`;
     }
     const n = (v.Parameters || []).length;
     const parts = [n ? plural(n, 'parameter', 'parameters') : '', v.ChildContent ? 'content between its tags' : '', v.TypeParam ? 'a type parameter, TItem' : ''].filter(Boolean);
@@ -2623,10 +2644,11 @@
       ({ head, next, extra } = tplApplied(p));
     } else if (isBlk(item)) {
       ({ head, next, extra } = blkApplied(p));
-    } else if (item === 'page') {
+    } else if (isPage(item)) {
       head = `Added ${esc(p.label)} at ${esc(p.route)}.`;
       const navFile = p.changed.find((f) => /nav|layout/i.test(base(f)));
-      next = `${btn('previewIt', `${icon('preview')} Preview It`)}${btn('siteMap', 'Show in Site Map', true)}${navFile && v.Nav ? `<vscode-button secondary data-open="${esc(navFile)}">Open ${esc(base(navFile))}</vscode-button>` : ''}`;
+      next = `${btn('previewIt', `${icon('preview')} Preview It`)}${isLay(item) ? `<vscode-button secondary data-open="${esc(main)}">Open ${esc(base(main))}</vscode-button>` : ''}${btn('siteMap', 'Show in Site Map', true)}${navFile && v.Nav ? `<vscode-button secondary data-open="${esc(navFile)}">Open ${esc(base(navFile))}</vscode-button>` : ''}`;
+      if (isLay(item)) { extra = card('<b>Yours to finish.</b> Replace each <span class="mono">&lt;Skeleton&gt;</span> in the page with your content.', '', 'edit', 'plain'); }
     } else if (item === 'razor') {
       head = `Added ${esc(String(p.values.Name || '').trim())}.`;
     } else if (v.Models) {
@@ -2673,7 +2695,7 @@
 
   /** The Title field shows izzy's title for the name typed, once its preview has said it. */
   function titleFollows() {
-    const s = summary.page, v = izzyValues('page');
+    const s = summary[pg()], v = izzyValues(pg());
     if (s && typeof s === 'object' && !s.error && s.key === JSON.stringify(v) && v.Name && !v.Title) { titles[v.Name] = String(s.settings?.Title || ''); }
     IzzyFields.follow(document.querySelector('vscode-textfield[data-f="Title"]'), autoTitle());
   }
@@ -2703,9 +2725,9 @@
     const notes = {
       page: { Name: 'The page’s file and class get this name.', Route: routeNote(), ...PAGE_NOTES },
       razor: { Name: `Pages use the component by its name, like <${name() && !p.Name ? name() : 'ContactCard'} />.`, Parameters: (E('razor').Parameters || []).length ? '' : 'Parameters are values a page passes in, like Title or Count.' },
-    }[item] || {};
+    }[isPage(item) ? 'page' : item] || {};
     lines(notes);
-    if (item === 'page') { IzzyFields.follow(document.querySelector('vscode-textfield[data-f="Route"]'), autoRoute()); titleFollows(); }
+    if (isPage(item)) { IzzyFields.follow(document.querySelector('vscode-textfield[data-f="Route"]'), autoRoute()); titleFollows(); }
     if (item === 'razor') {
       const tag = name() && !p.Name ? name() : 'ContactCard';
       const set = (id, t) => { const x = $(id); if (x) { x.textContent = t; } };
@@ -2798,6 +2820,8 @@
   }
 
   function choose(id) {
+    // Every page layout has the same settings: what's typed stays as another one is tried.
+    if (isLay(id) && isLay(item) && id !== item && !phase[item] && !phase[id]) { edits[id] = { ...E(item) }; }
     item = id; keep();
     host.postMessage({ type: 'item', item });
     if (isCmp(item)) { cmpDone = null; optFilter = ''; askCmp(item.slice(4)); render(); cmpSend(); return; }
@@ -2929,7 +2953,8 @@
     IzzyIcons.refresh();
     barLine();
     // The name first, ready to type.
-    if (!phase[K(item)] || phase[K(item)].kind === 'undone') { const nf = document.querySelector('[data-f="Name"]'); if (nf && !name()) { setTimeout(() => nf.focus(), 0); } }
+    // Not on a page layout: its picture comes first, and the field below it would scroll it away.
+    if (!isLay(item) && (!phase[K(item)] || phase[K(item)].kind === 'undone')) { const nf = document.querySelector('[data-f="Name"]'); if (nf && !name()) { setTimeout(() => nf.focus(), 0); } }
   }
 
   // The 600 frames: the list becomes a picker and some settings fold into More settings.
