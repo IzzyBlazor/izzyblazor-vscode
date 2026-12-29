@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 23, izzy 0.1.0-alpha.46) ----
+// ---- The contract as built (contract 24, izzy 0.1.0-alpha.47) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'block' | 'section' | 'recipe' | 'component';
@@ -328,8 +328,8 @@ export class CliError extends Error {
   get needsAccount() { return this.code === Exit.NeedsAccount; }
 }
 
-/** The oldest izzy this extension works with: the latest release (contract 19). */
-export const MIN_CLI = '0.1.0-alpha.46';
+/** The oldest izzy this extension works with: the latest release (contract 24). */
+export const MIN_CLI = '0.1.0-alpha.47';
 
 // ---- Running it ----
 

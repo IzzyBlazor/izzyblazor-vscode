@@ -928,10 +928,12 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
   };
   // Blocks: izzy's descriptions, by id; the place is `--into <file>`, or `--at <file>:<line>` with a line (blockPlace).
   const blkDescs = new Map<string, ItemDescription>();
-  const blockArgs = (p: ProjectInfo, id: string, v: Record<string, unknown>) => {
+  const blockArgs = (p: ProjectInfo, id: string, { Overwrite, ...v }: Record<string, unknown>) => {
     const d = blkDescs.get(id);
     const place = d && blockPlace(d);
-    return ['add', 'block', id, ...(place ? place.flags(v as Values) : d ? settingFlags(d, v) : []), '--project', p.csproj.fsPath];
+    return ['add', 'block', id, ...(place ? place.flags(v as Values) : d ? settingFlags(d, v) : []),
+      // Footer, in a layout that has a footer already.
+      ...(Overwrite ? ['--overwrite'] : []), '--project', p.csproj.fsPath];
   };
   const described = async (p: ProjectInfo, x: ListItem, kind: 'page' | 'block', into: Map<string, ItemDescription>): Promise<PageTemplate> => {
     const d = await izzy.describe({ id: x.id, kind }, p.root.fsPath) as ItemDescription & { requires?: string[]; considerations?: string[]; tags?: string[] }

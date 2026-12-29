@@ -280,6 +280,7 @@ body.vscode-light .tpl img.dark, body.vscode-high-contrast-light .tpl img.dark {
 .fl.warnl .wi { flex: none; margin-top: 1px; }
 .fl.warnl span { color: var(--vscode-foreground); }
 .blk .place > .seg { margin-left: 12px; }
+.blk .place > .cbn.f { padding-left: 10px; }
 /* The page and the line on one row; what the choice doesn't use keeps its room, so the page never moves. */
 .blk .place .prow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0 4px; align-items: start; }
 .blk .place:not(.atline) [data-field="__line"], .blk .place.atline #under-Into.help { visibility: hidden; }

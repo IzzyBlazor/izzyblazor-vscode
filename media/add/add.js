@@ -75,6 +75,10 @@
   const under1 = () => /[^/\s]\/+$/.test(String(E('page').Route ?? '').trim());
   /** izzy's address for the name, when none is typed. */
   const autoRoute = () => { const n = String(E('page').Name ?? '').trim(); return n ? '/' + kebabRoute(n) : ''; };
+  /** izzy's title for each name, from its preview (its own words: "Order history 2 FA"), so its rule isn't copied here. */
+  const titles = {};
+  const autoTitle = () => titles[String(E('page').Name ?? '').trim()] || '';
+  const PAGE_NOTES = { Title: 'The heading, the browser tab and the navigation link all show the title.', Description: 'The page shows the description under its title.' };
   const routeNote = () => (!under1() ? (String(E('page').Route ?? '').trim() ? 'You typed this address. Empty the field to use izzy’s.' : autoRoute() ? 'This address comes from the name. Type to replace it.' : 'The address will come from the name.') : routeOf() ? `The page will be at ${routeOf()}.` : 'The page’s name finishes the address.');
   const defaultLayout = () => view?.app?.defaultLayout || '';
   const showLayout = () => (view?.app?.layouts?.length || 0) > 1;
@@ -224,6 +228,8 @@
     const folder = `<div class="f" data-field="Folder">${lab('Folder')}${folderField('Folder', E(i).Folder ?? '', usualFolder(s.Folder))}${under('Folder')}</div>`;
     let h = `<div class="f" data-field="Name">${lab('Name')}${textField('Name', E(i).Name ?? '', 'Name', 'e.g. InvoiceList')}${under('Name', 'The page’s file and class get this name.')}</div>
       <div class="f" data-field="Route">${lab('Route')}${textField('Route', E(i).Route ?? '', 'Route', '', 'class="mono"', autoRoute())}${under('Route', routeNote())}</div>`;
+    if (s.Title) { h += `<div class="f" data-field="Title">${lab('Title')}${textField('Title', E(i).Title ?? '', 'Title', '', '', autoTitle())}${under('Title', PAGE_NOTES.Title)}</div>`; }
+    if (s.Description) { h += `<div class="f" data-field="Description">${lab('Description')}${textField('Description', E(i).Description ?? '', 'Description', 'e.g. Every invoice, newest first')}${under('Description', PAGE_NOTES.Description)}</div>`; }
     h += narrow ? modeHtml : `<div class="grid2">${modeHtml}${layoutHtml}</div>`;
     h += `<div class="f" data-field="Nav">${lab('Navigation')}<div class="cbn">${check('Nav', 'Add it to the navigation', nav, view.app?.nav ? '' : 'disabled')}<p class="help" id="navNote">${esc(navNote)}</p></div></div>`;
     if (!narrow) { h += accessHtml; }
@@ -1765,6 +1771,11 @@
     if (BV(b).Into !== undefined) { return String(BV(b).Into); }
     return String(b.settings[k].default || '') || (forLayout(b) ? defaultLayoutFile() : '');
   };
+  /** Layouts izzy says have a footer already: it adds nothing there unless told to replace it (`--overwrite`).
+   *  Known by izzy's sentence until the warning has an id. */
+  const footerIn = new Set();
+  const hasFooter = (s) => !!s && typeof s === 'object' && /already has an AppFooter/.test(s.error || '');
+  const replacesFooter = (b) => placeMode(b) === 'into' && footerIn.has(intoOf(b)) && isOn(BV(b).Overwrite);
   const placeMode = (b) => BV(b).Place || (BV(b)[LINE] ? 'line' : 'into');
   /** The address to preview the block at: its page's, or / for a layout. */
   const blkRoute = (b) => { const f = intoOf(b), r = (view?.app?.routes || []).find((x) => x.file === f); return r ? plainAddress(r.address) : forLayout(b) || layoutFiles().includes(f) ? '/' : ''; };
@@ -1835,6 +1846,7 @@
       const into = intoOf(b);
       if (placeMode(b) === 'line') { out[k] = into; out[LINE] = String(BV(b)[LINE] ?? '').trim(); }
       else if (into && into !== String(b.settings[k].default || '')) { out[k] = into; }
+      if (replacesFooter(b)) { out.Overwrite = true; }
     }
     return out;
   }
@@ -1917,13 +1929,14 @@
     const what = lay ? 'Layout' : 'Page';
     const sel = `<vscode-single-select data-f="Into" aria-label="${what}" combobox>${cur ? '' : `<vscode-option value="" selected>Choose a ${what.toLowerCase()}</vscode-option>`}${choices.map(([f, t]) => `<vscode-option value="${esc(f)}" ${f === cur ? 'selected' : ''}>${esc(t)}</vscode-option>`).join('')}</vscode-single-select>`;
     const desc = String(b.settings[intoKey(b)].description || '');
-    const note = lay ? 'The block goes at the end of the layout, so every page that uses it shows the block.'
+    const note = lay ? /AppFooter/.test(desc) ? 'The block becomes the layout’s footer, so every page that uses the layout shows it.' : 'The block goes at the end of the layout, so every page that uses it shows the block.'
       : /after its/i.test(desc) ? 'The block goes after the page’s title.' : /at the end/i.test(desc) ? 'The block goes at the end of the page.' : '';
     const seg = `<div class="seg" role="radiogroup" aria-label="Where it goes"><button role="radio" data-bplace="into" aria-pressed="${mode === 'into'}">${lay ? 'In a layout' : 'In a page'}</button><button role="radio" data-bplace="line" aria-pressed="${mode === 'line'}">At a line</button></div>`;
     // Page and Line share a row, and Line keeps its room while it isn't shown: switching never moves the page.
     const line = `<div class="f" data-field="${LINE}">${lab('Line')}<vscode-textfield data-f="${LINE}" value="${esc(BV(b)[LINE] ?? '')}" placeholder="e.g. 12" aria-label="Line" class="num"></vscode-textfield>${under(LINE, 'The block goes above this line.')}</div>`;
     return `<section class="place ${mode === 'line' ? 'atline' : ''}" aria-label="Where it goes"><h3 class="st">Where it goes</h3>${seg}
-      <div class="prow"><div class="f" data-field="Into">${lab(what)}${sel}${under('Into', note)}</div>${line}</div></section>`;
+      <div class="prow"><div class="f" data-field="Into">${lab(what)}${sel}${under('Into', note)}</div>${line}</div>
+      <div class="cbn f" id="footThere" data-field="Overwrite" ${mode === 'into' && footerIn.has(cur) ? '' : 'hidden'}>${check('Overwrite', `Replace the footer in ${base(cur)}`, isOn(BV(b).Overwrite))}<p class="help">izzy replaces everything in the current footer. You can check the change in the review.</p></div></section>`;
   }
 
   /** izzy's warnings from its preview, under the setting they name (Hero's HeadingLevel) by its name or its flag, with
@@ -1932,6 +1945,9 @@
     const b = openBlk();
     if (!b) { return; }
     const s = summary[K(item)];
+    if (hasFooter(s) && s.key === JSON.stringify(izzyValues(item))) { footerIn.add(intoOf(b)); }
+    const there = $('footThere');
+    if (there) { there.hidden = placeMode(b) !== 'into' || !footerIn.has(intoOf(b)); }
     const ws = s && typeof s === 'object' && !s.error ? s.warnings || [] : [];
     for (const el of document.querySelectorAll('[data-bwarn]')) {
       const n = el.dataset.bwarn;
@@ -1951,7 +1967,7 @@
     if (!created.length && !changed.length) { return 'izzy has nothing to change.'; }
     const line = placeMode(b) === 'line' ? String(BV(b)[LINE] ?? '').trim() : '';
     const others = changed.filter((f) => f !== into);
-    const parts = [changed.includes(into) ? `adds ${b.name} to ${base(into)}${line ? ` above line ${line}` : ''}` : '', created.length ? `creates ${filesText(created)}` : '', others.length ? `changes ${andList(others.map(base))}` : ''].filter(Boolean);
+    const parts = [changed.includes(into) && replacesFooter(b) ? `replaces the footer in ${base(into)}` : changed.includes(into) ? `adds ${b.name} to ${base(into)}${line ? ` above line ${line}` : ''}` : '', created.length ? `creates ${filesText(created)}` : '', others.length ? `changes ${andList(others.map(base))}` : ''].filter(Boolean);
     return `izzy ${andList(parts)}.${forLayout(b) && changed.includes(into) ? ' Every page that uses the layout shows it.' : ''}`;
   }
 
@@ -1976,7 +1992,7 @@
   /** The result's next steps: Preview, Open, the method the app finishes, and pages its links need. */
   function blkApplied(p) {
     const b = blkOf(p.item) || {};
-    const head = `Added ${esc(b.name || 'the block')} to ${esc(base(p.file || ''))}.`;
+    const head = p.izzy?.Overwrite ? `Replaced the footer in ${esc(base(p.file || ''))}.` : `Added ${esc(b.name || 'the block')} to ${esc(base(p.file || ''))}.`;
     const finish = (b.considerations || []).find((c) => /`(\w+)` method/.test(c));
     const method = finish && /`(\w+)` method/.exec(finish)[1];
     let next = p.route ? btn('previewIt', `${icon('preview')} Preview ${esc(p.route)}`) : '';
@@ -2331,7 +2347,7 @@
         render(); send(); break;
       }
       case 'command': commands[K(m.item)] = m.text; if (K(m.item) === K(item) && $('cmd')) { $('cmd').innerHTML = cmdHtml(m.text); } break;
-      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); repSettledIn(); if (isCrud(item)) { crudRouteLine(); listLines(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
+      case 'summary': if (m.key === JSON.stringify(izzyValues(m.item))) { summary[K(m.item)] = m; if (K(m.item) === K(item)) { barLine(); blkWarnings(); repSettledIn(); if (item === 'page') { titleFollows(); } if (isCrud(item)) { crudRouteLine(); listLines(); } const nn = $('navNote'); if (nn && item === 'page' && navFile() && view.app?.nav) { nn.textContent = `The link goes in ${base(navFile())}.`; } } } break;
       case 'preparing': phase[K(m.item)] = 'preparing'; render(); break;
       case 'review': phase[K(m.item)] = { kind: 'review', ...m }; render(); break;
       case 'reviewEnd': if (phase[K(m.item)] === 'discarded') { edits[K(m.item)] = {}; IzzyFields.forget(K(m.item)); } delete phase[K(m.item)]; render(); send(); break;
@@ -2501,6 +2517,7 @@
     else if (isBlk(item) && blkGate(openBlk())) { const g = blkGate(openBlk()); html = g === 'account' ? 'Sign in to add this block.' : g === 'pro' ? `${esc(openBlk().name)} needs Pro.` : `Your ${esc(String(blkProPick(openBlk())[1].title || 'setting').toLowerCase())} choice needs Pro.`; kind = 'gate'; }
     else if (fields) { html = fields.html; kind = fields.error ? 'error' : 'info'; }
     else if (!s || s === 'asking' || s.key !== JSON.stringify(izzyValues(item))) { html = 'izzy is working it out…'; kind = 'busy'; }
+    else if (isBlk(item) && hasFooter(s)) { html = `${esc(base(intoOf(openBlk())))} already has a footer. Tick Replace the footer, or pick another layout.`; kind = 'error'; }
     else if (s.error) { html = esc(s.error); kind = 'error'; }
     else { html = esc(makes(s)); kind = s.conflicts?.length ? 'warn' : 'info'; }
     // Only when it changed: a link in it keeps the focus, and it isn't read out again.
@@ -2654,6 +2671,13 @@
     barLine();
   }
 
+  /** The Title field shows izzy's title for the name typed, once its preview has said it. */
+  function titleFollows() {
+    const s = summary.page, v = izzyValues('page');
+    if (s && typeof s === 'object' && !s.error && s.key === JSON.stringify(v) && v.Name && !v.Title) { titles[v.Name] = String(s.settings?.Title || ''); }
+    IzzyFields.follow(document.querySelector('vscode-textfield[data-f="Title"]'), autoTitle());
+  }
+
   /** CRUD's Address line, when izzy's preview comes back: its refusal of a taken address, else the usual note. */
   function crudRouteLine() {
     const r = crudRoute();
@@ -2677,11 +2701,11 @@
     if (isBlk(item)) { blkRefresh(); return; }
     const p = problems();
     const notes = {
-      page: { Name: 'The page’s file and class get this name.', Route: routeNote() },
+      page: { Name: 'The page’s file and class get this name.', Route: routeNote(), ...PAGE_NOTES },
       razor: { Name: `Pages use the component by its name, like <${name() && !p.Name ? name() : 'ContactCard'} />.`, Parameters: (E('razor').Parameters || []).length ? '' : 'Parameters are values a page passes in, like Title or Count.' },
     }[item] || {};
     lines(notes);
-    if (item === 'page') { IzzyFields.follow(document.querySelector('vscode-textfield[data-f="Route"]'), autoRoute()); }
+    if (item === 'page') { IzzyFields.follow(document.querySelector('vscode-textfield[data-f="Route"]'), autoRoute()); titleFollows(); }
     if (item === 'razor') {
       const tag = name() && !p.Name ? name() : 'ContactCard';
       const set = (id, t) => { const x = $(id); if (x) { x.textContent = t; } };
@@ -2823,6 +2847,8 @@
       if (!el || el.tagName === 'VSCODE-TEXTFIELD' || el.tagName === 'VSCODE-TEXTAREA' || !el.dataset.f) { return; }
       const n = el.dataset.f;
       E(item)[n] = el.tagName === 'VSCODE-CHECKBOX' ? el.checked : String(el.value);
+      // Replacing a footer is said for one layout, not the next one picked.
+      if (isBlk(item) && n === 'Into') { delete E(item).Overwrite; }
       // What depends on it shows or hides (the item template, the store's connection, the access note): drawn again, the focus kept.
       if (isCrud(item) || isBlk(item) || ['TypeParam', 'Access', 'Mode', 'CodeBehind', 'Css'].includes(n)) {
         if (n === 'TypeParam' && !el.checked) { E('razor').ItemTemplate = false; }

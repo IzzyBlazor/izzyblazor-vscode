@@ -1,6 +1,7 @@
 // The Add page (addPage.ts, media/add) against the real izzy on a copy of SuperCRM: New Blank Page and New Component
 // open the page on their item, the page's messages are sent as a click would send them, and the app is checked on disk.
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { addPanelTitle, addPosted as posted, AddItemId, AddView, closeAdd, fromAddPage } from '../../addPage';
 import { differences, extension, file, izzyRuns, read, reset, shown, shownText, wait } from './helpers';
@@ -44,7 +45,7 @@ suite('Add page', () => {
     assert.strictEqual(view.app!.nav, true, 'SuperCRM has an AppShell: the link should be on.');
     assert.ok(view.app!.routes.some((r) => r.address === '/'), JSON.stringify(view.app!.routes));
     assert.ok(view.app!.signIn && view.app!.policies.length > 0, `SuperCRM has sign-in and policies: ${JSON.stringify(view.app)}`);
-    assert.ok(['Name', 'Route', 'Mode', 'Nav', 'Access', 'Folder'].every((k) => view.settings.page![k]), `izzy’s settings: ${Object.keys(view.settings.page!).join(', ')}`);
+    assert.ok(['Name', 'Title', 'Description', 'Route', 'Mode', 'Nav', 'Access', 'Folder'].every((k) => view.settings.page![k]), `izzy’s settings: ${Object.keys(view.settings.page!).join(', ')}`);
 
     // The command as typed, and what izzy would make. The page sends its own values first (no name yet), which
     // would cancel a preview still waiting: let it.
@@ -52,7 +53,8 @@ suite('Add page', () => {
     const values = { Name: 'TestPage', Nav: true };
     await fromAddPage({ type: 'values', item: 'page', values, preview: true });
     assert.match(lastOf<{ text: string }>('command')?.text ?? '', /^(dotnet )?izzy add page --name TestPage --nav( true)?$/);
-    const sum = await until(() => lastOf<{ created?: string[]; changed?: string[]; error?: string }>('summary'));
+    const sum = await until(() => lastOf<{ created?: string[]; changed?: string[]; error?: string; settings?: Record<string, unknown> }>('summary'));
+    assert.strictEqual(sum.settings?.Title, 'Test page', 'izzy’s title for the name, which the Title field shows.');
     assert.ok(sum.created?.includes('Components/Pages/TestPage.razor'), JSON.stringify(sum));
     assert.ok(sum.changed?.some((f) => /Layout\.razor$/.test(f)), `The layout gets the link: ${JSON.stringify(sum)}`);
     assert.deepStrictEqual(differences(), [], 'Typing writes nothing.');
@@ -211,6 +213,27 @@ suite('Add page', () => {
     assert.match(await command('hero', { SecondaryText: '', HeadingLevel: '1' }), /izzy add block hero --secondary-text (''|"") --heading-level 1$/);
     assert.match(await command('pricing', { Into: 'Components/Pages/Home.razor', __line: '3' }), /izzy add block pricing --at Components\/Pages\/Home\.razor:3$/);
     assert.match(await command('footer', { ShowBrand: false, Into: 'Components/Layout/MainLayout.razor' }), /izzy add block footer --show-brand false --into Components\/Layout\/MainLayout\.razor$/);
+
+    // Footer in a layout that has no footer, then in one that has: izzy refuses until it's told to replace it.
+    const LAYOUT = 'Components/Layout/MainLayout.razor';
+    const footer = async (values: Record<string, unknown>) => {
+      await wait(500);
+      posted.length = 0;
+      await fromAddPage({ type: 'values', item: 'blk:footer', values: { Into: LAYOUT, ...values }, preview: true });
+      return until(() => lastOf<{ changed?: string[]; warnings?: string[]; error?: string }>('summary'));
+    };
+    assert.ok((await footer({})).changed?.includes(LAYOUT));
+    const layout = read(LAYOUT)!;
+    fs.writeFileSync(file(LAYOUT), layout.replace('</AppMain>', '</AppMain>\n    <AppFooter>Old</AppFooter>'));
+    assert.match((await footer({})).error ?? '', /already has an AppFooter/, 'The page knows it by these words.');
+    assert.match(await command('footer', { Into: LAYOUT, Overwrite: true }), /--into Components\/Layout\/MainLayout\.razor --overwrite$/);
+    await review('blk:footer', { Into: LAYOUT, Overwrite: true }, true);
+    const replaced = read(LAYOUT)!;
+    assert.ok(replaced.split('<AppFooter').length === 2 && !replaced.includes('>Old<'), replaced);
+    await fromAddPage({ type: 'undo' });
+    assert.ok(read(LAYOUT)!.includes('<AppFooter>Old</AppFooter>'), 'Undo brings the old footer back.');
+    fs.writeFileSync(file(LAYOUT), layout);
+    assert.deepStrictEqual(differences(), []);
 
     // Hero on Home.razor: izzy's preview warns about a second level-1 heading, which the page puts by Heading level.
     await wait(1000);

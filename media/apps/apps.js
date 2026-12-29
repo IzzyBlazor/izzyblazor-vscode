@@ -53,13 +53,15 @@
 
   /** The sections, by izzy's setting names; anything else izzy adds goes under Details. */
   const HOW = ['Interactivity', 'Auth', 'Registration', 'Passwords', 'ConfirmEmail', 'TwoFactor', 'Database', 'UseLocalDB', 'SampleRecords'];
-  const LOOK = ['Preset', 'Brand', 'Nav', 'Shell', 'ContentWidth'];
+  const LOOK = ['Preset', 'Brand', 'Nav', 'Shell', 'ContentWidth', 'LinkStyle', 'LinkPosition'];
   const ACCOUNT = ['Registration', 'Passwords', 'ConfirmEmail', 'TwoFactor'];
   /** Labels the board uses where izzy's differ ("Login" is Sign-in everywhere in the extension). */
-  const LABELS = { Interactivity: 'Interactive mode', Auth: 'Sign-in', ConfirmEmail: 'Confirm email before sign-in', AllInteractive: 'Every page interactive', SampleRecords: 'Sample records' };
+  const LABELS = { Interactivity: 'Interactive mode', Auth: 'Sign-in', ConfirmEmail: 'Confirm email before sign-in', AllInteractive: 'Every page interactive', SampleRecords: 'Sample records', LinkStyle: 'Current page’s link', LinkPosition: 'Header links' };
   const CHOICE = {
     Interactivity: { None: 'Static only' },
     Auth: { Entra: 'Entra ID', Oidc: 'OpenID Connect' },
+    LinkStyle: { Line: 'Underlined', Soft: 'Tinted' },
+    LinkPosition: { Center: 'Centered', Start: 'At the start' },
     Database: { Sqlite: 'SQLite', SqlServer: 'SQL Server', Postgres: 'PostgreSQL' },
   };
   const HINTS = {
@@ -85,6 +87,8 @@
       Entra: 'People sign in with your organization’s Microsoft Entra ID accounts. Set the app’s IDs in Settings › Sign-in afterward.',
       Oidc: 'People sign in through an OpenID Connect provider, such as Auth0, Okta or Keycloak. Set it up in Settings › Sign-in afterward.',
     },
+    LinkStyle: { Line: 'The link to the page a visitor is on has a line under it.', Soft: 'The link to the page a visitor is on has a tinted background.' },
+    LinkPosition: { Center: 'The links are in the middle of the header.', Start: 'The links come right after the app’s name.' },
     Nav: { Sidebar: 'Links run down the side and become a drawer on phones.', Top: 'Links run across the top bar and become a menu on phones.' },
   };
   const hidden = (n, s) => s['x-hidden'] || n === 'NoRestore' || s['x-option'] === 'name' || s['x-option'] === 'output';
@@ -198,6 +202,7 @@
       case 'Interactivity': return [...Object.values(HINTS.Interactivity), ...(shows('AllInteractive') ? Object.values(HINTS.Everywhere) : [])];
       case 'AllInteractive': return Object.values(HINTS.AllInteractive);
       case 'Auth': return Object.values(HINTS.Auth);
+      case 'LinkStyle': case 'LinkPosition': return Object.values(HINTS[n]);
       case 'Nav': return Object.values(HINTS.Nav);
       case 'Database': return Object.values(DB_HINTS);
       case 'Preset': case 'Shell': return s[n] ? Object.values(parens(n)).map(sentence) : [];
@@ -313,12 +318,13 @@
   function lookHtml() {
     const s = S();
     if (!LOOK.some((n) => s[n])) { return ''; }
-    let h = sec(3, 'Look', isKit() ? 'The same controls as Appearance.' : 'The same controls as Appearance, where you can change all of them later.');
+    let h = sec(3, 'Look', isKit() ? 'The same controls as Appearance.' : s.LinkStyle ? 'You can change the preset and the brand color later in Appearance.' : 'The same controls as Appearance, where you can change all of them later.');
     if (s.Preset) { h += field('Preset', sentence(parens('Preset')[val('Preset')])); }
     h += brandField();
     if (s.Nav) { h += field('Nav', HINTS.Nav[val('Nav')] || ''); }
     if (s.Shell) { h += field('Shell', sentence(parens('Shell')[val('Shell')])); }
     if (s.ContentWidth) { h += field('ContentWidth', 'The width is in rem. Auto is the full width beside a sidebar and 72 rem under a top bar.'); }
+    for (const n of ['LinkPosition', 'LinkStyle']) { if (s[n]) { h += field(n, HINTS[n][val(n)] || ''); } }
     return section('Look', h);
   }
   const rest = () => shownNames().filter((n) => !HOW.includes(n) && !LOOK.includes(n));
