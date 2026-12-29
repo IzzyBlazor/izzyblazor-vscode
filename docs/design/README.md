@@ -1,6 +1,6 @@
 # Design passes
 
-Every screen gets a design pass before it's built or reworked (Israel, Dec 4): a spec here, a canvas from the design agent, Israel's decisions written into the spec, then the build in stages with tests. Status as of Dec 26. The specs build on `project.md` (the product, the three IDEs, the UI kit, the rules).
+Every screen gets a design pass before it's built or reworked (Israel, Dec 4): a spec here, a canvas from the design agent, Israel's decisions written into the spec, then the build in stages with tests. Status as of Dec 29. The specs build on `project.md` (the product, the three IDEs, the UI kit, the rules).
 
 | # | Section | Spec | Canvas | Status |
 | --- | --- | --- | --- | --- |
@@ -20,3 +20,4 @@ Every screen gets a design pass before it's built or reworked (Israel, Dec 4): a
 | 8a | The Preview's toolbar |  | https://claude.ai/artifact/JHNbSv86HWFhMivDTTxdst | Built (alpha.62) |
 | 9 | Roles and access: Preview as, Accounts, editing policies, removing a way to sign in, Check as | `access.md` | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y | Built (alpha.208 to 231, 242) |
 | 10 | Form fields on every page: marking required ones, placeholders, where a problem is said | `form-fields.md` | https://claude.ai/artifact/6qdzNutzBNgsfWhbZ9fo5y | Built (alpha.262, 263): concept A |
+| 11 | The header’s icon or logo on Settings › App, what’s left after a change of database | `logo-and-switch.md` |  | Spec written Dec 29, no board yet |
