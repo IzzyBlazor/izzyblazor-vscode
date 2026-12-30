@@ -197,6 +197,8 @@ export type AddMessage =
   /** Create a Free Account…: the account site in the browser. */
   | { type: 'signUp' }
   | { type: 'getPro' }
+  /** The app's IzzyBlazor to the version izzy's `package-older` warning names, reviewed; then `updated`. */
+  | { type: 'update'; to: string }
   /** Configure on a tab (Set Up Email…, Set Up Sign-in…, the database). */
   | { type: 'configure'; tab: 'email' | 'auth' | 'database' }
   /** A command to run by hand, such as the audit log's migration. */
@@ -238,6 +240,8 @@ export interface AddHost {
   signIn: () => Promise<void>;
   signUp: () => Promise<void>;
   getPro: () => Promise<void>;
+  /** Moves the app's IzzyBlazor package, reviewed like any change. */
+  update: (project: ProjectInfo, to: string) => Promise<void>;
   app: (project: ProjectInfo) => Promise<AddApp>;
   /** izzy's arguments for an item's values, `--project` last. */
   args: (project: ProjectInfo, id: AddItemId, values: Record<string, unknown>) => string[];
@@ -423,11 +427,11 @@ async function onMessage(m: AddMessage) {
           const cs = await c.host.dryRun(c.project, args, mine.token);
           if (mine.token.isCancellationRequested) { return; }
           post({ type: 'summary', item: m.item, key, created: cs.creates.map((x) => x.path), changed: [...new Set(cs.inserts.map((x) => x.path))],
-            packages: cs.packages.map((p) => p.id), conflicts: cs.conflicts, warnings: cs.warnings, settings: cs.settings });
+            packages: cs.packages.map((p) => p.id), conflicts: cs.conflicts, warnings: cs.warnings, details: cs.warningsDetail, settings: cs.settings });
         } catch (e) {
           if (mine.token.isCancellationRequested) { return; }
           const tier = e instanceof CliError && (e.needsPro || e.needsAccount);
-          post({ type: 'summary', item: m.item, key, error: tier ? undefined : e instanceof Error ? e.message : String(e) });
+          post({ type: 'summary', item: m.item, key, error: tier ? undefined : e instanceof Error ? e.message : String(e), details: e instanceof CliError ? e.details : [] });
         }
       }, 300);
       return;
@@ -455,6 +459,7 @@ async function onMessage(m: AddMessage) {
       await appChanged(c);
       return;
     }
+    case 'update': await c.host.update(c.project, m.to); post({ type: 'updated' }); return;
     case 'build': await c.host.build(c.project); return;
     case 'openFile': await vscode.window.showTextDocument(fileOf(c, m.path), { viewColumn: vscode.ViewColumn.Beside }); return;
     case 'openFind': {

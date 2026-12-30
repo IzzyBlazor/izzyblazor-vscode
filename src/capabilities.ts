@@ -56,5 +56,5 @@ export function hasCommand(name: string): boolean { return current.commands.some
 export function contract(): number { return current.contract; }
 
 // Features this extension uses, by id, for features newer than the minimum izzy (MIN_CLI). Every feature up to
-// alpha.48 (contract 24) is in the minimum, so none is checked today.
+// alpha.51 (contract 25) is in the minimum, so none is checked today.
 export const F = {} as const;

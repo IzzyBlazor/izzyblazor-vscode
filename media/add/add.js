@@ -1789,10 +1789,9 @@
     if (BV(b).Into !== undefined) { return String(BV(b).Into); }
     return String(b.settings[k].default || '') || (forLayout(b) ? defaultLayoutFile() : '');
   };
-  /** Layouts izzy says have a footer already: it adds nothing there unless told to replace it (`--overwrite`).
-   *  Known by izzy's sentence until the warning has an id. */
+  /** Layouts izzy says have a footer already: it adds nothing there unless told to replace it (`--overwrite`). */
   const footerIn = new Set();
-  const hasFooter = (s) => !!s && typeof s === 'object' && /already has an AppFooter/.test(s.error || '');
+  const hasFooter = (s) => !!detailOf(s, 'footer-exists');
   const replacesFooter = (b) => placeMode(b) === 'into' && footerIn.has(intoOf(b)) && isOn(BV(b).Overwrite);
   const placeMode = (b) => BV(b).Place || (BV(b)[LINE] ? 'line' : 'into');
   /** The address to preview the block at: its page's, or / for a layout. */
@@ -1807,8 +1806,16 @@
     if (n === 'ImageSrc' || n === 'ImageAlt') { return media !== 'None'; }
     return true;
   }
-  /** izzy's settings as the page shows them: not hidden, not the place (drawn under Where it goes). */
-  const shownSettings = (b) => Object.entries(b.settings).filter(([n, s]) => !s['x-hidden'] && n !== intoKey(b) && blkShows(b, n));
+  /** izzy's settings as the page shows them: not hidden, not the place (drawn under Where it goes). A text's look
+   *  (EyebrowVariant) comes after its link (EyebrowHref), so the text and its link stay side by side. */
+  function shownSettings(b) {
+    const list = Object.entries(b.settings).filter(([n, s]) => !s['x-hidden'] && n !== intoKey(b) && blkShows(b, n));
+    for (let k = 0; k + 1 < list.length; k++) {
+      const text = /^(.+)Variant$/.exec(list[k][0])?.[1];
+      if (text && list[k + 1][0] === `${text}Href`) { [list[k], list[k + 1]] = [list[k + 1], list[k]]; k++; }
+    }
+    return list;
+  }
   /** A choice that's Pro (FAQ's Split, Footer's Columns), picked without Pro. */
   const blkProPick = (b) => shownSettings(b).find(([n, s]) => (s['x-tiers'] || {})[String(blkVal(b, n))] === 'pro');
   const blkGate = (b) => (!signedIn() ? 'account' : b.tier === 'pro' && !isPro() ? 'pro' : blkProPick(b) && !isPro() ? 'value' : '');
@@ -1966,7 +1973,8 @@
     if (hasFooter(s) && s.key === JSON.stringify(izzyValues(item))) { footerIn.add(intoOf(b)); }
     const there = $('footThere');
     if (there) { there.hidden = placeMode(b) !== 'into' || !footerIn.has(intoOf(b)); }
-    const ws = s && typeof s === 'object' && !s.error ? s.warnings || [] : [];
+    const old = detailOf(s, 'package-older')?.message;
+    const ws = s && typeof s === 'object' && !s.error ? (s.warnings || []).filter((w) => w !== old) : [];
     for (const el of document.querySelectorAll('[data-bwarn]')) {
       const n = el.dataset.bwarn;
       const flag = `--${b.settings[n]?.['x-option'] || n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()}`;
@@ -2356,6 +2364,7 @@
       }
       case 'crudModel': crudModels[m.model] = m.error ? { error: m.error } : { settings: m.settings }; if (E('crud').Model === m.model) { modelPicked(); } if (isCrud(item)) { render(); send(); } break;
       case 'pickModel': E('crud').Model = m.model; modelPicked(); render(); send(); break;
+      case 'updated': delete summary[K(item)]; send(); break;
       case 'app': if (view) { view.app = m.app; if (m.templates) { view.templates = m.templates; } if (m.crud) { view.crud = m.crud; } refresh(); } break;
       case 'item': {
         item = m.item; keep();
@@ -2494,8 +2503,27 @@
 
   // ------------------------------------------------------------ the bar: what izzy will make, Review Changes, the command
 
+  /** One of izzy's warnings from its preview, by its id. */
+  const detailOf = (s, id) => (s && typeof s === 'object' ? (s.details || []).find((d) => d.id === id) : undefined);
+  /** izzy's `package-older` warning for each item: it's made for a newer IzzyBlazor than the app has. Kept while izzy
+   *  works out the next preview, so the line doesn't come and go as you type. */
+  const older = {};
+  /** izzy's sentence for the page: without the item's id before it, and without the command the button runs. */
+  const olderText = (d) => d.message.replace(/^[\w-]+: it's made/, `This ${isBlk(item) ? 'block' : 'page'} is made`).replace(/ Update IzzyBlazor first: .*$/, '');
+  const olderTo = (d) => { const a = d.fix?.args || []; return a[a.indexOf('--to') + 1] || ''; };
+  function olderLine() {
+    const el = $('older'), s = summary[K(item)];
+    if (!el) { return; }
+    if (s && typeof s === 'object') { older[K(item)] = detailOf(s, 'package-older'); }
+    const d = older[K(item)], html = d ? `${icon('warning', 'warnc')}<span class="what">${md(olderText(d))}</span>${olderTo(d) ? btn('updateLib', 'Update IzzyBlazor…', true) : ''}` : '';
+    el.hidden = !d;
+    if (el.dataset.was === html) { return; }
+    el.innerHTML = html; el.dataset.was = html;
+    $('updateLib')?.addEventListener('click', () => host.postMessage({ type: 'update', to: olderTo(d) }));
+  }
+
   function barHtml() {
-    return `<div class="bar" id="bar"><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
+    return `<div class="bar" id="bar"><div class="line older" id="older" role="status" hidden></div><div class="line"><vscode-icon id="whatIc" name="info" class="dim"></vscode-icon><span class="what" id="what" role="status"></span></div>
       <div class="row">${btn('review', addButton())}<span class="cmd" id="cmd">${cmdHtml(commands[K(item)] || '')}</span><vscode-icon name="copy" action-icon id="copy" label="Copy the izzy command" title="Copy the izzy command"></vscode-icon></div></div>`;
   }
 
@@ -2527,6 +2555,7 @@
     if (isCmp(item)) { cmpBarLine(); return; }
     const el = $('what');
     if (!el) { return; }
+    olderLine();
     const s = summary[K(item)], fields = IzzyFields.bar();
     let html, kind = 'info';
     if (isCrud(item) && !models().length && !sample()) { html = 'Your app has no models to list yet. Start with sample data, or make a model.'; }

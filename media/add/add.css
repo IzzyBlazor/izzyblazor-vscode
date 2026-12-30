@@ -165,6 +165,10 @@ h3.next { font-size: 1em; margin: 18px 0 8px; padding: 0; border: 0; }
 .narrow .pane .bar { padding: 10px 16px 12px; }
 .bar .line { flex-wrap: nowrap; align-items: flex-start; gap: 8px; }
 .bar .line vscode-icon { flex: none; margin-top: 1px; }
+.bar .line.older { align-items: center; }
+.bar .line.older[hidden] { display: none; }
+.bar .line.older .what { flex: 0 1 90ch; }
+.bar .line.older vscode-button { flex: none; }
 .bar .errc { color: var(--vscode-errorForeground); }
 .bar .warnc { color: var(--vscode-editorWarning-foreground, var(--vscode-problemsWarningIcon-foreground)); }
 .bar .row { display: flex; gap: 8px; align-items: flex-start; }

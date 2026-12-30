@@ -1025,6 +1025,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
       await undoLastChange(false);
       return !!before && !lastChangeLabel();
     },
+    update: async (p, to) => { await vscode.commands.executeCommand('izzy.doctor.updatePackage', p.csproj.fsPath, to); },
     build: (p) => buildApp(p.root),
     preview: async (_p, uri, address) => { await previewRef?.showPage({ template: address, uri, line: 0 }); },
     siteMap: async (uri) => {

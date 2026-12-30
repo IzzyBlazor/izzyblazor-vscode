@@ -16,6 +16,8 @@ export interface WarningDetail {
   /** Stable across releases (`forwarded-headers`, `page-titles`); null for a sentence izzy doesn't classify yet. */
   id: string | null;
   message: string;
+  /** The file it's about (a layout that has a footer already). */
+  path?: string;
   /** `suggestion`: something only the person can add (a description), so nothing is wrong. */
   level?: 'warning' | 'suggestion';
   /** An izzy command that fixes it, without --project, to preview with --dry-run --json. */

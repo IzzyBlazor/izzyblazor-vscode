@@ -4,7 +4,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
 import { addPanelTitle, addPosted as posted, AddItemId, AddView, closeAdd, fromAddPage } from '../../addPage';
-import { differences, extension, file, izzyRuns, read, reset, shown, shownText, wait } from './helpers';
+import { answer, differences, extension, file, izzyRuns, read, reset, shown, shownText, wait } from './helpers';
 
 interface ReviewMsg { files: { path: string; kind: string; added: number }[]; stale?: boolean }
 const type = (m: unknown) => (m as { type: string }).type;
@@ -211,6 +211,7 @@ suite('Add page', () => {
       return lastOf<{ text: string }>('command')?.text ?? '';
     };
     assert.match(await command('hero', { SecondaryText: '', HeadingLevel: '1' }), /izzy add block hero --secondary-text (''|"") --heading-level 1$/);
+    assert.match(await command('hero', { Eyebrow: 'New', EyebrowVariant: 'Text' }), /izzy add block hero --eyebrow New --eyebrow-variant Text$/);
     assert.match(await command('pricing', { Into: 'Components/Pages/Home.razor', __line: '3' }), /izzy add block pricing --at Components\/Pages\/Home\.razor:3$/);
     assert.match(await command('footer', { ShowBrand: false, Into: 'Components/Layout/MainLayout.razor' }), /izzy add block footer --show-brand false --into Components\/Layout\/MainLayout\.razor$/);
 
@@ -220,12 +221,13 @@ suite('Add page', () => {
       await wait(500);
       posted.length = 0;
       await fromAddPage({ type: 'values', item: 'blk:footer', values: { Into: LAYOUT, ...values }, preview: true });
-      return until(() => lastOf<{ changed?: string[]; warnings?: string[]; error?: string }>('summary'));
+      return until(() => lastOf<{ changed?: string[]; warnings?: string[]; error?: string; details?: { id: string | null; path?: string }[] }>('summary'));
     };
     assert.ok((await footer({})).changed?.includes(LAYOUT));
     const layout = read(LAYOUT)!;
     fs.writeFileSync(file(LAYOUT), layout.replace('</AppMain>', '</AppMain>\n    <AppFooter>Old</AppFooter>'));
-    assert.match((await footer({})).error ?? '', /already has an AppFooter/, 'The page knows it by these words.');
+    const there = await footer({});
+    assert.ok(there.error && there.details?.some((d) => d.id === 'footer-exists' && d.path === LAYOUT), `The page knows it by its id: ${JSON.stringify(there)}`);
     assert.match(await command('footer', { Into: LAYOUT, Overwrite: true }), /--into Components\/Layout\/MainLayout\.razor --overwrite$/);
     await review('blk:footer', { Into: LAYOUT, Overwrite: true }, true);
     const replaced = read(LAYOUT)!;
@@ -276,6 +278,41 @@ suite('Add page', () => {
     posted.length = 0;
     await vscode.commands.executeCommand('izzy.catalog', { kind: 'pages' });
     assert.strictEqual((await until(() => lastOf<{ item: string }>('item'))).item, 'tpl:legal');
+  });
+
+  test('A block made for a newer IzzyBlazor than the app has: izzy’s warning with its fix, and the update reviewed from the page', async () => {
+    const PROJECT = 'SuperCRM.csproj', now = read(PROJECT)!;
+    const version = /Include="IzzyBlazor" Version="([^"]+)"/.exec(now)![1];
+    const values = { Into: 'Components/Pages/Reports.razor' };
+    type Older = { details?: { id: string | null; message: string; fix?: { args: string[] } }[] };
+    const older = async () => {
+      // Asked again when the page's own values took its place.
+      for (let i = 0; i < 5; i++) {
+        posted.length = 0;
+        await fromAddPage({ type: 'values', item: 'blk:contact', values, preview: true });
+        const s = await until(() => lastOf<Older & { key: string }>('summary'), 6_000).catch(() => undefined);
+        if (s?.key === JSON.stringify(values)) { return s.details?.find((d) => d.id === 'package-older'); }
+      }
+      throw new Error(`izzy didn't answer. ${shownText()}`);
+    };
+    await vscode.commands.executeCommand('izzy.newPage');
+    await fromAddPage({ type: 'item', item: 'blk:contact' });
+    await ready('blk:contact');
+    await wait(500);
+    assert.strictEqual(await older(), undefined, 'The app is up to date.');
+
+    fs.writeFileSync(file(PROJECT), now.replace(`Version="${version}"`, 'Version="0.1.0-alpha.46"'));
+    const d = await older();
+    // The words the page takes off, since it has a button for them.
+    assert.match(d?.message ?? '', /^contact: it's made for IzzyBlazor .* Update IzzyBlazor first: /);
+    const to = d!.fix!.args[d!.fix!.args.indexOf('--to') + 1];
+    assert.strictEqual(to, version);
+    answer([/^IzzyBlazor \d.*Apply\?$/, 'Apply']);
+    posted.length = 0;
+    await fromAddPage({ type: 'update', to });
+    assert.ok(lastOf('updated'), shownText());
+    assert.ok(read(PROJECT)!.includes(`Include="IzzyBlazor" Version="${version}"`), `${read(PROJECT)}\n${shownText()}`);
+    assert.strictEqual(await older(), undefined, 'Updated, so izzy has nothing to say.');
   });
 
   test('Page layouts: a group in Catalog › Pages with New Blank Page’s settings, izzy’s tier, the command, applied with --expect and undone', async () => {

@@ -1,12 +1,13 @@
 // The only place the extension talks to izzy. Every feature calls the CLI and reads its JSON;
 // the extension never predicts edits itself (plan: "the CLI is the only source of changes").
+import type { WarningDetail } from './configure';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-// ---- The contract as built (contract 24, izzy 0.1.0-alpha.48) ----
+// ---- The contract as built (contract 25, izzy 0.1.0-alpha.51) ----
 
 export type Tier = 'free' | 'account' | 'pro'; // free = open, no account
 export type Kind = 'starter' | 'kit' | 'page' | 'layout' | 'block' | 'section' | 'recipe' | 'component';
@@ -213,6 +214,8 @@ export interface ChangeSet {
   deletes: string[];
   conflicts: string[];
   warnings: string[];
+  /** The warnings with izzy's id and fix for each (`package-older`, `footer-replaced`). */
+  warningsDetail?: WarningDetail[];
   settings: Record<string, unknown>;
   /** Contract 2: SHA-256 of what it writes; pass back as --expect when applying. */
   hash?: string;
@@ -248,6 +251,7 @@ export function changeset(raw: Partial<ChangeSet> | null | undefined): ChangeSet
     deletes: (r.deletes ?? []).map((d) => (typeof d === 'string' ? d : (d as { path: string }).path)).filter(Boolean),
     conflicts: r.conflicts ?? [],
     warnings: r.warnings ?? [],
+    warningsDetail: r.warningsDetail ?? [],
     settings: r.settings ?? {},
     hash: r.hash,
     generated: r.generated ?? {},
@@ -326,10 +330,12 @@ export class CliError extends Error {
   }
   get needsPro() { return this.code === Exit.NeedsPro; }
   get needsAccount() { return this.code === Exit.NeedsAccount; }
+  /** What izzy says about a change it wouldn't make, when it says so as JSON (`footer-exists`). */
+  get details(): WarningDetail[] { return (jsonIn(this.stdout)?.value as Partial<ChangeSet> | undefined)?.warningsDetail ?? []; }
 }
 
-/** The oldest izzy this extension works with: the latest release (contract 24). */
-export const MIN_CLI = '0.1.0-alpha.48';
+/** The oldest izzy this extension works with: the latest release (contract 25). */
+export const MIN_CLI = '0.1.0-alpha.51';
 
 // ---- Running it ----
 
