@@ -10,7 +10,7 @@ import { deletePage, renamePage } from './pageFiles';
 import { addressArgs, askAddress, askUnder, linksTo, showPlaces, unsureNotes } from './pageAddress';
 import { accessText, pageAccess, pageTitle, plainAddress } from './pages';
 import { checkFrom, closeConfigure, ConfigTab, ConfigureHost, configureShowTables, initConfigurePage, onDidShowArea, showConfigure, tablesKnown } from './configurePage';
-import { AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isLay, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
+import { addPanelColumn, AddApp, AddHost, AddItemId, ComponentInfo, CrudModelInfo, cursorMoved, initAddPage, PageTemplate, isBlk, isCrud, isLay, isTpl, lastAddItem, lastAddItemOf, showAdd } from './addPage';
 import { applyArgs, ChangeSet, CliError, cliReady, CrudModel, commandLine, describeWords, EXIT_STALE, findToolManifest, jsonIn, secretArgs, setCommandPrefix, isOlder, itemCommand, InitApp, ItemDescription, itemWords, Izzy, LinkPlace, ListItem, markRequired, MIN_CLI, PreviewInfo, resolveEnv, setInstalledVersion, settingFlags, SettingSchema } from './cli';
 import { choiceStep, collectWithQuickPick, addAppTypes, textStep, useQuickPick, Values } from './form';
 import { collectWithPanel, formJustSubmitted, PanelOptions } from './formPanel';
@@ -41,6 +41,7 @@ import { copyText } from './copy';
 import { initElements } from './elements';
 import { setOption, TagActions, TagHover } from './setOption';
 import { RefactorActions, Refactors } from './refactor';
+import { openColumn } from './showFile';
 
 let izzy: Izzy;
 let account: Account;
@@ -1051,7 +1052,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     recent: () => recent.ids(),
     place: (p, id, file, line, token) => componentPlace(izzy, p, id, file, line, token),
     insert: async (p, id, at) => {
-      if (!(await insertAtPlace(at, p))) { return false; }
+      if (!(await insertAtPlace(at, p, addPanelColumn()))) { return false; }
       insertedDoc = at.doc;
       noteMoved(at.movedOut);
       recent.add(id);
@@ -1062,7 +1063,7 @@ async function addPage(item: AddItemId, arg?: unknown, initial?: Record<string, 
     // The page with the new tag gets the focus, its cursor in the tag, so the Properties view shows that component.
     properties: async () => {
       const shown = insertedDoc && vscode.window.visibleTextEditors.find((e) => e.document === insertedDoc);
-      if (insertedDoc && !insertedDoc.isClosed) { await vscode.window.showTextDocument(insertedDoc, { viewColumn: shown?.viewColumn ?? vscode.ViewColumn.Beside, selection: shown?.selection }); }
+      if (insertedDoc && !insertedDoc.isClosed) { await vscode.window.showTextDocument(insertedDoc, { viewColumn: shown?.viewColumn ?? openColumn(insertedDoc.uri) ?? vscode.ViewColumn.Beside, selection: shown?.selection }); }
       await vscode.commands.executeCommand('izzy.inspect');
     },
   };

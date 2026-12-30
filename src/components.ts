@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { ChangeSet, CliError, ComponentCatalog, Izzy, ListItem } from './cli';
 import { tagAt } from './markup';
 import { pickProject, ProjectInfo } from './project';
+import { openColumn } from './showFile';
 
 /** The last .razor page the person was in, and where the cursor was: the item pages are editor tabs too. */
 let lastRazor: { doc: vscode.TextDocument; selection: vscode.Selection } | undefined;
@@ -190,13 +191,16 @@ export async function componentPlace(izzy: Izzy, project: ProjectInfo, id: strin
 
 /** Writes a place's change into the page's buffer (Ctrl+Z in the editor takes it back), the page open beside with the
  *  cursor in the new tag. False when the page changed while izzy worked. */
-export async function insertAtPlace(place: ComponentPlace, project: ProjectInfo): Promise<boolean> {
+export async function insertAtPlace(place: ComponentPlace, project: ProjectInfo, own?: vscode.ViewColumn): Promise<boolean> {
   const { doc, version, cs } = place;
   if (!doc || !cs || version === undefined || !(await applyToBuffer(doc, version, cs, project))) { return false; }
   const tag = /<[A-Z][A-Za-z0-9_.]*/;
   const first = cs.inserts.filter((i) => tag.test(i.text)).sort((a, b) => a.offset - b.offset)[0];
   const pos = first ? doc.positionAt(first.offset + first.text.search(tag) + 1) : new vscode.Position(place.line - 1, 0);
-  await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: false, selection: new vscode.Range(pos, pos) });
+  // In the tab it has. One only in the Add page's own group opens beside: the page would be covered, and the tag's cursor
+  // is what the page and Show in Properties go by.
+  const at = openColumn(doc.uri, own);
+  await vscode.window.showTextDocument(doc, { viewColumn: at !== undefined && at !== own ? at : vscode.ViewColumn.Beside, preserveFocus: true, preview: false, selection: new vscode.Range(pos, pos) });
   return true;
 }
 

@@ -15,6 +15,7 @@ import { tabIcon } from './icons';
 import { ProjectInfo } from './project';
 import { ComponentPlace } from './components';
 import { PageReview, ReviewPage } from './review';
+import { showChanged, showFile } from './showFile';
 
 /** The items the page adds, in the order of its list. Each of izzy's page templates is an item of its own,
  *  `tpl:<id>` (Users and roles, Audit log, Legal page…), each of its page layouts `lay:<id>` (Dashboard overview, Record
@@ -282,6 +283,7 @@ export const addView = () => current?.view;
 export const fromAddPage = (m: AddMessage) => onMessage(m);
 /** The tab's title (the tests). */
 export const addPanelTitle = () => panel?.title;
+export const addPanelColumn = () => panel?.viewColumn;
 /** Closes the page (the tests). */
 export const closeAdd = () => panel?.dispose();
 
@@ -461,17 +463,17 @@ async function onMessage(m: AddMessage) {
     }
     case 'update': await c.host.update(c.project, m.to); post({ type: 'updated' }); return;
     case 'build': await c.host.build(c.project); return;
-    case 'openFile': await vscode.window.showTextDocument(fileOf(c, m.path), { viewColumn: vscode.ViewColumn.Beside }); return;
+    case 'openFile': await showFile(fileOf(c, m.path), panel?.viewColumn); return;
     case 'openFind': {
       for (const p of m.paths) {
         const doc = await vscode.workspace.openTextDocument(fileOf(c, p)).then((d) => d, () => undefined);
         const at = doc ? doc.getText().indexOf(m.find) : -1;
         if (!doc || at < 0) { continue; }
         const range = new vscode.Range(doc.positionAt(at), doc.positionAt(at + m.find.length));
-        await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, selection: range });
+        await showFile(doc.uri, panel?.viewColumn, { selection: range });
         return;
       }
-      if (m.paths[0]) { await vscode.window.showTextDocument(fileOf(c, m.paths[0]), { viewColumn: vscode.ViewColumn.Beside }); }
+      if (m.paths[0]) { await showFile(fileOf(c, m.paths[0]), panel?.viewColumn); }
       return;
     }
     case 'preview': await c.host.preview(c.project, fileOf(c, m.path), m.address); return;
@@ -483,7 +485,7 @@ async function onMessage(m: AddMessage) {
     }
     case 'openModel': {
       const line = Math.max(0, m.line - 1);
-      await vscode.window.showTextDocument(fileOf(c, m.path), { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Range(line, 0, line, 0) });
+      await showFile(fileOf(c, m.path), panel?.viewColumn, { selection: new vscode.Range(line, 0, line, 0) });
       return;
     }
     case 'newModel': {
@@ -567,10 +569,10 @@ function pageReview(c: NonNullable<typeof current>, item: AddItemId): ReviewPage
     applied: (what, created, changed) => {
       post({ type: 'applied', item, what, created, changed });
       // The new page or component opens beside the Add page, which keeps the focus for its next steps; for a block,
-      // the page or layout it went into (Hero's only new file is its placeholder picture).
+      // the page or layout it went into (Hero's only new file is its placeholder picture), in the tab it already has.
       const razor = (f: string) => /\.razor$/i.test(f) && !/_Imports\.razor$/i.test(f);
       const main = isBlk(item) ? changed.find(razor) ?? created.find(razor) : created.find((f) => /\.razor$/i.test(f)) ?? created[0];
-      if (main) { void vscode.window.showTextDocument(fileOf(c, main), { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: false }); }
+      if (main) { showChanged(fileOf(c, main), panel?.viewColumn); }
     },
     stale: () => { stale = true; },
   };

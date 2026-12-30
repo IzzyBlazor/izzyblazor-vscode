@@ -11,6 +11,7 @@ import { BASE_CSS, elementsHead, elementsOptions, iconPicker } from './elements'
 import { IconLists, iconValue } from './iconList';
 import { pickProject, ProjectInfo } from './project';
 import { COLOR_GROUPS } from './colorsTab';
+import { showFile } from './showFile';
 
 type State =
   | { kind: 'idle'; message: string }
@@ -327,7 +328,7 @@ export class Inspector implements vscode.WebviewViewProvider, vscode.Disposable 
       // Where the app defines its own color, beside the page (the page keeps its column).
       const uri = vscode.Uri.file(path.isAbsolute(m.value) ? m.value : path.join(this.state.project.root.fsPath, m.value));
       const at = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
-      await vscode.window.showTextDocument(uri, { selection: new vscode.Range(at, at), preview: true, viewColumn: vscode.ViewColumn.Beside });
+      await showFile(uri, undefined, { selection: new vscode.Range(at, at), preview: true });
       return;
     }
     if (m.type === 'color' && this.state.kind === 'component' && typeof m.name === 'string') {

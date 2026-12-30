@@ -14,6 +14,7 @@ import { elementsHead } from './elements';
 import { tabIcon } from './icons';
 import { ProjectInfo } from './project';
 import { PageReview, ReviewPage } from './review';
+import { showFile } from './showFile';
 
 export interface SetupView {
   name: string;
@@ -157,7 +158,7 @@ async function onMessage(m: SetupMessage) {
     }
     case 'decide': c.review?.decide(m.apply); return;
     case 'openDiff': c.review?.open(m.path); return;
-    case 'openFile': await vscode.window.showTextDocument(vscode.Uri.joinPath(c.project.root, ...m.path.split('/')), { viewColumn: vscode.ViewColumn.Beside, preview: false }); return;
+    case 'openFile': await showFile(vscode.Uri.joinPath(c.project.root, ...m.path.split('/')), panel?.viewColumn, { preview: false }); return;
     case 'undo': post({ type: 'undone', done: await c.host.undo() }); return;
     case 'build': await c.host.build(c.project); return;
     case 'appearance': await c.host.appearance(c.project); return;

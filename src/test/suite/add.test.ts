@@ -3,7 +3,7 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { addPanelTitle, addPosted as posted, AddItemId, AddView, closeAdd, fromAddPage } from '../../addPage';
+import { addPanelColumn, addPanelTitle, addPosted as posted, AddItemId, AddView, closeAdd, fromAddPage } from '../../addPage';
 import { answer, differences, extension, file, izzyRuns, read, reset, shown, shownText, wait } from './helpers';
 
 interface ReviewMsg { files: { path: string; kind: string; added: number }[]; stale?: boolean }
@@ -256,6 +256,44 @@ suite('Add page', () => {
     await fromAddPage({ type: 'undo' });
     assert.deepStrictEqual(lastOf<{ done: boolean }>('undone'), { type: 'undone', done: true });
     assert.deepStrictEqual(differences(), [], 'Undo puts the app back.');
+  });
+
+  test('After Apply a block’s page is shown in the tab it has: no second one', async () => {
+    const uri = vscode.Uri.file(file('Components/Pages/Reports.razor'));
+    const isIt = (t: vscode.Tab) => t.input instanceof vscode.TabInputText && /[\\/]Reports\.razor$/i.test(t.input.uri.fsPath);
+    const where = () => vscode.window.tabGroups.all.filter((g) => g.tabs.some(isIt)).map((g) => g.viewColumn);
+    const closeIt = async () => { for (const t of vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter(isIt)) { await vscode.window.tabGroups.close(t); } };
+    const add = async () => { await review('blk:hero', { Into: 'Components/Pages/Reports.razor' }, true); await wait(1500); };
+    const undo = async () => { await fromAddPage({ type: 'undo' }); assert.deepStrictEqual(differences(), []); };
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    try {
+      // The page is behind the Add page, in the same group: left there.
+      await vscode.window.showTextDocument(uri, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand('izzy.catalog', { kind: 'blocks' });
+      await ready('blk:hero');
+      const own = await until(() => addPanelColumn());
+      assert.deepStrictEqual(where(), [own], 'The two share a group.');
+      await add();
+      assert.deepStrictEqual(where(), [own], 'No second tab beside.');
+      await undo();
+      // In another group: shown there.
+      await closeIt();
+      await vscode.window.showTextDocument(uri, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+      const other = await until(() => where()[0]);
+      assert.notStrictEqual(other, own);
+      await add();
+      assert.deepStrictEqual(where(), [other]);
+      await undo();
+      // Its Open button goes to the same tab.
+      await fromAddPage({ type: 'openFile', path: 'Components/Pages/Reports.razor' });
+      assert.deepStrictEqual(where(), [other]);
+      // Not open: one tab, beside.
+      await closeIt();
+      await add();
+      assert.strictEqual(where().length, 1);
+      assert.notStrictEqual(where()[0], own);
+      await undo();
+    } finally { await vscode.commands.executeCommand('workbench.action.closeAllEditors'); }
   });
 
   test('Catalog › Pages and Blocks open on the one last used (the first template at first); Add… on the last item; the tab says which', async () => {

@@ -18,6 +18,7 @@ import { tabIcon } from './icons';
 import { PoliciesView, policiesViewOf } from './policies';
 import { ProjectInfo } from './project';
 import { PageReview } from './review';
+import { showFile } from './showFile';
 
 export type ConfigTab = ConfigId | 'policies';
 
@@ -402,7 +403,7 @@ async function onMessage(m: PageMessage) {
     case 'openFile': {
       const uri = vscode.Uri.joinPath(c.project.root, ...m.path.split('/'));
       const line = Math.max(0, (m.line ?? 1) - 1);
-      await vscode.window.showTextDocument(uri, { selection: new vscode.Range(line, 0, line, 0), viewColumn: vscode.ViewColumn.Beside });
+      await showFile(uri, panel?.viewColumn, { selection: new vscode.Range(line, 0, line, 0) });
       return;
     }
     case 'policy': {

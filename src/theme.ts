@@ -28,6 +28,7 @@ import { pickProject, ProjectInfo } from './project';
 import { SampleServer, startSampleServer } from './themeSample';
 import { ALL_SUGGESTIONS, AppFonts, FONT_FIELDS, FONT_JS, FontField, findAppFonts, fontStatus, googleHref, parseStack, splitStack, suggestionsFor } from './themeFonts';
 import { addTagEdit, findThemeTag, resetAllEdit, setAttrEdit, TextEdit, ThemeTag, unsetAttrEdit } from './themeTag';
+import { showFile } from './showFile';
 
 /** The theme's parameters, in the order the page shows them, with the group each sits in. */
 const PARAMS: { name: string; group: string }[] = [
@@ -663,7 +664,7 @@ export class ThemeEditor implements vscode.Disposable {
     const project = this.project!;
     if (m.type === 'color.open' && m.value) {
       const at = new vscode.Position(Math.max(0, (m.line ?? 1) - 1), 0);
-      await vscode.window.showTextDocument(vscode.Uri.file(path.isAbsolute(m.value) ? m.value : path.join(project.root.fsPath, m.value)), { selection: new vscode.Range(at, at), viewColumn: vscode.ViewColumn.Beside });
+      await showFile(vscode.Uri.file(path.isAbsolute(m.value) ? m.value : path.join(project.root.fsPath, m.value)), this.panel?.viewColumn, { selection: new vscode.Range(at, at) });
       return;
     }
     const done = (what: string, outcome: { result?: string; warnings?: string[]; error?: string } | undefined, label?: string) => {
@@ -746,7 +747,7 @@ export class ThemeEditor implements vscode.Disposable {
     if (m.type === 'external' && m.value) { openOutside(m.value); return; }
     if (m.type === 'signin') { void vscode.commands.executeCommand('izzy.signIn'); return; }
     if (m.type === 'start') { this.started = true; void this.preview.start(this.uri).then(() => this.sendSrc(true)); return; }
-    if (m.type === 'openFile' && this.uri) { void vscode.window.showTextDocument(this.uri, { viewColumn: vscode.ViewColumn.Beside }); return; }
+    if (m.type === 'openFile' && this.uri) { void showFile(this.uri, this.panel?.viewColumn); return; }
     if (m.type === 'docs') { void vscode.env.openExternal(vscode.Uri.parse('https://izzyblazor.com/docs/theming/tokens')); return; }
     if (m.type === 'feedback') { void vscode.commands.executeCommand('izzy.feedback', 'Theme page'); return; }
     if (m.type === 'live' && m.name && typeof m.value === 'string') {
